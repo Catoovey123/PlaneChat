@@ -1,73 +1,75 @@
 # PlaneChat ESP32 Relay
 
-The PlaneChat ESP32 relay is optional firmware for web and Bluefy users.
-It provides a Bluetooth Low Energy peripheral that web browsers can
-connect to and forwards PlaneChat frames between connected clients.
+Optional Bluetooth relay so web/Bluefy users (who cannot advertise)
+can message each other without a native PlaneChat app in range.
+Native apps talk phone-to-phone and do not need this. A Raspberry
+Pi can do the same job: [`../pi-relay/`](../pi-relay/README.md).
 
-Native PlaneChat applications communicate directly between devices and
-do not require this relay.
-
-## Purpose
-
-A web page can act as a Bluetooth central but cannot advertise as a
-Bluetooth peripheral. Two devices running only the web version therefore
-cannot discover each other directly.
-
-One ESP32 relay can serve multiple nearby web users. A nearby native
-PlaneChat application can perform the same relay function without
-additional hardware.
+The board advertises as **PlaneChat Relay** and routes between
+connected centrals (web, iOS, Mac, Android, Windows):
+hello/welcome + nearby directory, store-and-forward, ACK/NACK,
+per-central targeted notifications. Protocol:
+[`../../docs/PROTOCOL.md`](../../docs/PROTOCOL.md) ("Hardware
+relays"). All protocol logic is in `planechat_relay_core.h` (pure
+C++, host-tested); the sketch is only NimBLE glue.
 
 ## Requirements
 
-- ESP32 development board
-- USB cable
-- Arduino IDE or Arduino CLI
-- ESP32 Arduino core
-- USB power source
+- ESP32 development board, USB cable, USB power source
+- Arduino IDE or Arduino CLI with the ESP32 Arduino core
+- **NimBLE-Arduino 2.x** library (Arduino IDE → Library Manager →
+  "NimBLE-Arduino"). The BLE library bundled with the ESP32 core
+  (Bluedroid) cannot tell which central wrote a frame or notify a
+  single central, so it cannot run a real relay.
 
 A 3D-printed MagSafe case for the board is available in
 [`../magsafe-esp32/`](../magsafe-esp32/README.md).
 
 ## Installation
 
-1. Open `planechat_esp32_relay.ino` in Arduino IDE, or compile it with
+1. Install NimBLE-Arduino 2.x (above).
+2. Open `planechat_esp32_relay.ino` in Arduino IDE (keep
+   `planechat_relay_core.h` in the same folder), or compile with
    Arduino CLI.
-2. Select the appropriate ESP32 board definition, such as
-   **ESP32 Dev Module**.
-3. Select the board's serial port.
-4. Compile and upload the firmware.
-5. Power the board through USB-C.
-
-The firmware uses the BLE library included with the ESP32 Arduino core.
+3. Select your board (e.g. **ESP32 Dev Module**) and serial port.
+4. Compile and upload, then power the board over USB-C.
+5. Serial monitor (115200) shows `PlaneChat Relay up: esp32-relay-…`
+   and connect/hello lines (metadata only, never message text).
 
 ## Operation
 
-1. Power the ESP32.
-2. Confirm that it advertises as **PlaneChat Relay**.
-3. Open PlaneChat in Bluefy, Chrome, or Edge.
-4. Select **Find nearby PlaneChat app**.
-5. Select **PlaneChat Relay** from the Bluetooth device picker.
-6. Wait for the connection confirmation before sending messages.
+1. Power the ESP32; it advertises as **PlaneChat Relay**.
+2. In PlaneChat: avatar → Settings → **Bluetooth relay** →
+   **Connect to relay**, then pick **PlaneChat Relay** in the
+   Bluetooth picker (native apps also connect automatically).
+3. People connected to the relay appear in Nearby — tap a person,
+   not the relay. "Stored at relay" means the relay is holding the
+   message; it is not on their phone yet.
 
-Follow airline and crew instructions concerning Bluetooth use during a
-flight.
+Follow airline and crew instructions on Bluetooth use in flight.
 
-## Behaviour
+## Behaviour and honest limits
 
-- Advertises the PlaneChat BLE service
-- Accepts connections from web Bluetooth clients
-- Forwards PlaneChat frames between connected clients
-- Treats message frames as opaque data during forwarding
-- Does not provide a user interface
-
-## Limitations
-
-- The firmware has not been validated on physical hardware.
-- Store-and-forward delivery is not implemented in firmware version 1.
-- A relay directory is not implemented in firmware version 1.
-- Private-key enforcement is performed by recipient devices, not by the
-  relay.
-- The maximum number of simultaneous connections depends on the ESP32
-  BLE stack and is typically limited.
+- Not validated on physical hardware yet. The relay core is
+  host-tested (`tests/run.sh`); the NimBLE glue is not compiled
+  here, so first upload may need small API fixes for your exact
+  NimBLE-Arduino 2.x version.
+- Bounded memory: up to 4 centrals (the NimBLE build may cap
+  connections lower, often 3), envelopes up to 20 KiB (a 4000-char
+  chat fits), 16 stored messages per person / 32 total, 1-hour
+  store TTL. Stored mail is in RAM and vanishes on power loss;
+  senders were told "stored at relay", never "delivered".
+- Open relay: anyone in Bluetooth range may use it (the Pi relay
+  can require a 5-digit key; this firmware cannot). A private
+  person behind the relay still needs their own key — proofs are
+  forwarded for them to verify.
 - Relayed messages are plaintext inside the relay. See
   [`../../docs/SECURITY.md`](../../docs/SECURITY.md).
+- No user interface on the board; status lives in each app's
+  Settings → Bluetooth relay section and on the serial monitor.
+
+## Tests
+
+```sh
+hardware/esp32-relay/tests/run.sh
+```
