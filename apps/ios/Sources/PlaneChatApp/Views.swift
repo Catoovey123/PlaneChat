@@ -81,6 +81,16 @@ enum Theme {
     }
 }
 
+/// Copy text to the system pasteboard (message copy, share code).
+func copyToPasteboard(_ text: String) {
+    #if os(iOS)
+    UIPasteboard.general.string = text
+    #else
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    #endif
+}
+
 /// Avatar palette: Apple system colours, indexed by
 /// UserProfile.colorIndex (0..<8) so the choice travels in hello.
 enum AvatarPalette {
@@ -843,6 +853,7 @@ struct MessagesRootView: View {
     @State private var showSettings = false
     @State private var showNearby = false
     @State private var showNewMessage = false
+    @FocusState private var searchFocused: Bool
     #if os(macOS)
     @State private var selectedPeerID: String?
     #endif
@@ -949,10 +960,46 @@ struct MessagesRootView: View {
         .background(Theme.background)
         .scrollContentBackground(.hidden)
         .searchable(text: $searchText, prompt: "Search")
+        .searchFocused($searchFocused)
+        // Cmd+N / Cmd+F on hidden background buttons so they work
+        // even when the toolbar menu is closed.
+        .background {
+            Group {
+                Button("") { showNewMessage = true }
+                    .keyboardShortcut("n", modifiers: .command)
+                Button("") { searchFocused = true }
+                    .keyboardShortcut("f", modifiers: .command)
+            }
+            .hidden()
+            .accessibilityHidden(true)
+        }
         .navigationTitle("Messages")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
+        .overlay(alignment: .bottom) {
+            if model.bluetoothStatus != "Bluetooth on" {
+                HStack(spacing: 8) {
+                    Circle().fill(Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(model.bluetoothStatus)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button("Settings") { showSettings = true }
+                        .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial,
+                            in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(
+                    "Connection status: \(model.bluetoothStatus)")
+            }
+        }
         .overlay {
             if conversations.isEmpty {
                 if searchText.isEmpty {
@@ -980,11 +1027,13 @@ struct MessagesRootView: View {
                     } label: {
                         Label("Nearby", systemImage: "antenna.radiowaves.left.and.right")
                     }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                     Button {
                         showSettings = true
                     } label: {
                         Label("Settings", systemImage: "gearshape")
                     }
+                    .keyboardShortcut(",", modifiers: .command)
                 } label: {
                     AvatarView(name: model.profile.name,
                                colorIndex: model.profile.colorIndex,
@@ -992,9 +1041,25 @@ struct MessagesRootView: View {
                                isPrivate: model.profile.privateMode)
                         .frame(width: Theme.tap, height: Theme.tap)
                         .contentShape(Rectangle())
+                        .overlay(alignment: .topTrailing) {
+                            if let badge = MessagesPresentation
+                                .unreadBadgeLabel(
+                                    count: model.unreadPeerIDs.count) {
+                                Text(badge)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule()
+                                        .fill(Color.red))
+                                    .offset(x: 4, y: -2)
+                            }
+                        }
                 }
                 .accessibilityLabel(
-                    "Account menu: Nearby, pairing, profile, private key and settings")
+                    "Account menu: Nearby, pairing, profile, private key and settings"
+                    + (model.unreadPeerIDs.isEmpty ? ""
+                       : ". \(model.unreadPeerIDs.count) unread conversation(s)"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showNewMessage = true } label: {
@@ -1182,9 +1247,10 @@ struct NewMessageView: View {
                                             .truncationMode(.tail)
                                         Text(peer.isPrivate
                                              ? "Private · code needed"
-                                             : peer.isConnected
-                                                 ? "Nearby"
-                                                 : "Last seen \(peer.lastSeen.formatted(date: .omitted, time: .shortened))")
+                                             : MessagesPresentation
+                                                 .presenceLabel(
+                                                     isConnected: peer.isConnected,
+                                                     lastSeen: peer.lastSeen))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
@@ -2203,12 +2269,7 @@ struct MessageBubble: View {
                ? ". \(label(for: message.state))" : ""))
     }
     private func copyText(_ text: String) {
-        #if os(iOS)
-        UIPasteboard.general.string = text
-        #else
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #endif
+        copyToPasteboard(text)
     }
     private func label(for state: MessageState) -> String {
         switch state {
@@ -2228,6 +2289,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
     @State private var editingProfile = false
     @State private var confirmWipe = false
+    @State private var copiedShareCode = false
     var body: some View {
         NavigationStack {
             Form {
@@ -2295,6 +2357,20 @@ struct SettingsView: View {
                     if model.profile.privateMode, let code = model.shareCode {
                         LabeledContent("Share code", value: code)
                             .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                        Button {
+                            copyToPasteboard(code)
+                            copiedShareCode = true
+                        } label: {
+                            Label(copiedShareCode
+                                  ? "Copied — share face-to-face only"
+                                  : "Copy share code",
+                                  systemImage: copiedShareCode
+                                      ? "checkmark" : "doc.on.doc")
+                        }
+                        .frame(minHeight: Theme.tap)
+                        .accessibilityHint(
+                            "Copies your share code to the clipboard")
                     }
                     if model.profile.privateMode {
                         Button("Lock now") {
@@ -2306,6 +2382,14 @@ struct SettingsView: View {
                     Text("Private mode: turn it on or off, or change your code, in Edit profile above. A new code locks out the old one immediately — tell your group in person.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                Section("Keyboard shortcuts") {
+                    LabeledContent("New message", value: "⌘N")
+                    LabeledContent("Nearby", value: "⇧⌘N")
+                    LabeledContent("Search", value: "⌘F")
+                    LabeledContent("Settings", value: "⌘,")
+                }
+                #endif
                 Section("Honest limits") {
                     Text("A 10-character key (letters/numbers, case doesn't matter) is a gate against nearby strangers, not strong encryption — and a legacy 5-digit key is only 100,000 combinations. Captured proofs can be brute-forced offline and chat text is plaintext on the radio. Your profile, chats and peers stored on this device are sealed with a separate strong device key in the Keychain.")
                         .font(.caption).foregroundStyle(.secondary)

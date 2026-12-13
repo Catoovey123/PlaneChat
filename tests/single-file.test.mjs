@@ -70,8 +70,8 @@ test("PWA + deploy drop (no duplicates)", () => {
   assert.ok(!existsSync(webRoot + "deploy/planechat.html"),
     "no duplicate single file in deploy drop");
   assert.ok(!existsSync(repoRoot + "web"), "no duplicate web/ mirror");
-  assert.ok(Buffer.byteLength(html) < 112000,
-    `single file size budget: ${Buffer.byteLength(html)} bytes`);
+  assert.ok(Buffer.byteLength(html) < 136000,
+    `single file size budget (136 KB: raised from 112 KB for the local QR encoder + QoL UI): ${Buffer.byteLength(html)} bytes`);
   assert.match(html, /safe-area-inset-top/);
   assert.match(html, /100dvh/);
   assert.match(readFileSync(webRoot + "deploy/index.html", "utf8"),

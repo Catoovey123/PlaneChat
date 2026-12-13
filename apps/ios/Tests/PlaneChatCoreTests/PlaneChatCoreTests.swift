@@ -361,6 +361,21 @@ final class PlaneChatCoreTests: XCTestCase {
             query: "plane", name: "Sam", preview: "on the plane"))
         XCTAssertFalse(MessagesPresentation.matches(
             query: "zzz", name: "Sam", preview: "hi"))
+        XCTAssertNil(MessagesPresentation.unreadBadgeLabel(count: 0))
+        XCTAssertEqual(MessagesPresentation.unreadBadgeLabel(count: 3),
+                       "3")
+        XCTAssertEqual(MessagesPresentation.unreadBadgeLabel(count: 150),
+                       "99+")
+        XCTAssertEqual(MessagesPresentation.presenceLabel(
+            isConnected: true, lastSeen: earlier, now: now,
+            calendar: cal, locale: locale), "Nearby now")
+        XCTAssertEqual(MessagesPresentation.presenceLabel(
+            isConnected: false,
+            lastSeen: now.addingTimeInterval(-300), now: now,
+            calendar: cal, locale: locale), "Last seen 5m ago")
+        XCTAssertEqual(MessagesPresentation.presenceLabel(
+            isConnected: false, lastSeen: earlier, now: now,
+            calendar: cal, locale: locale), "Last seen 1h ago")
         // Typing envelope + proof window round-trip.
         let typing = TypingEnvelope(ts: 90_000, typing: true)
         XCTAssertEqual(TypingEnvelope.proofChatID(ts: 90_000), "typing:3")

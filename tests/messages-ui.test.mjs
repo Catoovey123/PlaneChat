@@ -50,7 +50,7 @@ test("chat list: preview, unread dot, sort, search, escaping", () => {
   };
   const html = renderChats(peers, msgs, "pc:b", "");
   assert.ok(html.indexOf("Ben") < html.indexOf("Ana"), "newest first");
-  assert.match(html, /class="dot"/);
+  assert.match(html, /class="dot badge"[^>]*>3</); // unread count badge
   assert.match(html, /You: see you/);
   assert.match(html, /9:05 AM/);
   assert.ok(!html.includes("<Ana>"));

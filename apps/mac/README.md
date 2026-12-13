@@ -36,6 +36,12 @@ one just get a stable colour derived from their peer id. If the app
 is killed between steps, onboarding resumes at step 2; existing
 users are not re-onboarded.
 
+Quality of life: unread-count badge on the avatar menu, copy-share-code
+button in Settings > Privacy, connection-status banner when Bluetooth
+needs attention, relative last-seen in New Message, tap-to-retry on
+failed messages, and keyboard shortcuts (⌘N new message, ⇧⌘N Nearby,
+⌘F search, ⌘, Settings).
+
 Bundle ID: `com.caspar.planechat.mac` · SwiftUI + CoreBluetooth + CryptoKit · no web views.
 
 Implements **PlaneChat Protocol v1** (`../../docs/PROTOCOL.md`,

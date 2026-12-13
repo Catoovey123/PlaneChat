@@ -40,6 +40,32 @@ def new_peer_id() -> str:
     return "linux-" + secrets.token_hex(4)
 
 
+def unread_badge_label(count: int) -> str:
+    """Badge text for N unread conversations: '' / '3' / '99+'."""
+    if count <= 0:
+        return ""
+    return "99+" if count > 99 else str(count)
+
+
+def last_seen_label(last_seen_ms, now_ms=None) -> str:
+    """'Last seen just now / 5m ago / 2h ago / 3d ago', or ''."""
+    try:
+        seen = int(last_seen_ms or 0)
+    except (TypeError, ValueError):
+        return ""
+    if seen <= 0:
+        return ""
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
+    delta_s = max(0, (now - seen) // 1000)
+    if delta_s < 60:
+        return "Last seen just now"
+    if delta_s < 3600:
+        return f"Last seen {delta_s // 60}m ago"
+    if delta_s < 86400:
+        return f"Last seen {delta_s // 3600}h ago"
+    return f"Last seen {delta_s // 86400}d ago"
+
+
 class ProfileError(ValueError):
     pass
 
@@ -88,6 +114,10 @@ class AppState:
         self.peer_verifiers: dict = data.get("peerVerifiers") or {}
         self.relay_peer_id = data.get("relayPeerId") or None
         self.relay_name = data.get("relayName") or None
+        # Conversations with unread incoming messages (badge + ●).
+        # Absent in older stores -> nobody unread.
+        self.unread_ids: set = {str(x) for x in
+                                (data.get("unreadIds") or [])}
 
     def to_dict(self) -> dict:
         return {
@@ -102,6 +132,7 @@ class AppState:
             "peerVerifiers": self.peer_verifiers,
             "relayPeerId": self.relay_peer_id,
             "relayName": self.relay_name,
+            "unreadIds": sorted(self.unread_ids),
         }
 
     # -- onboarding / profile --------------------------------------
@@ -186,6 +217,12 @@ class AppState:
                 msg["status"] = status
 
     def queue_outbox(self, to, text, msg_id=None, ts=None) -> dict:
+        # Deduped by message id so manual retry can never queue the
+        # same message twice.
+        if msg_id:
+            for item in self.outbox:
+                if item.get("id") == msg_id:
+                    return item
         item = {"id": msg_id or secrets.token_hex(8), "to": to,
                 "text": str(text)[:P.MAX_TEXT_CHARS],
                 "ts": int(ts if ts is not None else time.time() * 1000)}
@@ -193,14 +230,51 @@ class AppState:
         del self.outbox[:-MAX_OUTBOX]
         return item
 
-    def chat_list(self) -> list[dict]:
+    def queued_for(self, peer_id) -> list[dict]:
+        """Outbox items waiting for one peer (the retryable set)."""
+        return [i for i in self.outbox if i.get("to") == peer_id]
+
+    # -- unread ------------------------------------------------------
+    def mark_unread(self, peer_id):
+        if peer_id:
+            self.unread_ids.add(peer_id)
+
+    def mark_read(self, peer_id) -> bool:
+        if peer_id in self.unread_ids:
+            self.unread_ids.discard(peer_id)
+            return True
+        return False
+
+    @property
+    def unread_count(self) -> int:
+        return len(self.unread_ids)
+
+    def chat_list(self, query: str = "") -> list[dict]:
+        """Conversations, newest first; `query` filters by peer name
+        or last-message preview, case-insensitively."""
+        needle = (query or "").strip().lower()
         rows = []
         for peer_id, msgs in self.chats.items():
             if not msgs:
                 continue
             last = msgs[-1]
-            rows.append({"peerId": peer_id, "name": self.peer_name(peer_id),
-                         "preview": last.get("text", ""),
-                         "ts": last.get("ts", 0),
-                         "private": self.peer_is_private(peer_id)})
+            row = {"peerId": peer_id, "name": self.peer_name(peer_id),
+                   "preview": last.get("text", ""),
+                   "ts": last.get("ts", 0),
+                   "private": self.peer_is_private(peer_id),
+                   "unread": peer_id in self.unread_ids,
+                   "lastSeen": (self.peers.get(peer_id) or {})
+                   .get("lastSeen", 0)}
+            if needle and needle not in row["name"].lower() \
+                    and needle not in row["preview"].lower():
+                continue
+            rows.append(row)
         return sorted(rows, key=lambda r: -r["ts"])
+
+    def recent_peers(self) -> list[dict]:
+        """Known peers, most recently seen first (Nearby 'Recent')."""
+        rows = [{"peerId": pid, "name": info.get("name") or pid,
+                 "private": bool(info.get("private")),
+                 "lastSeen": info.get("lastSeen", 0)}
+                for pid, info in self.peers.items()]
+        return sorted(rows, key=lambda r: -(r["lastSeen"] or 0))

@@ -24,6 +24,7 @@ export function emptyState() {
   return {
     v: 1, identity: null, messages: {}, drafts: {}, queue: [],
     peers: [], privateMode: null, peerKeys: {},
+    prefs: { theme: "system", haptics: true },
   };
 }
 
@@ -157,6 +158,14 @@ export function sanitizeState(raw) {
       if (isId(peerId) && cleanKey) out.peerKeys[peerId] = cleanKey;
     }
   }
+  // UI prefs: theme system/light/dark, haptics on unless disabled.
+  const prefs = (raw.prefs && typeof raw.prefs === "object")
+    ? raw.prefs : {};
+  out.prefs = {
+    theme: ["system", "light", "dark"].includes(prefs.theme)
+      ? prefs.theme : "system",
+    haptics: prefs.haptics !== false,
+  };
   return out;
 }
 

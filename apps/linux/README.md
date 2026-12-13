@@ -16,6 +16,13 @@ Raspberry Pi relay. Protocol logic is shared, not reimplemented:
 `shared/protocol.py` (`RelayCore`, private gate, framing) is reused
 directly and bundled into the build.
 
+Quality of life: unread badge + bold unread rows, search with clear
+button and a no-results state, persistent Bluetooth/relay status in
+the sidebar, recent peers with last-seen in Nearby, Retry button for
+queued messages, copy-share-code in onboarding/key dialogs, and
+shortcuts (Ctrl+N Nearby, Ctrl+F search, Ctrl+, Settings, Ctrl+R
+retry, Esc clears search).
+
 ## Run / build / install
 
 ```sh

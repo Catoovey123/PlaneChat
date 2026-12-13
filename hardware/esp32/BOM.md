@@ -4,7 +4,7 @@ Labels: `[ESP32]` `[Relay]` `[MagSafe]` `[Plain]` `[MacBook]` `[USB-C]` `[Qi]` `
 
 Firmware: [`relay/`](relay/README.md). Cases:
 
-> AliExpress legit picks (13 Dec 2026): ESP32 = Stone's Store, cable = UGREEN official, TP4056 ok; Qi/LiPo buy in AU — see [`ALIEXPRESS.md`](ALIEXPRESS.md).
+> Final cheapest-legit prices (13 Dec 2026, shipping excluded, FX US$1=A$1.53 +10% GST on AliExpress): USB MagSafe **A$26.17**, USB plain **A$18.96**, MagSafe/Qi **A$42.04** (+A$67 puck +A$19 adapter if not owned), battery MagSafe **A$40.09**, battery plain **A$32.88**, MacBook shell USB **A$19.46** / battery **A$33.38**. Every part/seller/link: [`ALIEXPRESS.md`](ALIEXPRESS.md).
 [`cases/magsafe/`](cases/magsafe/README.md),
 [`cases/plain/`](cases/plain/README.md),
 [`cases/macbook-pro-2020-shell/`](cases/macbook-pro-2020-shell/README.md).
@@ -28,7 +28,7 @@ transmit peaks 300–500 mA. Every power option below is sized for that.
 ### ESP32 — USB power version
 
 Cases: MagSafe `shell.stl`, plain `shell_usb.stl`, MacBook
-`shell_usb.stl`. **Total roughly A$20–45.**
+`shell_usb.stl`. **Total A$26.17 MagSafe / A$18.96 plain / A$19.46 MacBook** (parts-consumed, shipping excluded; +A$19 charger if not owned).
 
 | Part | Qty | Spec | Approx. | Required | Where used |
 | --- | --- | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ Cases: MagSafe `shell.stl`, plain `shell_usb.stl`, MacBook
 Case: MagSafe `shell_magsafe_power.stl` only. Powered **by the
 charger puck/pad, not by the phone** (iPhones do not reverse-charge
 accessories); does not charge the phone; generic Qi modules deliver
-5 W max. **Total roughly A$30–55 plus puck.**
+5 W max. **Total A$42.04 plus puck** (+A$67 puck +A$19 adapter = A$128.04 all-in).
 
 | Part | Qty | Spec | Approx. | Required | Where used |
 | --- | --- | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ accessories); does not charge the phone; generic Qi modules deliver
 
 Cases: MagSafe `shell_battery.stl`, plain `shell_battery.stl`,
 MacBook `shell_battery.stl`. Runtime ~6–8 h (1,000 mAh) to
-~12–16 h (2,000 mAh). **Total roughly A$35–65.** Read the LiPo
+~12–16 h (2,000 mAh). **Total A$40.09 MagSafe / A$32.88 plain / A$33.38 MacBook** (shipping excluded). Read the LiPo
 safety notes in [`esp32/BOM-detailed.md`](BOM-detailed.md) first:
 protected cell only, never puncture/solder a pouch, airline rules.
 

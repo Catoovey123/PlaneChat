@@ -142,8 +142,8 @@ test("sheet + radar + Apple Messages look in source", () => {
 test("root index is the deploy drop, both under the size budget", () => {
   const deploy = readFileSync(web + "deploy/index.html", "utf8");
   assert.equal(readFileSync(root + "index.html", "utf8"), deploy);
-  assert.ok(Buffer.byteLength(deploy) < 112000,
+  assert.ok(Buffer.byteLength(deploy) < 136000,
             `root/deploy size ${Buffer.byteLength(deploy)}`);
   assert.ok(Buffer.byteLength(
-    readFileSync(web + "planechat.html", "utf8")) < 112000);
+    readFileSync(web + "planechat.html", "utf8")) < 136000);
 });

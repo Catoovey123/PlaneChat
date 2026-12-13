@@ -32,7 +32,7 @@ Print `shell.stl` + `lid.stl`. Case 76 × 98 × ~20.5 mm.
 | 7 | Superglue or epoxy | 1 | Small tube | A$2–5 | Yes | Bonds MagSafe ring into pocket glue channels |
 | 8 | External 2.4 GHz antenna + U.FL pigtail | 1 | Only for boards with U.FL/IPEX connector | A$3–6 | No | Routes through lid antenna channel; improves range |
 
-**Total: roughly A$20–45** (excluding a power source you already own).
+**Total: A$26.17** MagSafe USB parts-consumed, shipping excluded (13 Dec 2026 final prices in [`ALIEXPRESS.md`](ALIEXPRESS.md); +A$19 charger if not owned).
 
 ---
 
@@ -81,8 +81,8 @@ add a buck regulator (e.g. MP1584 mini, set to 5.0 V, A$2–4) in the
 regulator bay between receiver and ESP32. Never feed >5.5 V into VIN or
 >3.6 V into the 3V3 pin.
 
-**Total: roughly A$30–55** plus the MagSafe puck/Qi pad if you don't
-already own one.
+**Total: A$42.04** plus the MagSafe puck/Qi pad if you don't
+already own one (+A$67 puck +A$19 adapter = A$128.04).
 
 ### Assembly (differences from base)
 
@@ -143,7 +143,7 @@ Wiring order: **LiPo → charger/boost board → switch → ESP32 VIN/GND**.
 Never connect USB power to the ESP32 and the boost output at the same
 time unless your board explicitly supports load-sharing.
 
-**Total: roughly A$35–65.**
+**Total: A$40.09** MagSafe battery parts-consumed, shipping excluded.
 
 ### Assembly (differences from base)
 

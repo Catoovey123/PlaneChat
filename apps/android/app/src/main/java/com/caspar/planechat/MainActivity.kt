@@ -45,6 +45,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import com.caspar.planechat.ble.NearbyBle
 import com.caspar.planechat.media.MediaHandoff
 import com.caspar.planechat.model.AppState
@@ -415,6 +416,30 @@ class MainActivity : Activity() {
     /** Everything that is not the chat list/thread, behind the
      *  avatar: Nearby discovery, pairing/Bluetooth, account,
      *  private key and privacy (in Settings), plus the outbox. */
+    /** Copy the share code with visible feedback. Only offered
+     *  where the key is shown once — Settings stores a verifier
+     *  only, so there is no code to copy from there. */
+    private fun copyShareCode(code: String) {
+        val cm = getSystemService(
+            android.content.ClipboardManager::class.java)
+        cm?.setPrimaryClip(ClipData.newPlainText("share code", code))
+        Toast.makeText(this,
+            "Share code copied — share face-to-face only",
+            Toast.LENGTH_SHORT).show()
+    }
+
+    private fun presenceLabel(p: Passenger): String {
+        if (p.nearby) return "Nearby now"
+        if (p.lastSeenMs <= 0) return "Not in range"
+        val mins = (System.currentTimeMillis() - p.lastSeenMs) / 60_000
+        return when {
+            mins < 1 -> "Last seen just now"
+            mins < 60 -> "Last seen ${mins}m ago"
+            mins < 1_440 -> "Last seen ${mins / 60}h ago"
+            else -> "Last seen " + listTimeLabel(p.lastSeenMs)
+        }
+    }
+
     private fun showAccountMenu() {
         val items = arrayOf("Nearby people", "Settings", "Outbox")
         AlertDialog.Builder(this)
@@ -605,10 +630,28 @@ class MainActivity : Activity() {
     // Conversations only — nearby-but-never-messaged people are in
     // New Message (compose), not cluttering the list.
     private fun buildMessagesList() {
-        content.addView(TextView(this).apply {
-            text = "Messages"; textSize = 34f; setTextColor(ink)
-            typeface = Typeface.DEFAULT_BOLD
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(4), dp(20), dp(6))
+            addView(TextView(this@MainActivity).apply {
+                text = "Messages"; textSize = 34f; setTextColor(ink)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            val unread = state.unreadIds.size
+            if (unread > 0) addView(TextView(this@MainActivity).apply {
+                text = if (unread > 99) "99+" else unread.toString()
+                textSize = 13f; setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                background = rounded(Color.rgb(255, 59, 48), 99)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                contentDescription = "$unread unread conversation(s)"
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.setMargins(dp(10), 0, 0, 0); layoutParams = lp
+            })
         })
         val rowsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -653,17 +696,32 @@ class MainActivity : Activity() {
                 })
             }
         }
-        content.addView(EditText(this).apply {
-            hint = "Search"; textSize = 16f; setTextColor(ink)
-            setHintTextColor(muted)
-            background = rounded(groupedBg, 10)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            minimumHeight = dp(48)
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.setMargins(dp(16), dp(2), dp(16), dp(8))
             layoutParams = lp
+        }
+        val clearSearch = Button(this).apply {
+            text = "✕"; isAllCaps = false; textSize = 15f
+            setTextColor(muted)
+            background = ColorDrawable(Color.TRANSPARENT)
+            contentDescription = "Clear search"
+            visibility = if (searchQuery.isEmpty()) View.GONE
+                else View.VISIBLE
+            touchTarget()
+        }
+        searchRow.addView(EditText(this).apply {
+            hint = "Search"; textSize = 16f; setTextColor(ink)
+            setHintTextColor(muted)
+            background = rounded(groupedBg, 10)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            minimumHeight = dp(48)
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setText(searchQuery)
             setSelection(text.length)
             addTextChangedListener(object : TextWatcher {
@@ -673,16 +731,26 @@ class MainActivity : Activity() {
                     a: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     searchQuery = s?.toString() ?: ""
+                    clearSearch.visibility =
+                        if (searchQuery.isEmpty()) View.GONE
+                        else View.VISIBLE
                     renderRows()
                 }
             })
+            clearSearch.setOnClickListener { setText("") }
         })
+        searchRow.addView(clearSearch)
+        content.addView(searchRow)
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         scroll.addView(rowsBox)
         content.addView(scroll)
+        (statusView.parent as? LinearLayout)?.removeView(statusView)
+        if (statusView.text.isNullOrBlank())
+            statusView.text = "${ble.hostStatus}  ·  ${ble.guestStatus}"
+        content.addView(statusView)
         renderRows()
     }
 
@@ -965,7 +1033,10 @@ class MainActivity : Activity() {
                             ellipsize = TextUtils.TruncateAt.END
                         })
                         addView(TextView(this@MainActivity).apply {
-                            text = preview; textSize = 13f
+                            text = presenceLabel(p) +
+                                if (preview.isNotBlank())
+                                    " · $preview" else ""
+                            textSize = 13f
                             setTextColor(muted); maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
                         })
@@ -1083,6 +1154,7 @@ class MainActivity : Activity() {
                     .setTitle(p.label)
                     .setMessage(
                         Profile.signalLabel(p.signalDbm, p.nearby) +
+                        "\n" + presenceLabel(p) +
                         "\n" + if (p.privateRequired)
                             "Private · code needed to message"
                         else "Open · no code needed")
@@ -1184,15 +1256,32 @@ class MainActivity : Activity() {
             bubble.maxWidth = minOf(dp(560),
                 (resources.displayMetrics.widthPixels * 0.78f).toInt())
             column.addView(bubble)
+            if (m.mine && (m.state == MessageState.FAILED ||
+                    m.state == MessageState.WAITING)) {
+                bubble.isClickable = true
+                bubble.contentDescription =
+                    "Not delivered. Tap to retry sending."
+                bubble.setOnClickListener { retryMessage(p, m) }
+            }
             if (m.mine && m === lastOutgoing &&
                 m.stateText.isNotEmpty()) {
+                val retryable = m.state == MessageState.FAILED ||
+                    m.state == MessageState.WAITING
                 column.addView(TextView(this).apply {
-                    text = if (m.state == MessageState.FAILED)
-                        "Not Delivered" else m.stateText
+                    text = when {
+                        m.state == MessageState.FAILED ->
+                            "Not Delivered · Tap to retry"
+                        retryable -> m.stateText + " · Tap to retry"
+                        else -> m.stateText
+                    }
                     textSize = 11f
                     setTextColor(if (m.state == MessageState.FAILED)
                         Color.rgb(255, 59, 48) else muted)
                     setPadding(0, dp(2), dp(4), 0)
+                    if (retryable) {
+                        isClickable = true; touchTarget()
+                        setOnClickListener { retryMessage(p, m) }
+                    }
                 })
             }
             val lp = LinearLayout.LayoutParams(
@@ -1311,6 +1400,17 @@ class MainActivity : Activity() {
         val lines = state.outbox.map { o ->
             "To ${find(o.toId)?.label ?: o.toId}  ·  ${o.reason}  ·  tries ${o.attempts}"
         } + "Stored here for absent passengers: ${router.storedCount}"
+        if (state.outbox.isNotEmpty())
+            content.addView(Button(this).apply {
+                text = "Retry now"; isAllCaps = false; settingsRow()
+                setTextColor(sky)
+                setOnClickListener {
+                    flushOutbox()
+                    Toast.makeText(this@MainActivity,
+                        "Retrying queued messages…",
+                        Toast.LENGTH_SHORT).show()
+                }
+            })
         content.addView(ListView(this).apply {
             adapter = ArrayAdapter(this@MainActivity,
                 android.R.layout.simple_list_item_1, lines)
@@ -1352,6 +1452,10 @@ class MainActivity : Activity() {
             text = "Outbox…"; isAllCaps = false; settingsRow()
             setOnClickListener { tab = "Outbox"; refresh() }
         })
+        flow.addView(note("${state.unreadIds.size} unread " +
+            "conversation(s) · ${state.outbox.size} queued " +
+            "message(s) · ${state.passengers.count { it.nearby }} " +
+            "people nearby"))
         flow.addView(heading("Account"))
         flow.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1795,7 +1899,12 @@ class MainActivity : Activity() {
                 "${PrivateKeyGate.normalize(generatedKey)}\nShare code:  " +
                 "${gate.shareCode(generatedKey)}\nGive it face-to-face " +
                 "to people who may message you. Shown only this once; " +
-                "only a verifier is stored."
+                "only a verifier is stored. Tap to copy the share code."
+            isClickable = true; isFocusable = true
+            contentDescription = "Copy share code"
+            setOnClickListener {
+                copyShareCode(gate.shareCode(generatedKey))
+            }
             textSize = 13f; setTextColor(ink); gravity = Gravity.CENTER
             background = rounded(groupedBg, 16)
             setPadding(dp(16), dp(12), dp(16), dp(12))
@@ -1876,14 +1985,28 @@ class MainActivity : Activity() {
         springIn(sheet)
     }
 
+    private fun showKeyDialog(title: String, message: String,
+                              code: String) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNeutralButton("Copy share code", null)
+            .setPositiveButton("Done", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener { copyShareCode(code) }
+        }
+        dialog.show()
+    }
+
     private fun showGeneratedKey(key: String) {
-        AlertDialog.Builder(this)
-            .setTitle("Your private key")
-            .setMessage("Your key is:  ${PrivateKeyGate.normalize(key)}\nShare code:  " +
+        showKeyDialog("Your private key",
+            "Your key is:  ${PrivateKeyGate.normalize(key)}\nShare code:  " +
                 "${gate.shareCode(key)}\n\nGive it face-to-face to " +
                 "people who may message you. Shown only this once; " +
-                "only a verifier is stored.")
-            .setPositiveButton("Done", null).show()
+                "only a verifier is stored.",
+            gate.shareCode(key))
     }
 
     // ---------- private gate ----------
@@ -1921,14 +2044,13 @@ class MainActivity : Activity() {
     private fun applyMyKey(key: String) {
         if (!gate.setMyKey(key)) return
         save(); router.reHelloAll(); refresh()
-        AlertDialog.Builder(this)
-            .setTitle("Share this key")
-            .setMessage("Your key is now:  " +
+        showKeyDialog("Share this key",
+            "Your key is now:  " +
                 "${PrivateKeyGate.normalize(key)}\nShare code:  " +
                 "${gate.shareCode(key)}\n\nShare face-to-face. Shown " +
                 "only this once; only a verifier is stored. Old " +
-                "key/proofs no longer work.")
-            .setPositiveButton("Done", null).show()
+                "key/proofs no longer work.",
+            gate.shareCode(key))
     }
 
     // onSubmit returns true to close, false to stay open with error set.
@@ -1990,6 +2112,40 @@ class MainActivity : Activity() {
                               queueIt(msg, "Unconfirmed — will retry") }
                 }
                 save(); refresh()
+            }
+        }
+    }
+
+    /** Manual retry of a failed/queued message: same message id
+     *  (receivers dedupe), outbox entry replaced, not duplicated. */
+    private fun retryMessage(p: Passenger, msg: ChatMessage) {
+        ensureProof(p) {
+            state.outbox.removeAll { it.mid == msg.mid }
+            msg.state = MessageState.SENDING
+            save(); refresh()
+            io.execute {
+                val receipt = router.sendText(p.id, msg.body, msg.mid,
+                    gate.proofForChat(p, msg.mid))
+                runOnUiThread {
+                    when (receipt) {
+                        null -> { msg.state = MessageState.WAITING
+                                  queueIt(msg, "Nobody in range to carry it") }
+                        AckStatus.ACCEPTED ->
+                            msg.state = MessageState.DELIVERED
+                        AckStatus.STORED_AT_RELAY ->
+                            msg.state = MessageState.HELD_BY_HOST
+                        AckStatus.PRIVATE_REJECTED -> {
+                            msg.state = MessageState.FAILED
+                            gate.forgetPeerVerifier(p.id)
+                            queueIt(msg, "Private key rejected — re-enter their key")
+                        }
+                        AckStatus.MALFORMED -> {
+                            msg.state = MessageState.FAILED
+                            queueIt(msg, "Unconfirmed — will retry")
+                        }
+                    }
+                    save(); refresh()
+                }
             }
         }
     }

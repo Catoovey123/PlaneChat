@@ -30,12 +30,17 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <label class="sr-only" for="searchInput">Search</label>
       <input id="searchInput" type="search" autocomplete="off" placeholder="Search">
+      <button id="searchClearBtn" class="search-clear" aria-label="Clear search" hidden>✕</button>
     </div>
+    <p id="connPill" class="conn-pill" role="status"><span class="conn-dot" aria-hidden="true"></span><span id="connPillText">Not connected</span></p>
 
 
     <div id="chatList" class="chatlist" aria-label="Conversation list"></div>
-    <p id="chatEmpty" class="muted empty-list">No conversations yet.
-      Tap compose to find people.</p>
+    <div id="chatEmpty" class="empty-list">
+      <p id="chatEmptyTitle" class="empty-title">No conversations yet</p>
+      <p id="chatEmptyBody" class="muted">Tap compose, find a nearby
+        person, and tap them to start messaging.</p>
+    </div>
 
     <div class="settings-only glass" aria-label="Settings">
       <div class="row between settings-head">
@@ -43,6 +48,28 @@
         <button id="settingsDoneBtn" class="navbtn strong">Done</button>
       </div>
       <p class="muted small">No server, no account.</p>
+      <section class="divider" aria-label="Appearance">
+        <h2>Appearance</h2>
+        <div class="segmented" role="group" aria-label="Theme">
+          <button data-theme-pref="system" aria-pressed="true">System</button>
+          <button data-theme-pref="light" aria-pressed="false">Light</button>
+          <button data-theme-pref="dark" aria-pressed="false">Dark</button>
+        </div>
+        <label class="check">
+          <input id="hapticsToggle" type="checkbox" checked>
+          <span><strong>Haptics</strong> — vibrate on send/receive
+            (where supported)</span>
+        </label>
+        <p class="muted small">Shortcuts: ⌘K / Ctrl+K search,
+          Esc back, Enter sends.</p>
+      </section>
+      <section class="divider" aria-label="Recent people">
+        <h2>Recent</h2>
+        <div id="recentList" class="recent-list"></div>
+        <p id="recentEmpty" class="muted small">No one seen yet.
+          People you meet nearby show here with when you last
+          saw them.</p>
+      </section>
     <section class="nearby" aria-label="Nearby people">
       <div class="nearby-head"><h2>Nearby</h2><span>AirDrop-style · tap to message</span></div>
       <div id="radar" class="radar searching">
@@ -97,7 +124,16 @@
         <label class="field">Share code
           <input id="privateShareCode" type="text" readonly placeholder="Private off">
         </label>
-        <button id="privateCopyBtn" disabled>Copy share code</button>
+        <div class="row wrap">
+          <button id="privateCopyBtn" disabled>Copy share code</button>
+          <button id="privateQrBtn" disabled aria-expanded="false">Show QR</button>
+        </div>
+        <div id="privateQrWrap" class="qr-wrap" hidden>
+          <div id="privateQr"></div>
+          <p class="muted small">They scan this with their camera,
+            then paste the code above. It contains your key —
+            only show people you trust.</p>
+        </div>
         <label class="field"><span>Their code / key</span>
           <input id="peerCodeInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="PLANECHAT1:… or key">
         </label>

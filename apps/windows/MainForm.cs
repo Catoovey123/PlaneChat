@@ -44,6 +44,7 @@ namespace PlaneChat
         private RadarControl _radar;
         private Label _nearbyHint, _settingsName, _settingsSub;
         private Label _relayStatusLabel;
+        private Label _messagesTitle, _chatStatus, _settingsStatus;
         private string _relayStatusText = "Not connected to a relay";
         private Panel _settingsAvatar, _headerAvatar;
         private readonly HashSet<string> _seenNearby = new HashSet<string>();
@@ -212,6 +213,81 @@ namespace PlaneChat
         }
 
         private void Save() { try { _store.Save(_state); } catch { } }
+
+        private static string PresenceLabel(Passenger p)
+        {
+            if (p.Nearby) return "Nearby now";
+            if (p.LastSeenMs <= 0) return "Not in range";
+            long mins = (DateTimeOffset.UtcNow
+                .ToUnixTimeMilliseconds() - p.LastSeenMs) / 60000;
+            if (mins < 1) return "Last seen just now";
+            if (mins < 60) return "Last seen " + mins + "m ago";
+            if (mins < 1440) return "Last seen " + (mins / 60) + "h ago";
+            return "Last seen " + ListTimeLabel(p.LastSeenMs);
+        }
+
+        // Share-code dialog with a Copy button (the code is shown
+        // once; Settings stores only a verifier).
+        private void ShowShareCode(string title, string message,
+                                   string code)
+        {
+            using (var dlg = new Form
+            {
+                Text = title, ClientSize = new Size(420, 210),
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent,
+                BackColor = UiDraw.Bg, Font = new Font("Segoe UI", 10f)
+            })
+            {
+                var label = new Label { Text = message, AutoSize = false,
+                    Location = new Point(24, 18),
+                    Size = new Size(372, 104), ForeColor = Ink };
+                var copy = FlatButton("Copy share code");
+                copy.Location = new Point(24, 140);
+                copy.Click += (a, b) =>
+                {
+                    try { Clipboard.SetText(code); } catch { }
+                    copy.Text = "Copied — share face-to-face only";
+                };
+                var done = FlatButton("Done");
+                done.Location = new Point(320, 140);
+                done.Click += (a, b) => dlg.Close();
+                dlg.Controls.AddRange(
+                    new Control[] { label, copy, done });
+                dlg.AcceptButton = done;
+                dlg.ShowDialog(this);
+            }
+        }
+
+        // Desktop shortcuts: Ctrl+N Nearby/new message, Ctrl+F
+        // search, Ctrl+, Settings, Ctrl+R retry queued, Esc clears
+        // search / returns to Messages.
+        protected override bool ProcessCmdKey(ref Message msg,
+                                              Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.N))
+            { _tab = "Nearby"; RefreshAll(); return true; }
+            if (keyData == (Keys.Control | Keys.F))
+            {
+                _tab = "Messages"; RefreshAll();
+                _searchBox?.Focus(); _searchBox?.SelectAll();
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.Oemcomma))
+            { _tab = "Settings"; RefreshAll(); return true; }
+            if (keyData == (Keys.Control | Keys.R))
+            { _ = FlushOutboxAsync(); return true; }
+            if (keyData == Keys.Escape)
+            {
+                if (_searchBox != null && _searchBox.Focused &&
+                    _searchBox.Text.Length > 0)
+                { _searchBox.Clear(); return true; }
+                if (_tab != "Messages")
+                { _tab = "Messages"; RefreshAll(); return true; }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
         private void Ui(Action a)
         {
             if (IsDisposed) return;
@@ -375,6 +451,7 @@ namespace PlaneChat
                 if (p == null) return;
                 MessageBox.Show(this,
                     Profile.SignalLabel(p.SignalDbm, p.Nearby) + "\n" +
+                    PresenceLabel(p) + "\n" +
                     (p.PrivateRequired
                         ? "Private · code needed to message"
                         : "Open · no code needed"),
@@ -426,10 +503,11 @@ namespace PlaneChat
             // Left pane: pure Messages list — title, search, rows.
             var left = new Panel { Dock = DockStyle.Fill,
                 BackColor = UiDraw.Bg };
-            var messagesTitle = new Label { Text = "Messages",
+            _messagesTitle = new Label { Text = "Messages",
                 Font = new Font("Segoe UI", 20f, FontStyle.Bold),
                 ForeColor = Ink, Dock = DockStyle.Top, Height = 42,
                 Padding = new Padding(16, 8, 16, 0) };
+            var messagesTitle = _messagesTitle;
             _searchBox = new TextBox { Dock = DockStyle.Top, Height = 36,
                 Font = new Font("Segoe UI", 11f), ForeColor = Ink,
                 BackColor = UiDraw.Grouped,
@@ -439,9 +517,27 @@ namespace PlaneChat
             var searchWrap = new Panel { Dock = DockStyle.Top, Height = 48,
                 BackColor = UiDraw.Bg, Padding = new Padding(16, 4, 16, 8) };
             _searchBox.Dock = DockStyle.Fill;
+            var clearSearch = new Button { Text = "✕",
+                Dock = DockStyle.Right, Width = 36,
+                FlatStyle = FlatStyle.Flat, BackColor = UiDraw.Bg,
+                ForeColor = Muted, Visible = false,
+                AccessibleName = "Clear search" };
+            clearSearch.FlatAppearance.BorderSize = 0;
+            clearSearch.Click += (s, e) =>
+            { _searchBox.Clear(); _searchBox.Focus(); };
             searchWrap.Controls.Add(_searchBox);
-            _searchBox.TextChanged += (s, e) => RefreshConversationList();
+            searchWrap.Controls.Add(clearSearch);
+            _searchBox.TextChanged += (s, e) =>
+            {
+                clearSearch.Visible = _searchBox.Text.Length > 0;
+                RefreshConversationList();
+            };
+            _chatStatus = new Label { Dock = DockStyle.Bottom,
+                Height = 24, ForeColor = Muted, AutoEllipsis = true,
+                Padding = new Padding(16, 2, 16, 4),
+                AccessibleName = "Connection status" };
             left.Controls.Add(_passengerList);
+            left.Controls.Add(_chatStatus);
             left.Controls.Add(searchWrap);
             left.Controls.Add(messagesTitle);
             split.Panel1.Controls.Add(left);
@@ -550,7 +646,11 @@ namespace PlaneChat
             _outboxList = new ListBox { Dock = DockStyle.Fill,
                 BorderStyle = BorderStyle.None, Font = new Font("Segoe UI", 10.5f),
                 ItemHeight = 34 };
+            var retry = FlatButton("Retry now");
+            retry.Dock = DockStyle.Bottom;
+            retry.Click += (s, e) => _ = FlushOutboxAsync();
             panel.Controls.Add(_outboxList);
+            panel.Controls.Add(retry);
             panel.Controls.Add(BackButton("Messages", "Messages"));
             return panel;
         }
@@ -645,6 +745,12 @@ namespace PlaneChat
                 "this PC (AES-256-GCM, key wrapped by Windows DPAPI). Bluetooth " +
                 "traffic itself is not encrypted."));
 
+            _settingsStatus = Note("");
+            flow.Controls.Add(_settingsStatus);
+            flow.Controls.Add(Heading("Keyboard shortcuts"));
+            flow.Controls.Add(Note("Ctrl+N Nearby / new message · " +
+                "Ctrl+F search (Esc clears) · Ctrl+, Settings · " +
+                "Ctrl+R retry queued messages · Enter sends."));
             flow.Controls.Add(Heading("Bluetooth relay"));
             flow.Controls.Add(Note("Optional ESP32 / Raspberry Pi relay, " +
                 "so web users can reach each other without a native " +
@@ -888,13 +994,12 @@ namespace PlaneChat
                 _syncingToggle = false;
             }
             Save(); _router.ReHelloAll(); RefreshAll();
-            MessageBox.Show(this,
+            ShowShareCode("PlaneChat — share this key",
                 "Your key is now:  " + PrivateKeyGate.Normalize(key) +
-                "\nShare code:  " +
-                _gate.ShareCode(key) +
+                "\nShare code:  " + _gate.ShareCode(key) +
                 "\n\nShare face-to-face. Shown only this once; only a " +
                 "verifier is stored. Old key/proofs no longer work.",
-                "PlaneChat — share this key");
+                _gate.ShareCode(key));
         }
 
         // ---- onboarding / profile sheet (step 1 + Settings edit) ----
@@ -928,7 +1033,7 @@ namespace PlaneChat
             }
             else if (generatedKey != null)
             {
-                MessageBox.Show(this,
+                ShowShareCode("PlaneChat — your private key",
                     "Your key is:  " +
                     PrivateKeyGate.Normalize(generatedKey) +
                     "\nShare code:  " +
@@ -936,7 +1041,7 @@ namespace PlaneChat
                     "\n\nGive it face-to-face to people who may " +
                     "message you. Shown only this once; only a " +
                     "verifier is stored.",
-                    "PlaneChat — your private key");
+                    _gate.ShareCode(generatedKey));
             }
         }
 
@@ -985,6 +1090,22 @@ namespace PlaneChat
                 SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 State = MessageState.Waiting };
             _state.Messages.Add(msg);
+            await DeliverAsync(p, msg);
+        }
+
+        // Manual retry: same message id (receivers dedupe), the
+        // outbox entry is replaced rather than duplicated.
+        private async Task RetryMessageAsync(ChatMessage msg)
+        {
+            var p = Find(msg.PassengerId);
+            if (p == null || !EnsureProof(p)) return;
+            _state.Outbox.RemoveAll(o => o.Mid == msg.Mid);
+            await DeliverAsync(p, msg);
+        }
+
+        private async Task DeliverAsync(Passenger p, ChatMessage msg)
+        {
+            string body = msg.Body;
             msg.State = MessageState.Sending; RefreshThread();
             AckStatus? receipt = await _router.SendTextAsync(p.Id, body, msg.Mid,
                 _gate.ProofForChat(p, msg.Mid));
@@ -1124,6 +1245,41 @@ namespace PlaneChat
                     () => SelectPassenger(p.Id, askKey: true));
                 _nearbyFlow.Controls.Add(cell);
             }
+            // Recent peers (not in range), most recently seen first.
+            var recent = _state.Passengers.Where(p => !p.Nearby)
+                .OrderByDescending(p => p.LastSeenMs).ToList();
+            if (recent.Count > 0)
+            {
+                _nearbyFlow.Controls.Add(new Label { Text = "Recent",
+                    Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                    ForeColor = Ink, AutoSize = false,
+                    Width = 520, Height = 28,
+                    Margin = new Padding(4, 16, 0, 4) });
+                foreach (var p in recent)
+                {
+                    var peer = p;
+                    var row = FlatButton("○ " + peer.Label +
+                        (peer.PrivateRequired ? "  🔒" : "") +
+                        " — " + PresenceLabel(peer));
+                    row.Margin = new Padding(4, 2, 4, 2);
+                    row.Click += (a, b) =>
+                        SelectPassenger(peer.Id, askKey: true);
+                    _nearbyFlow.Controls.Add(row);
+                }
+            }
+            int unread = _state.UnreadIds.Count;
+            string badge = unread == 0 ? ""
+                : unread > 99 ? " (99+)" : " (" + unread + ")";
+            Text = "PlaneChat" + badge;
+            if (_messagesTitle != null)
+                _messagesTitle.Text = "Messages" + badge;
+            string conn = _ble.HostStatus + "  ·  " + _ble.GuestStatus;
+            if (_chatStatus != null) _chatStatus.Text = conn;
+            if (_settingsStatus != null)
+                _settingsStatus.Text = conn + "\n" + unread +
+                    " unread conversation(s) · " + _state.Outbox.Count +
+                    " queued message(s) · " + nearby.Count +
+                    " people nearby";
             if (_relayStatusLabel != null)
                 _relayStatusLabel.Text = _relayStatusText;
             if (_settingsName != null)
@@ -1172,6 +1328,20 @@ namespace PlaneChat
             var thread = _state.Messages
                 .Where(m => m.PassengerId == p.Id)
                 .OrderBy(m => m.SentAt).ToList();
+            if (thread.Count == 0)
+            {
+                _thread.Controls.Add(new Label
+                {
+                    Text = p.Label + "\n" + (p.PrivateRequired
+                        ? "Private mode is on. Their code is needed to chat."
+                        : "Say hello — messages travel straight over Bluetooth."),
+                    Font = new Font("Segoe UI", 11f),
+                    ForeColor = Muted, AutoSize = false,
+                    Width = avail, Height = 64,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Margin = new Padding(0, 48, 0, 0)
+                });
+            }
             var lastOutgoing = thread.LastOrDefault(m => m.Mine);
             ChatMessage previous = null;
             for (int i = 0; i < thread.Count; i++)
@@ -1212,7 +1382,7 @@ namespace PlaneChat
                 int width = emojiOnly
                     ? Math.Min(bubbleWidth, measured.Width + 8)
                     : bubbleWidth;
-                _thread.Controls.Add(new BubbleLabel
+                var bubble = new BubbleLabel
                 {
                     Text = m.Body,
                     Font = emojiOnly
@@ -1229,21 +1399,50 @@ namespace PlaneChat
                     Margin = new Padding(
                         m.Mine ? Math.Max(0, avail - width) : 0,
                         sameGroup ? 2 : 10, 0, 0)
-                });
+                };
+                if (m.Mine && (m.State == MessageState.Failed ||
+                        m.State == MessageState.Waiting))
+                {
+                    var failed = m;
+                    bubble.Cursor = Cursors.Hand;
+                    bubble.AccessibleName =
+                        "Not delivered. Click to retry sending.";
+                    bubble.Click += (a, b) =>
+                        _ = RetryMessageAsync(failed);
+                }
+                _thread.Controls.Add(bubble);
                 if (m.Mine && m == lastOutgoing &&
                     m.StateText.Length > 0)
                 {
-                    _thread.Controls.Add(new Label
+                    bool retryable =
+                        m.State == MessageState.Failed ||
+                        m.State == MessageState.Waiting;
+                    var stateLabel = new Label
                     {
                         Text = m.State == MessageState.Failed
-                            ? "Not Delivered" : m.StateText,
+                            ? "Not Delivered · Click to retry"
+                            : retryable
+                                ? m.StateText + " · Click to retry"
+                                : m.StateText,
                         Font = new Font("Segoe UI", 8f),
                         ForeColor = m.State == MessageState.Failed
                             ? UiDraw.Red : Muted,
                         AutoSize = false, Width = avail, Height = 18,
                         TextAlign = ContentAlignment.MiddleRight,
-                        Margin = new Padding(0, 2, 4, 0)
-                    });
+                        Margin = new Padding(0, 2, 4, 0),
+                        Cursor = retryable ? Cursors.Hand
+                                           : Cursors.Default,
+                        AccessibleName = retryable
+                            ? "Not delivered. Click to retry sending."
+                            : m.StateText
+                    };
+                    if (retryable)
+                    {
+                        var failed = m;
+                        stateLabel.Click += (a, b) =>
+                            _ = RetryMessageAsync(failed);
+                    }
+                    _thread.Controls.Add(stateLabel);
                 }
                 previous = m;
             }

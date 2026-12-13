@@ -7,6 +7,13 @@ or any other hardware is required. Zero HTML/WebView, zero NuGet
 packages. Sleek minimal UI: nearby passengers, conversation, outbox,
 settings, private mode.
 
+Quality of life: unread count in the title/Messages heading, search
+clear button, connection status under the conversation list, Recent
+peers with last-seen in Nearby, click-to-retry on failed/queued
+messages (plus Outbox > Retry now), copy-share-code where the key is
+shown once, and shortcuts (Ctrl+N Nearby, Ctrl+F search, Ctrl+,
+Settings, Ctrl+R retry, Esc clears search/goes back).
+
 ## How it works
 
 - **Host role:** advertises the PlaneChat BLE service and accepts

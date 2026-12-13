@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from planechat_linux import crypto  # noqa: E402
 from planechat_linux._protocol import P  # noqa: E402
 from planechat_linux.core import CentralSession, PeripheralHost  # noqa: E402
-from planechat_linux.model import AppState, ProfileError  # noqa: E402
+from planechat_linux.model import (AppState, ProfileError,  # noqa: E402
+                                   last_seen_label, unread_badge_label)
 from planechat_linux.selftest import make_pair, run_self_test  # noqa: E402
 from planechat_linux.store import EncryptedStore  # noqa: E402
 
@@ -105,6 +106,51 @@ class ModelTests(unittest.TestCase):
         rows = state.chat_list()
         self.assertEqual(rows[0]["name"], "Sam")
         self.assertEqual(state.outbox[0]["text"], "later")
+
+    def test_unread_badge_search_and_recent(self):
+        state = AppState({"username": "A"})
+        state.note_peer("peer-1111", "Sam", now=1000)
+        state.note_peer("peer-2222", "Ana", now=2000)
+        state.add_message("peer-1111", "meet at gate 12",
+                          mine=False, ts=3000)
+        state.add_message("peer-2222", "hello", mine=True, ts=4000)
+        state.mark_unread("peer-1111")
+        self.assertEqual(state.unread_count, 1)
+        self.assertTrue(state.chat_list()[1]["unread"])
+        # Search matches name and preview, case-insensitively.
+        self.assertEqual([r["name"] for r in state.chat_list("GATE")],
+                         ["Sam"])
+        self.assertEqual([r["name"] for r in state.chat_list("ana")],
+                         ["Ana"])
+        self.assertEqual(state.chat_list("zzz"), [])
+        # Recent peers: most recently seen first.
+        self.assertEqual([p["name"] for p in state.recent_peers()],
+                         ["Ana", "Sam"])
+        # Unread survives a save/load round-trip; opening clears it.
+        restored = AppState(state.to_dict())
+        self.assertEqual(restored.unread_ids, {"peer-1111"})
+        self.assertTrue(restored.mark_read("peer-1111"))
+        self.assertFalse(restored.mark_read("peer-1111"))
+        self.assertEqual(unread_badge_label(0), "")
+        self.assertEqual(unread_badge_label(3), "3")
+        self.assertEqual(unread_badge_label(150), "99+")
+
+    def test_last_seen_label_and_retry_dedupe(self):
+        now = 10_000_000_000
+        self.assertEqual(last_seen_label(0, now), "")
+        self.assertEqual(last_seen_label(now - 30_000, now),
+                         "Last seen just now")
+        self.assertEqual(last_seen_label(now - 5 * 60_000, now),
+                         "Last seen 5m ago")
+        self.assertEqual(last_seen_label(now - 2 * 3_600_000, now),
+                         "Last seen 2h ago")
+        self.assertEqual(last_seen_label(now - 3 * 86_400_000, now),
+                         "Last seen 3d ago")
+        state = AppState({"username": "A"})
+        state.queue_outbox("peer-1111", "hi", msg_id="m1")
+        state.queue_outbox("peer-1111", "hi", msg_id="m1")  # retry
+        self.assertEqual(len(state.queued_for("peer-1111")), 1)
+        self.assertEqual(state.queued_for("peer-2222"), [])
 
 
 class LoopbackTests(unittest.TestCase):

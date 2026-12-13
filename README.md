@@ -47,6 +47,11 @@ is also provided for browsers that support Web Bluetooth.
   Share on Android, and Windows sharing on Windows
 - Optional ESP32 relay in a 3D-printed MagSafe case for web and Bluefy
   users
+- Native quality of life: unread-count badges, conversation search
+  with clear/no-results states, connection status, recent peers with
+  last-seen, tap/click-to-retry on failed or queued messages,
+  copy-share-code where the key is shown, and desktop keyboard
+  shortcuts (new message, search, settings, retry)
 
 ## Platforms
 

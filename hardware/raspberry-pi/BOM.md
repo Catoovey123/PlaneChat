@@ -4,7 +4,7 @@ Labels: `[Raspberry Pi]` `[Relay]` `[Pi Zero]` `[MagSafe]` `[Plain]` `[PC]`
 
 Firmware: [`relay/`](relay/README.md) (BlueZ Python + systemd).
 
-> AliExpress legit picks (13 Dec 2026): accessories only (heatsink/header/cables); Pi, microSD, PSU, LiPo/UPS buy in AU — see [`ALIEXPRESS.md`](ALIEXPRESS.md).
+> Final cheapest-legit prices (13 Dec 2026, shipping excluded, FX US$1=A$1.53 +10% GST on AliExpress): Pi Zero MagSafe **A$118.01**, Pi Zero plain **A$112.48**, Pi PC Pi 4 4GB **A$246.73** / Pi 5 4GB **A$264.79**. Every part/seller/link: [`ALIEXPRESS.md`](ALIEXPRESS.md).
 Cases: [`cases/zero-magsafe/`](cases/zero-magsafe/README.md),
 [`cases/zero-plain/`](cases/zero-plain/README.md),
 [`cases/pc/`](cases/pc/README.md).
@@ -14,7 +14,7 @@ boards are overpriced/clone-mixed); AliExpress only for accessories.
 
 ### Raspberry Pi — Zero 2 W build (MagSafe / plain cases)
 
-**Total roughly A$70–120.**
+**Total A$118.01 MagSafe / A$112.48 plain** (parts-consumed, shipping excluded; 64GB A2 microSD alone is A$55 in current AU listings).
 
 | Part | Qty | Spec | Approx. | Required | Where used |
 | --- | --- | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ it is larger, hotter and hungrier than the Zero build.
 | Cases | Zero MagSafe, Zero plain | PC/desktop |
 | Power | micro-USB 5 V/2.5 A | USB-C 3 A (Pi 4) / 27 W (Pi 5) |
 | Best for | Portable relay, phone-back MagSafe case | Desk/home relay, already-owned Pi |
-| Approx. total | A$70–120 | A$120–220 |
+| Total (13 Dec 2026) | A$112.48–118.01 | A$246.73 (Pi 4) / A$264.79 (Pi 5) |
 
 All hardware is untested physical prototypes: fit, magnet strength,
 heat and runtime need bench testing before relying on them,

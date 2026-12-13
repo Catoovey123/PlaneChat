@@ -598,7 +598,22 @@ namespace PlaneChat
                     Location = new Point(34, y), Size = new Size(320, 76)
                 };
                 card.Controls.Add(keyNote);
-                y += 88;
+                var copyCode = new Button
+                {
+                    Text = "Copy share code", FlatStyle = FlatStyle.Flat,
+                    ForeColor = UiDraw.Blue,
+                    Location = new Point(44, y + 80),
+                    Size = new Size(300, 34)
+                };
+                copyCode.FlatAppearance.BorderSize = 0;
+                string code = gate.ShareCode(generatedKey);
+                copyCode.Click += (a, b) =>
+                {
+                    try { Clipboard.SetText(code); } catch { }
+                    copyCode.Text = "Copied — share face-to-face only";
+                };
+                card.Controls.Add(copyCode);
+                y += 122;
             }
             _status.Text = "Bluetooth hasn't started yet.";
             _status.ForeColor = UiDraw.Muted;

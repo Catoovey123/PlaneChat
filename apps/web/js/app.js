@@ -18,6 +18,12 @@ import {
   buildShortcutUrl, detectPlatform, mediaKind, formatBytes,
   handoffPlan, placeholderText, shortcutInputText,
 } from "./airdrop.js";
+import {
+  qrSvg, lastSeenLabel, recentPeers, matchesChatQuery,
+  unreadTotal, badgeLabel, connectionPill, normalizeThemePref,
+  resolveTheme, haptic, HAPTIC, shortcutAction, chatListEmpty,
+  canRetryMessage,
+} from "./qol.js";
 
 export function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({
@@ -157,10 +163,12 @@ export function renderPerson({ id, name, color, meta, level, active,
 }
 // Nearby people as AirDrop-style avatar circles; tap to message.
 // No code needed unless that person is private (gated in openChat).
-export function renderPeers(peers, liveId, activeId) {
+export function renderPeers(peers, liveId, activeId, now = Date.now()) {
   return peopleOnly(peers).map((peer, i) => {
     const live = peer.id === liveId;
-    const meta = [distanceLabel(peer, live),
+    const seen = !live && peer.lastSeen && now - peer.lastSeen > 120e3
+      ? `seen ${lastSeenLabel(peer.lastSeen, now)}` : null;
+    const meta = [distanceLabel(peer, live), seen,
       peer.private ? "private · key required" : null,
       peer.relay && live ? "relay" : null,
     ].filter(Boolean).join(" · ");
@@ -172,7 +180,7 @@ export function renderPeers(peers, liveId, activeId) {
 
 export function renderMessages(messages) {
   if (!messages.length) {
-    return `<p class="muted empty">No messages yet. ` +
+    return `<p class="muted empty">No messages yet. Say hello — ` +
       `it queues encrypted if they're unreachable.</p>`;
   }
   const lastOut = messages.map((m, i) => m.dir === "out" ? i : -1)
@@ -192,9 +200,12 @@ export function renderMessages(messages) {
     prevStamp = stamp || prevStamp;
     const kind = m.kind === "media-handoff" || m.status === "handoff"
       ? " handoff-msg" : "";
+    const retry = canRetryMessage(m) && m.id
+      ? `<button class=retry-msg data-retry-msg="${escapeHtml(m.id)}">Retry now</button>`
+      : "";
     const receipt = i === lastOut || (m.dir === "out" &&
         ["queued", "sending", "handoff"].includes(m.status))
-      ? `<div class="receipt">${escapeHtml(receiptLabel(m))}</div>` : "";
+      ? `<div class="receipt">${escapeHtml(receiptLabel(m))}${retry}</div>` : "";
     return `${head}<div class="mrow ${m.dir} ${grp}">` +
       `<div class="msg ${m.dir} ${grp}${kind}">${escapeHtml(m.text)}</div>` +
       `<span class="stime">${escapeHtml(m.time || "")}</span></div>${receipt}`;
@@ -202,18 +213,21 @@ export function renderMessages(messages) {
 }
 // Conversation list rows (Messages-style): avatar, name, preview,
 // time + chevron, unread dot. Sorted newest first; search filters.
-export function renderChats(peers, messages, activeId, query = "") {
-  const q = String(query).trim().toLowerCase();
+export function renderChats(peers, messages, activeId, query = "",
+                            now = Date.now()) {
   return peopleOnly(peers).map((peer) => {
     const msgs = messages?.[peer.id] || [];
     const last = msgs[msgs.length - 1];
-    return { peer, last,
+    const seen = lastSeenLabel(peer.lastSeen, now);
+    return { peer, last, msgs,
       sort: last?.ts || peer.lastSeen || 0,
       preview: last ? `${last.dir === "out" ? "You: " : ""}${last.text}`
         : peer.private ? "Private · key required"
-        : "Nearby · tap to message" };
-  }).filter(({ peer, preview }) => !q ||
-      `${peer.name} ${preview}`.toLowerCase().includes(q))
+        : seen && seen !== "Active now"
+          ? `Last seen ${seen} · tap to message`
+          : "Nearby · tap to message" };
+  }).filter(({ peer, preview, msgs }) =>
+      matchesChatQuery(peer, msgs, query, preview))
     .sort((a, b) => b.sort - a.sort)
     .map(({ peer, last, preview }) =>
       `<div class="crow${peer.id === activeId ? " active" : ""}" data-row="${escapeHtml(peer.id)}">` +
@@ -221,15 +235,36 @@ export function renderChats(peers, messages, activeId, query = "") {
       `<button class=mute data-mute="${escapeHtml(peer.id)}">${peer.muted ? "Unmute" : "Mute"}</button>` +
       `<button class=del data-del="${escapeHtml(peer.id)}">Delete</button></div>` +
       `<button class=crow-main data-open="${escapeHtml(peer.id)}" ` +
-      `aria-label="${escapeHtml(peer.name || "PlaneChat peer")}">` +
-      (peer.unread ? `<span class="dot" aria-label="Unread"></span>` : "") +
+      `aria-label="${escapeHtml(peer.name || "PlaneChat peer")}` +
+      `${peer.unread ? `, ${peer.unread} unread` : ""}">` +
+      (peer.unread
+        ? `<span class="dot badge" aria-hidden=true>${badgeLabel(peer.unread)}</span>`
+        : "") +
       `<span class=minus aria-hidden=true>−</span>` +
-      `<span class=avatar aria-hidden=true>${escapeHtml(initialsFor(peer.name))}</span>` +
+      `<span class=avatar style="background:${colorForPeer(peer)}" aria-hidden=true>${escapeHtml(initialsFor(peer.name))}</span>` +
       `<span class=crow-body><span class=crow-top>` +
       `<span class=crow-name>${escapeHtml(peer.name || "PlaneChat peer")}${peer.muted ? " 🔕" : ""}</span>` +
       `<span class=crow-time>${escapeHtml(last?.time || "")}</span></span>` +
       `<span class=crow-preview>${escapeHtml(preview)}</span></span>` +
       `</button></div>`).join("");
+}
+
+// Recent people (Settings): last-seen order, tap to open the chat.
+export function renderRecent(peers, liveId, now = Date.now()) {
+  return recentPeers(peopleOnly(peers)).map((peer) => {
+    const live = peer.id === liveId;
+    const meta = live ? "Connected now"
+      : `Last seen ${lastSeenLabel(peer.lastSeen, now)}` +
+        `${peer.private ? " · private" : ""}`;
+    return `<button class=recent-row data-open="${escapeHtml(peer.id)}">` +
+      `<span class=avatar style="background:${colorForPeer(peer)}" aria-hidden=true>${escapeHtml(initialsFor(peer.name))}</span>` +
+      `<span class=recent-body><span class=recent-name>${escapeHtml(peer.name || "PlaneChat peer")}</span>` +
+      `<span class=recent-meta>${escapeHtml(meta)}</span></span>` +
+      (peer.unread
+        ? `<span class=recent-unread aria-label="${peer.unread} unread">${badgeLabel(peer.unread)}</span>`
+        : "") +
+      `</button>`;
+  }).join("");
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -283,7 +318,15 @@ async function init() {
     typing: "typing", relayStatus: "relayStatus",
     relayConnect: "relayConnectBtn",
     relayDisconnect: "relayDisconnectBtn",
+    searchClear: "searchClearBtn", connPill: "connPill",
+    connPillText: "connPillText", chatEmptyTitle: "chatEmptyTitle",
+    chatEmptyBody: "chatEmptyBody", recentList: "recentList",
+    recentEmpty: "recentEmpty", hapticsToggle: "hapticsToggle",
+    privQrBtn: "privateQrBtn", privQrWrap: "privateQrWrap",
+    privQr: "privateQr",
   })) e[k] = $(id);
+  const themeBtns = [...document.querySelectorAll("[data-theme-pref]")];
+  const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
 
   const deviceCrypto = createDeviceCrypto();
   const store = createStore({ storage: window.localStorage, deviceCrypto });
@@ -319,6 +362,26 @@ async function init() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persist, 300);
   }
+
+  const buzz = (pattern) =>
+    haptic(navigator, pattern, state.prefs?.haptics !== false);
+  function applyTheme() {
+    const pref = normalizeThemePref(state.prefs?.theme);
+    const resolved = resolveTheme(pref, !!systemDark?.matches);
+    document.documentElement.dataset.theme = resolved;
+    for (const meta of document.querySelectorAll(
+        'meta[name="theme-color"]')) {
+      meta.content = resolved === "dark" ? "#000000" : "#ffffff";
+    }
+    for (const btn of themeBtns) {
+      btn.setAttribute("aria-pressed",
+        String(btn.dataset.themePref === pref));
+    }
+    e.hapticsToggle.checked = state.prefs?.haptics !== false;
+  }
+  systemDark?.addEventListener?.("change", () => {
+    if (normalizeThemePref(state.prefs?.theme) === "system") applyTheme();
+  });
 
   function renderCrypto(saveRes) {
     const s = deviceCrypto.status();
@@ -400,6 +463,13 @@ async function init() {
         meta: "Paired · tap to connect", level: 1, index: i,
         attr: "data-granted" })).join("");
     renderChatList();
+    const pill = connectionPill(bleState, support.available);
+    e.connPill.className = `conn-pill ${pill.tone}`;
+    e.connPillText.textContent = pill.label;
+    const recentHtml = renderRecent(state.peers || [],
+      bleState.status === "ready" ? liveChatId() : null);
+    e.recentList.innerHTML = recentHtml;
+    e.recentEmpty.hidden = !!recentHtml;
     const searching = busy || bleState.status !== "ready";
     e.radar.classList.toggle("searching", searching);
     e.radarHint.textContent = busy
@@ -418,9 +488,17 @@ async function init() {
       activeChatId, e.search.value);
     e.chatList.innerHTML = html;
     e.chatEmpty.hidden = !!html;
-    const unread = (state.peers || [])
-      .reduce((n, p) => n + (p.unread || 0), 0);
-    e.backCount.textContent = unread ? String(unread) : "";
+    if (!html) {
+      const empty = chatListEmpty(e.search.value,
+        peopleOnly(state.peers).length);
+      e.chatEmptyTitle.textContent = empty.title;
+      e.chatEmptyBody.textContent = empty.body;
+    }
+    e.searchClear.hidden = !e.search.value;
+    const unread = unreadTotal(state.peers);
+    e.backCount.textContent = badgeLabel(unread);
+    document.title = unread ? `(${badgeLabel(unread)}) PlaneChat`
+      : "PlaneChat";
   }
   function setSettings(open) {
     document.body.classList.toggle("settings", open);
@@ -471,6 +549,16 @@ async function init() {
       ? formatShareCode(state.identity.peerId, m.key) || "" : "";
     e.privRotate.disabled = !m;
     e.privCopy.disabled = !m;
+    e.privQrBtn.disabled = !m;
+    if (!m) {
+      e.privQrWrap.hidden = true;
+      e.privQrBtn.textContent = "Show QR";
+      e.privQrBtn.setAttribute("aria-expanded", "false");
+      e.privQr.innerHTML = "";
+    } else if (!e.privQrWrap.hidden) {
+      e.privQr.innerHTML = qrSvg(e.privShare.value,
+        "PlaneChat share code QR — contains your private key");
+    }
     if (!e.privStatus.dataset.sticky) {
       e.privStatus.textContent = m?.enabled
         ? isLegacyPrivateKey(m.key)
@@ -481,6 +569,7 @@ async function init() {
     }
   }
   function renderAll() {
+    applyTheme();
     if (e.pairStatus) e.pairStatus.textContent = e.status.textContent;
     renderQueue(); renderBle(); renderChat();
     renderPrivate(); renderProfileBtn();
@@ -708,6 +797,7 @@ async function init() {
     const msg = { id: makeId("out"), dir: "out", text,
                   status: "queued", via: null, time: nowTime(), ts: Date.now() };
     msgsFor(chatId).push(msg);
+    buzz(HAPTIC.send);
     e.input.value = ""; syncComposer();
     delete state.drafts[chatId];
     const via = reachableVia(chatId);
@@ -727,6 +817,7 @@ async function init() {
   }
 
   function openChat(chatId) {
+    buzz(HAPTIC.tap);
     activeChatId = chatId;
     const rec = peerRecord(chatId);
     if (rec) rec.unread = 0;
@@ -841,7 +932,10 @@ async function init() {
       document.body.classList.contains("thread-open");
     if (!viewing) {
       const rec = peerRecord(chatId);
-      if (rec && !rec.muted) rec.unread = (rec.unread || 0) + 1;
+      if (rec && !rec.muted) {
+        rec.unread = (rec.unread || 0) + 1;
+        buzz(HAPTIC.received);
+      }
     }
     log(relayed
       ? `Message via relay from ${from.name}.`
@@ -1102,6 +1196,52 @@ async function init() {
     e.edit.setAttribute("aria-pressed", String(onEdit));
   });
   on(e.search,"input", renderChatList);
+  on(e.searchClear,"click", () => {
+    e.search.value = ""; renderChatList(); e.search.focus();
+  });
+  on(e.recentList,"click", (ev) => {
+    const btn = ev.target.closest("button[data-open]");
+    if (btn) openChat(btn.dataset.open);
+  });
+  for (const btn of themeBtns) {
+    on(btn,"click", () => {
+      state.prefs = { ...state.prefs,
+        theme: normalizeThemePref(btn.dataset.themePref) };
+      buzz(HAPTIC.tap);
+      applyTheme(); persistSoon();
+    });
+  }
+  on(e.hapticsToggle,"change", () => {
+    state.prefs = { ...state.prefs, haptics: e.hapticsToggle.checked };
+    buzz(HAPTIC.success); // confirms if just turned on
+    persistSoon();
+  });
+  on(e.privQrBtn,"click", () => {
+    const show = e.privQrWrap.hidden;
+    e.privQrWrap.hidden = !show;
+    e.privQrBtn.textContent = show ? "Hide QR" : "Show QR";
+    e.privQrBtn.setAttribute("aria-expanded", String(show));
+    if (show) {
+      e.privQr.innerHTML = qrSvg(e.privShare.value,
+        "PlaneChat share code QR — contains your private key");
+      e.privQrWrap.scrollIntoView?.({ block: "nearest" });
+    }
+  });
+  // Per-message retry for queued messages.
+  on(e.messages,"click", (ev) => {
+    const btn = ev.target.closest("button[data-retry-msg]");
+    if (!btn || !activeChatId) return;
+    const msg = msgsFor(activeChatId)
+      .find((m) => m.id === btn.dataset.retryMsg);
+    if (!canRetryMessage(msg)) return;
+    buzz(HAPTIC.tap);
+    if (!queue.has(msg.id)) {
+      queue.enqueue({ qid: msg.id, peerId: activeChatId,
+                      msgId: msg.id, text: msg.text });
+    }
+    renderQueue(); persistSoon();
+    flushQueue(true); // force: ignore backoff for a manual retry
+  });
   // List swipe: left reveals Mute/Delete, right toggles unread.
   // Edit-mode tap deletes the conversation (peer stays Nearby).
   let swipe = null;
@@ -1174,9 +1314,33 @@ async function init() {
     if (ev.target === e.sheet) closeProfile();
   });
   on(document,"keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    if (!e.bluefy.hidden) closeBluefy();
-    else if (!e.sheet.hidden) closeProfile();
+    const action = shortcutAction(ev, {
+      bluefyOpen: !e.bluefy.hidden,
+      sheetOpen: !e.sheet.hidden,
+      attachOpen: !e.attachMenu.hidden,
+      settingsOpen: document.body.classList.contains("settings"),
+      threadOpen: document.body.classList.contains("thread-open"),
+      searchActive: document.activeElement === e.search ||
+        !!e.search.value,
+    });
+    if (!action) return;
+    ev.preventDefault();
+    if (action === "search") {
+      setSettings(false);
+      document.body.classList.remove("thread-open");
+      e.search.focus(); e.search.select();
+    } else if (action === "close-bluefy") closeBluefy();
+    else if (action === "close-sheet") closeProfile();
+    else if (action === "close-attach") {
+      e.attachMenu.hidden = true;
+      e.attach.setAttribute("aria-expanded", "false");
+    } else if (action === "close-settings") setSettings(false);
+    else if (action === "back") {
+      document.body.classList.remove("thread-open");
+      renderChatList();
+    } else if (action === "clear-search") {
+      e.search.value = ""; renderChatList(); e.search.blur();
+    }
   });
   on(e.composer,"submit", (ev) => {
     ev.preventDefault();
@@ -1220,12 +1384,22 @@ async function init() {
     const code = e.privShare.value;
     if (!code) return;
     e.privStatus.dataset.sticky = "1";
+    let copied = false;
     try {
       await navigator.clipboard.writeText(code);
-      e.privStatus.textContent =
-        "Share code copied — contains your key.";
+      copied = true;
     } catch {
       e.privShare.select();
+      try { copied = document.execCommand("copy"); } catch { /* manual */ }
+    }
+    if (copied) {
+      buzz(HAPTIC.success);
+      e.privStatus.textContent =
+        "Share code copied — contains your key.";
+      e.privCopy.textContent = "Copied ✓";
+      setTimeout(() => { e.privCopy.textContent = "Copy share code"; },
+        1600);
+    } else {
       e.privStatus.textContent = "Copy failed — copy the code manually.";
     }
   });

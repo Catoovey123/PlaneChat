@@ -3,6 +3,57 @@
 Labels: `[Raspberry Pi] [AliExpress] [BOM]`
 
 
+<!-- FINAL-PRICES-2026-12-13 -->
+## FINAL cheapest-legit picks & basket totals — 13 Dec 2026
+
+**Method / honest limits.** Search returned AU retailer pages (good) and
+AliExpress category/aggregator pages (no clean direct item pages with
+seller+rating). **No URL below is invented** — all verbatim from search
+results or earlier research in this file. **Money:** US$1 = A$1.53 (13 Dec
+2026); AliExpress converted `USD × 1.53 × 1.10` (10% GST at checkout ≤A$1,000).
+AU prices inc GST as listed. **Shipping excluded from all totals**: AliExpress
+Choice free above a small threshold when combined; AU retailers quote at cart
+(pickup may be free); UPS/LiPo road-only. Totals are parts-consumed cost;
+first-buy packs/spool add ~A$15.
+
+| Part | Cheapest legit pick (variant) | Price | Seller / evidence | Link (verbatim) | Shipping / risk note |
+|---|---|---|---|---|---|
+| Pi Zero 2 WH | Zero 2 **WH** (header pre-soldered), in stock | **A$34.85** inc GST | Pi Australia / Little Bird (official AU reseller), ships today if ordered by 2pm in snippet | https://littlebirdelectronics.com.au/products/raspberry-pi-zero-2-wh-with-soldered-headers-2 and https://piaustralia.com.au/collections/raspberry-pi-zero | AU shipping extra. Cheaper: Core Zero 2 W A$28.50 + header A$1.50 = A$30.00 but backorder (dispatch est. Feb–Mar) + soldering: https://core-electronics.com.au/raspberry-pi-zero-2-w-wireless.html . **Not AliExpress** (US$22.30–32.50+ mixed genuine/kit/clone) |
+| microSD 64 GB A2 | SanDisk Extreme GO 64 GB, U3/V30/**A2** explicit | **A$55.00** | Harvey Norman (AU retailer) | https://www.harveynorman.com.au/sandisk-extreme-go-64gb-microsd-uhs-i-memory-card.html | Pickup may be free. Cheaper AU: Core preloaded 64 GB uSD A$51.85 (add-to-cart snippet; verify A2) via https://core-electronics.com.au/raspberry-pi-5-model-b-4gb.html ; Pi Australia 64 GB A$59.00: https://piaustralia.com.au/products/64gb-usd-card-for-raspberry-pi?variant=RP-SC0339L . **Not AliExpress** (false-capacity counterfeits documented). Spare card = +same again |
+| PSU, Zero (micro-USB 5.1 V/2.5 A) | Official Raspberry Pi 12.5W micro-USB PSU, AU plug | **A$13.79** | Core Electronics add-to-cart snippet (Pi Australia lists A$20.18) | https://core-electronics.com.au/raspberry-pi-zero-2-w-wireless.html and https://piaustralia.com.au/collections/power-supplies?page=2 | AU shipping extra; cable attached, no separate power cable needed |
+| PETG filament | eSUN PETG+HS 1 kg (AU) | **A$13.00/kg** = A$0.65–1.00/case | Cubic Technology via tracker, AU dispatch | https://deal.ai/p/esun-petg-matte-3d-print-filament-1-75mm-1kg-6af4b74572908bb5a7cd1900 | AU shipping extra |
+| Heatsink, Zero | Aluminium Zero heatsink kit | US$2.49 = **A$4.19** | Shenzhen Dalu via Accio, 4.8 review, 304 sold, MOQ 1 | https://www.accio.com/plp/raspberry-pi-zero-2-w-heat-sink | Low-risk accessory; passive is enough, skip fan kits. Check height vs printed case lid |
+| OTG + mini-HDMI + GPIO header | Core 3-in-1 Essentials Kit: 2×20 header + micro-USB→USB-A adapter + mini-HDMI→HDMI — covers all three in one AU buy | **A$3.50** inc GST, in stock | Core Electronics (AU) | https://core-electronics.com.au/raspberry-pi-zerozero-2-3-in-1-essentials-kit.html | AU shipping extra. Separately: OTG cable A$4.80 https://core-electronics.com.au/micro-usb-otg-host-cable-for-raspberry-pi-zero.html ; header A$1.50 https://core-electronics.com.au/male-pin-header-2-54mm-2x20.html ; mini-HDMI adapter A$5.36 in kit snippets. Header unneeded if WH |
+| MagSafe ring (Zero MagSafe case) | Baseus magnetic sticker metal plate — ⚠️ steel plate, **not** a magnet array; glue/shim, test hold | US$2.10 = **A$3.53** | Baseus 4.9★ aggregator snippet | https://www.accio.com/business/metal-sticker-for-phone-case and https://www.aliexpress.com/w/wholesale-macafe.html | No verified true-magnet ring listing found |
+| Superglue | Loctite Super Glue All Plastics | **A$9.95** pack (≈A$2 consumed) | Amazon AU checked 13 Dec per guide | https://nestpath.com.au/homeowner-hub/best-plastic-glue-australia | A$0 if owned |
+| Screws M2.5 (Zero/PC board) + M3 (PC lid) | Small assortment pack | **≈A$0.50 consumed** (pack ≈A$3 allowance) | No exact retail listing verified | — | Self-tapping into printed bosses |
+| UPS HAT (optional) | Waveshare UPS HAT for Pi Zero (1000 mAh class, I2C) — confirm battery included | **A$39.65** inc GST, backorder/lead time | Core Electronics (AU), Waveshare | https://core-electronics.com.au/waveshare-ups-hat-for-pi-zero.html | **Road transport only**; graceful-shutdown UPS, not all-flight power; check airline rules. Not no-name AliExpress LiPo |
+| Pi 4 Model B 4 GB (PC build) | Pi 4 4 GB board only, in stock | **A$162.20** inc GST | Core Electronics (AU) (Pi Australia A$163.00) | https://core-electronics.com.au/raspberry-pi-4-model-b-4gb.html | AU shipping extra. Not AliExpress (absurd/clone-mixed pricing) |
+| Pi 5 4 GB (PC alt) | Pi 5 4 GB board only, in stock | **A$178.42** inc GST | Core Electronics / Pi Australia | https://core-electronics.com.au/raspberry-pi-5-model-b-4gb.html | Cheaper RAM: Pi 5 2 GB A$125.52, 1 GB A$83.42 at Core — relay likely fine on 2 GB, but BOM spec is 4 GB |
+| PSU, Pi 4 (USB-C 5.1 V/3 A) | Official 15W USB-C PSU, AU plug, cable attached | **A$24.05** | Pi Australia | https://piaustralia.com.au/collections/power-supplies?page=2 | No separate USB-C cable needed |
+| PSU, Pi 5 (USB-C 27W 5.1 V/5 A) | Official 27W USB-C PSU | **A$21.07** | Core Electronics add-to-cart snippet (Pi Australia A$25.37–26.37) | https://core-electronics.com.au/raspberry-pi-5-model-b-4gb.html | Clone "official" 27W at ~US$4 on AliExpress is not credible |
+| Cooling, Pi 4 | Large Pi 4 heatsink 40×30×5 mm | **A$2.30** inc GST | Core Electronics (AU) | https://core-electronics.com.au/large-heatsink-for-raspberry-pi-4.html | Check case cavity height |
+| Fan 40×40×10 mm 5 V (PC case) | Generic 4010 5 V fan | **≈A$1.68 allowance** (US$1; aggregator US$0.60–1.50) | Accio aggregator | https://www.accio.com/plp/40mm-5v-fan | Optional if heatsink/Active Cooler fitted; check 5 V (not 12 V) variant |
+| Cooling, Pi 5 | Official Raspberry Pi 5 Active Cooler | **A$8.80** inc GST | Core Electronics (AU) | https://core-electronics.com.au/raspberry-pi-5-active-cooler.html | Pi 5 only — does not fit Zero/Pi 4 |
+| USB-C cable (only if not using official PSU) | UGREEN PD100W, official store | US$4.48 = **A$7.54** | Ugreen Official Store 98.1%, 4.87★, 25,669+ sold | https://www.chartbuy.com/products/ugreen-pd100w-usb-type-c-to-usb-c-cable-for-iphone-duo-18pro-1005006505041416-12000060711102484 | A$0 in totals below — official PSUs include cable |
+
+### Basket totals (AUD, parts-consumed, shipping excluded)
+
+| Build | Total | Includes | Add if wanted |
+|---|---|---|---|
+| Pi Zero MagSafe | **A$118.01** | Zero 2 WH, 64 GB A2 microSD, official PSU, filament, heatsink, 3-in-1 kit, ring, glue, screws | +A$39.65 UPS HAT; +A$55 spare microSD |
+| Pi Zero plain | **A$112.48** | Zero MagSafe minus ring/glue | +A$39.65 UPS HAT; +A$55 spare microSD |
+| Pi PC, Pi 4 4 GB | **A$246.73** | Pi 4 4 GB, microSD, 15W PSU, filament, heatsink, 40 mm fan, screws | +A$55 spare microSD |
+| Pi PC, Pi 5 4 GB | **A$264.79** | Pi 5 4 GB, microSD, 27W PSU, filament, Active Cooler, screws | Pi 5 2 GB board saves A$52.90 |
+
+Note the microSD (A$55) is now the second-biggest Zero-build cost — AU card
+prices in search results are far above the old A$15–25 BOM estimate; recheck
+at checkout, and the Core preloaded card (A$51.85) saves A$3.15 if its A2
+rating checks out. All hardware remains untested physical prototypes.
+
+---
+
+
 ## Legit picks update — re-checked 13 Dec 2026 (evening EST)
 
 Fresh search again returned category/aggregator pages, not clean direct

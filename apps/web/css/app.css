@@ -13,6 +13,18 @@
     --fill:rgba(118,118,128,.24);--acc:#0a84ff;
     --glass:rgba(28,28,30,.72);--gb:rgba(255,255,255,.16)}
 }
+/* Explicit theme choice (Settings > Appearance) beats the media
+   query; JS resolves System via matchMedia and sets data-theme. */
+:root[data-theme="light"]{--bg:#fff;--s2:#f2f2f7;--bin:#e9e9eb;
+  --text:#000;--mut:rgba(60,60,67,.6);--bor:rgba(60,60,67,.29);
+  --fill:rgba(118,118,128,.12);--acc:#007aff;
+  --glass:rgba(255,255,255,.72);--gb:rgba(255,255,255,.65);
+  color-scheme:light}
+:root[data-theme="dark"]{--bg:#000;--s2:#1c1c1e;--bin:#26262a;
+  --text:#fff;--mut:rgba(235,235,245,.6);--bor:rgba(84,84,88,.65);
+  --fill:rgba(118,118,128,.24);--acc:#0a84ff;
+  --glass:rgba(28,28,30,.72);--gb:rgba(255,255,255,.16);
+  color-scheme:dark}
 *{box-sizing:border-box}
 button,input{min-height:44px}
 html{-webkit-text-size-adjust:100%}
@@ -285,6 +297,57 @@ body.settings .settings-only{display:block;position:fixed;z-index:45;
   background:var(--s2);color:var(--acc);font-weight:600;text-decoration:none}
 .btn.primary{background:var(--acc);color:#fff}
 .bluefy .sub{margin:0 auto;max-width:34ch}
+/* QoL: connection pill, unread badge, search clear, empty states,
+   segmented theme, recent peers, QR share code, message retry */
+.conn-pill{display:flex;align-items:center;gap:6px;margin:0 16px 8px;
+  font-size:13px;font-weight:600;color:var(--mut)}
+.conn-dot{width:9px;height:9px;border-radius:50%;background:#8e8e93;flex:none}
+.conn-pill.on{color:#248a3d}.conn-pill.on .conn-dot{background:#30d158}
+.conn-pill.busy{color:#b25e09}.conn-pill.busy .conn-dot{background:#ff9f0a;
+  animation:tblink 1.2s infinite}
+@media (prefers-color-scheme:dark){.conn-pill.on{color:#30d158}
+  .conn-pill.busy{color:#ff9f0a}}
+:root[data-theme="dark"] .conn-pill.on{color:#30d158}
+:root[data-theme="dark"] .conn-pill.busy{color:#ff9f0a}
+:root[data-theme="light"] .conn-pill.on{color:#248a3d}
+:root[data-theme="light"] .conn-pill.busy{color:#b25e09}
+.search input::-webkit-search-cancel-button{display:none}
+.search-clear{flex:none;width:24px;height:24px;min-height:24px;padding:0;
+  border-radius:50%;background:var(--mut);color:var(--bg);
+  font-size:12px;line-height:1;display:grid;place-items:center}
+.empty-list{padding:36px 32px;text-align:center}
+.empty-title{font-size:19px;font-weight:700;margin:0 0 6px}
+.empty-list .muted{margin:0}
+.crow .dot.badge{left:56px;top:6px;width:auto;min-width:19px;
+  height:19px;margin:0;padding:0 5px;border-radius:99px;color:#fff;
+  font-size:12px;font-weight:700;display:grid;place-items:center;
+  box-shadow:0 0 0 2px var(--bg);font-variant-numeric:tabular-nums}
+.segmented{display:flex;gap:2px;padding:2px;border-radius:11px;
+  background:var(--fill)}
+.segmented button{flex:1;background:none;color:var(--text);
+  font-size:14px;font-weight:600;border-radius:9px;padding:7px 0;
+  min-height:36px}
+.segmented button[aria-pressed="true"]{background:var(--bg);
+  box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.recent-list{display:grid;gap:2px}
+.recent-row{display:flex;align-items:center;gap:11px;width:100%;
+  text-align:left;background:none;color:var(--text);font-weight:400;
+  border-radius:14px;padding:7px 8px;min-height:52px}
+.recent-row:active{background:var(--fill);transform:none}
+.recent-row .avatar{width:40px;height:40px;font-size:16px}
+.recent-body{flex:1;min-width:0;display:grid}
+.recent-name{font-weight:600;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.recent-meta{font-size:13px;color:var(--mut);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.recent-unread{background:var(--acc);color:#fff;border-radius:99px;
+  min-width:21px;height:21px;padding:0 6px;font-size:13px;
+  font-weight:700;display:grid;place-items:center}
+.qr-wrap{text-align:center;margin:6px 0 2px}
+.qr-wrap .qr{width:min(232px,72vw);height:auto;border-radius:16px;
+  box-shadow:0 4px 20px rgba(0,0,0,.16)}
+.receipt .retry-msg{background:none;color:var(--acc);font-size:12px;
+  font-weight:700;padding:2px 4px;min-height:28px;margin-left:4px}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }

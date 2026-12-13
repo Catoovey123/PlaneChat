@@ -104,6 +104,33 @@ public enum MessagesPresentation {
             || preview.range(of: q, options: options) != nil
     }
 
+    /// Unread-count badge text: nil when nothing is unread, "3",
+    /// capped at "99+" so the pill never stretches the toolbar.
+    public static func unreadBadgeLabel(count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count > 99 ? "99+" : String(count)
+    }
+
+    /// Presence line for Nearby/recent/details: "Nearby now" when
+    /// connected, else a relative last-seen ("Last seen 5m ago",
+    /// "Last seen Yesterday 9:41 AM" once it is a day old).
+    public static func presenceLabel(isConnected: Bool,
+                                     lastSeen: Date,
+                                     now: Date = Date(),
+                                     calendar: Calendar = .current,
+                                     locale: Locale = .current) -> String {
+        if isConnected { return "Nearby now" }
+        let seconds = max(0, now.timeIntervalSince(lastSeen))
+        if seconds < 60 { return "Last seen just now" }
+        if seconds < 3_600 {
+            return "Last seen \(Int(seconds / 60))m ago"
+        }
+        if seconds < 86_400 {
+            return "Last seen \(Int(seconds / 3_600))h ago"
+        }
+        return "Last seen \(timestampLabel(for: lastSeen, now: now, calendar: calendar, locale: locale))"
+    }
+
     private static func formatter(_ format: String,
                                   _ locale: Locale) -> DateFormatter {
         let f = DateFormatter()

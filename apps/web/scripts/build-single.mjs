@@ -24,6 +24,7 @@ export const MODULE_ORDER = [
   "js/storage.js",
   "js/transport.js",
   "js/airdrop.js",
+  "js/qol.js",
   "js/app.js",
 ];
 export const CSS_ORDER = ["css/app.css"];

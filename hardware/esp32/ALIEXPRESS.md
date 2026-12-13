@@ -3,6 +3,72 @@
 Labels: `[ESP32] [AliExpress] [BOM]`
 
 
+<!-- FINAL-PRICES-2026-12-13 -->
+## FINAL cheapest-legit picks & basket totals — 13 Dec 2026
+
+**Method / honest limits.** `browser.search` again returned almost no direct
+AliExpress `/item/` pages: evidence is tracker pages (ChartBuy/DipScout),
+AliExpress wholesale/category pages, Accio aggregator snippets, and AU retailer
+pages. **No URL below is invented** — all are verbatim from search results or
+the earlier research in this file. Tracker/category links are evidence, not a
+guaranteed buy link: open AliExpress, search the exact title, and verify
+seller, Choice badge, variant, shipping to AU and checkout total before paying.
+`$1.09` = new-shopper teaser, never used as a price below.
+
+**Money.** FX 13 Dec 2026: US$1 = A$1.53 (1 AUD = 0.6533 USD). AliExpress
+prices converted as `USD × 1.53 × 1.10` (10% GST collected at checkout on
+orders ≤A$1,000), rounded. AU prices are inc-GST as listed. **Shipping is
+excluded from every total** unless stated: combine AliExpress Choice items in
+one basket (free above a small threshold, ~7–15 business days to AU); AU
+retailers quote shipping at cart (pickup may be free); LiPo/UPS are road-only.
+Totals are *parts-consumed* cost (filament/glue/wire pro-rata); buying every
+pack/spool from scratch adds roughly A$20–25 (ESP32) — see notes.
+
+| Part | Cheapest legit pick (variant to select) | Price | Seller / evidence | Link (verbatim) | Shipping / risk note |
+|---|---|---|---|---|---|
+| ESP32 DevKit USB-C | Stone's Store DevKitC-32 CP2102 — select **Type-C, 38-pin**; measure vs case rails (38-pin is longer than 30-pin) | US$6.40 = **A$10.77** | Stone's Store 98.0% positive, Choice, 4.86★, 4,092+ sold, 90-day avg US$6.78 | https://www.chartbuy.com/products/esp32-development-board-type-c-micro-usb-cp2102-wifi-bluetoo-1005012308410901-12000058017559660 | Choice; buy a spare. Cheaper alt AITEXM ROBOT Choice Store 95.3%, 4.73★, 2,527+ sold, US$2.23 = A$3.75 — price stable in tracker but verify it is really the Type-C 38-pin board before trusting: https://www.chartbuy.com/products/esp32-development-board-type-c-micro-usb-cp2102-wifi-bluetoo-1005006176546785-12000036144267232 |
+| USB-C data cable | UGREEN PD100W USB-C→C — select shortest length that suits case (0.5–1 m) | US$4.48 = **A$7.54** | Ugreen Official Store 98.1%, 4.87★, 25,669+ sold (60K+ on category page, 4.9★) | https://www.chartbuy.com/products/ugreen-pd100w-usb-type-c-to-usb-c-cable-for-iphone-duo-18pro-1005006505041416-12000060711102484 | Official store only (counterfeits exist). Cheaper UGREEN 60W US$2.62 = A$4.41, 98.3%, 4.88★, 5,502+ sold — only if listing confirms data, not charge-only: https://www.chartbuy.com/products/ugreen-60w-usb-type-c-to-usb-c-cable-for-macbook-ipad-samsun-1005008052748418-12000043589616056 |
+| PETG filament 1.75 mm | eSUN PETG+HS 1 kg (AU) — any colour; dry before printing | **A$13.00/kg** spool (checked 25 Nov) = A$0.65–0.85 per case | Cubic Technology via price tracker, ships from Australia | https://deal.ai/p/esun-petg-matte-3d-print-filament-1-75mm-1kg-6af4b74572908bb5a7cd1900 | AU shipping extra. Alt SUNLU official store US$10.49/kg bulk pricing, AU warehouse option: http://store.sunlu.com/products/over-6kg-bundle-sale-petg-3d-printer-filament-1-75mm-1kg-roll?_pos=2&_sid=012fcd771&_ss=r — check single-spool AU price/shipping; filament is heavy, local usually wins |
+| Superglue/epoxy | Loctite Super Glue All Plastics 2 g + activator | **A$9.95** pack (≈A$2 consumed) | Amazon AU price checked 13 Dec 2026 per guide | https://nestpath.com.au/homeowner-hub/best-plastic-glue-australia | AU delivery/pickup; any small CA/epoxy tube already owned = A$0 |
+| MagSafe ring 56/46 mm | Baseus magnetic sticker metal plate ring — ⚠️ this is a **steel plate, not a magnet array** (ESR states the same for theirs); it is attracted to phone/puck magnets, hold is weaker, ~0.4–0.55 mm thick so glue/shim in 1.2 mm pocket and test hold | US$2.10 = **A$3.53** | Baseus, 4.9★, ~128K volume in aggregator snippet; generic rings US$1.59, 5,000+ sold | https://www.accio.com/business/metal-sticker-for-phone-case and https://www.aliexpress.com/w/wholesale-macafe.html | No verified true-magnet-array 56/46×1.2 mm retail listing found. Steel ring near Qi coil: bench-test heating |
+| Alignment magnet ~14×5×1.5 mm | ⚠️ No verified exact-size retail listing found — buy a small neodymium bar pack (15×5×1.5 or 15×5×2) and adjust slot; test polarity before gluing | **≈A$1.68 allowance** (US$1) | Wholesale snippets only (US$0.50–1.50 for 15×5 class) | https://www.accio.com/t-v2/plp/neodymium-magnet-aliexpress | Pack purchase; grade claims (N35/N52) often exaggerated, irrelevant here |
+| USB power source 5 V ≥1 A (USB build / charging) | USP 20W USB-C PD wall charger, SAA certified (AU plug) — or A$0 if you own a charger/power bank/laptop port | **A$19.00** | AMT Electronics (AU retailer) | https://www.amtelectronics.net.au/product/usp-20w-usb-c-pd-fast-wall-charger-white/ | AU shipping extra. Apple 20W adapter A$29 alt. Never buy no-name AliExpress mains chargers |
+| Qi receiver 5 V/1 A, coil ≤48 mm | ⚠️ **No verified true-Qi receiver pick exists in evidence.** Least-bad AU pick: DFRobot DFR0362 5 V/1 A (max 1.2 A), 43 mm coil — but it is a TX+RX inductive pair; confirm RX negotiates standalone on a MagSafe/Qi puck before relying on it | **A$12.56** inc GST, in stock | Core Electronics (AU), DFRobot brand | https://core-electronics.com.au/wireless-charging-module-5v-1a.html | AU shipping extra. Generic AliExpress "Qi" modules may be non-Qi pairs with exaggerated wattage — assume 5 V/≤1 A, bench-test heat |
+| MagSafe puck / Qi pad + adapter | Apple MagSafe Charger 1 m (genuine) + 20W adapter above; A$0 if already owned | **A$67.00** puck (Bing Lee; A$69 Apple/JB Hi-Fi) + A$19 adapter | AU retailers | https://www.binglee.com.au/products/apple-magsafe-charger-1m-mgd74ama and https://www.jbhifi.com.au/products/apple-magsafe-charger-1m?store=128 | Pickup may be free. Cheaper Qi pads exist but alignment/coil heating unverified |
+| Hookup wire 26–28 AWG silicone | Small silicone wire set (red/black) | **≈A$0.50 consumed** (set ≈A$3.70) | AU maker BOM pricing reference | https://www.reactivepixels.com/kits/pigeon/pn-84/manual | Combine with AliExpress basket; exact retail listing not verified |
+| 470 µF capacitor ≥10 V + SS14 diode | Commodity pack parts — ⚠️ no AU single-unit listing verified in search | **≈A$0.84 each allowance** (US$0.50) | Pack pricing only in snippets | https://core-electronics.com.au/components.html | Buy in a component assortment / add to Core order; mind capacitor polarity |
+| Kapton (polyimide) tape 10–20 mm | Core Electronics polyimide tape range (19 mm × 33 m listed; price not cleanly shown in snippet) | **≈A$1.00 consumed** | Core Electronics (AU) | https://core-electronics.com.au/hardware/tape-adhesive-ties.html | Add to AU order to avoid separate shipping |
+| LiPo 3.7 V ~1,100 mAh protected JST-PH | Core Electronics 3.7 V 1100 mAh, JST-PH — check dimensions vs case bay and JST polarity with a multimeter; 103450 (10×34×50) likely too thick/wide | **A$8.65** inc GST, backorder (dispatch est. 13–25 Jan in snippet) | Core Electronics (AU) | https://core-electronics.com.au/polymer-lithium-ion-battery-1000mah-38458.html | **Buy in AU, not AliExpress** (capacity/protection unverifiable, loose-cell air freight restricted). Road transport only |
+| TP4056 charger+protection | TP4056 board — select **Type-C + protection (2-in-1)** variant, 1 pc | US$0.33 = **A$0.56** | Dollar Express listing, 4.8★, 10K+ sold (category evidence; seller not named in snippet) | https://www.aliexpress.com/w/wholesale-tp4056-battery-charger-module.html | 1 A charge = ~1C for 1,100 mAh; change prog resistor if you want slower. Never wire TP4056 straight to VIN |
+| MT3608 boost | MT3608 adjustable boost — set output to **5.0 V** before connecting ESP32 | US$0.83 = **A$1.40** | Category listing 4.5★, 761 sold, free shipping in snippet | https://www.aliexpress.com/w/wholesale-5v-2a-module.html | Combine in Choice basket |
+| IP5306 charger+boost (alternative) | ⚠️ No verified IP5306 *module* listing (search returns bare ICs — do not buy). Closest integrated TP4056+step-up board US$1.23 = A$2.07, 4.8★, 2K+ sold, chip unconfirmed | **A$2.07** alt | Category evidence | https://www.aliexpress.com/w/wholesale-5v-2a-module.html and https://www.aliexpress.com/w/wholesale-soc-%28system-on-a-chip%29.html | Risks: low-load auto-shutoff vs relay idle, ~2.1 A charge too fast for 1,100 mAh. TP4056+MT3608 above is the documented route |
+| Power switch SS-12D00 SPDT | 20-pack SS12D00G3 (3 mm handle) | US$1.19 pack = **A$2.00** (A$0.10 each) | Tracker/retail snippet; note 6 V/200 mA rating in snippet — check ≥ relay peak, prefer higher-rated variant | https://woobestfinds.com/20pcs-toggle-switch-ss12d00-dip-slide-switch-3pins-ss12d00g3-the-power-switch-hand-shank-3mm/ | Wholesale MOQ listings are cents each but 100–1,000 pc; pack is the retail route |
+| JST-PH 2.0 pigtail | 2-pin PH2.0 pre-crimped pair, 26–28 AWG | **≈A$1.01** (US$0.60) | Aggregator: US$0.30–0.70/pair typical | https://www.accio.com/plp/jst-ph-pigtail | Check polarity vs battery before connecting |
+| Foam tape 1–2 mm | Double-sided foam sheet/tape (Bunnings/Jaycar class) | **≈A$0.50 consumed** (sheet ≈A$2) | AU maker BOM pricing reference | https://www.reactivepixels.com/kits/pigeon/pn-84/manual | Pickup with glue |
+| Fuel gauge MAX17048 (optional) | Adafruit MAX17048 breakout (AU) — cheaper than AliExpress clone US$7.99 = A$13.45, 4.8★, 275 sold | **A$11.70** inc GST, in stock | Core Electronics (AU), Adafruit | https://core-electronics.com.au/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic.html | AU shipping extra; optional |
+| External antenna + U.FL pigtail (optional) | 2.4/5.8 GHz RP-SMA antenna + 15 cm IPEX-1 pigtail, 2-pack — only for boards with U.FL/IPEX (most DevKits have PCB antenna only) | US$2.33/2 = **A$1.96 each** | Category listing 5.0★, 196 sold | https://www.aliexpress.com/w/wholesale-2.4ghz-or-5.8ghz.html | Check connector gender (RP-SMA vs SMA) |
+| Screws M2 (MacBook shell cover, optional) | Small M2 assortment pack | **≈A$0.50 consumed** (pack ≈A$3 allowance) | No exact retail listing verified | — | Snap lip works without screws |
+
+### Basket totals (AUD, parts-consumed, shipping excluded)
+
+| Build | Total | Includes | Add if not owned |
+|---|---|---|---|
+| ESP32 USB, MagSafe case | **A$26.17** | ESP32, cable, filament, glue, ring, alignment magnet | +A$19 charger = A$45.17 |
+| ESP32 USB, plain case | **A$18.96** | ESP32, cable, filament | +A$19 charger = A$37.96 |
+| ESP32 MagSafe/Qi-powered | **A$42.04** | USB-MagSafe parts + Qi module, wire, cap, diode, Kapton | +A$67 puck +A$19 adapter = A$128.04 |
+| ESP32 battery, MagSafe case | **A$40.09** | ESP32, cable, filament, glue, ring, magnet, LiPo, TP4056, MT3608, switch, JST, wire, foam, Kapton | +A$11.70 MAX17048 optional |
+| ESP32 battery, plain case | **A$32.88** | Battery build minus ring/magnet/glue | +A$11.70 MAX17048 optional |
+| MacBook Pro 2020 shell, USB | **A$19.46** | Plain USB + M2 screws | +A$19 charger |
+| MacBook Pro 2020 shell, battery | **A$33.38** | Plain battery + M2 screws | +A$11.70 MAX17048 optional |
+
+Savings if verified at checkout: AITEXM ESP32 −A$7.02; UGREEN 60W cable
+−A$3.13 (only if data-capable). First-buy from scratch (full filament spool
+A$13, glue A$9.95, wire/foam/switch/screw packs) adds ~A$20–25 to any ESP32
+build. All hardware remains untested physical prototypes.
+
+---
+
+
 ## Legit picks update — re-checked 13 Dec 2026 (evening EST)
 
 Fresh search again returned almost no direct AliExpress `/item/` pages —

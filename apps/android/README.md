@@ -8,6 +8,12 @@ HTML/WebView, no Compose/AppCompat; views built in code. Sleek
 minimal UI: nearby passengers, conversation, outbox, settings,
 private mode.
 
+Quality of life: unread-count badge beside Messages, search with a
+clear button, connection status under the conversation list, relative
+last-seen for recent people, tap-to-retry on failed/queued messages
+(plus Outbox > Retry now), and copy-share-code where the key is shown
+once (onboarding/key dialogs — Settings stores only a verifier).
+
 ## How it works
 
 - **Host role:** `BluetoothLeAdvertiser` + `BluetoothGattServer`
