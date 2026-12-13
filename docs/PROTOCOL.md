@@ -1,7 +1,8 @@
 # PlaneChat Protocol v1
 
 **This document is the contract.** Every native app
-(`apps/ios`, `apps/mac`, `apps/android`, `apps/windows` — primary,
+(`apps/ios`, `apps/mac`, `apps/android`, `apps/windows`,
+`apps/linux` — primary,
 phone-to-phone) and the web app (secondary) must
 match it byte-for-byte. Reference codecs:
 [`../shared/protocol.js`](../shared/protocol.js),

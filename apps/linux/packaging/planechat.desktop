@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PlaneChat
+Comment=Chat with people nearby over Bluetooth — no internet, no account
+Exec=planechat
+Icon=network-wireless
+Terminal=false
+Categories=Network;Chat;
+Keywords=bluetooth;offline;chat;plane;

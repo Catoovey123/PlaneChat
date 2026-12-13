@@ -1,0 +1,639 @@
+"""PlaneChat Linux GUI — Apple Messages look, Tkinter (stdlib).
+
+Main window is pure Messages: chat list + thread. Onboarding,
+Nearby, profile/private-key and the ESP32/Pi Bluetooth relay section
+live behind the avatar/Settings menu, same as the other apps.
+Tkinter is the one GUI toolkit that ships with Python on every
+distro (python3-tk); GTK via PyGObject is only needed for BlueZ.
+"""
+from __future__ import annotations
+
+import time
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+
+from ._protocol import P
+from .ble_bluez import BluezTransport, BluezUnavailable, bluez_status
+from .model import (AVATAR_COLOURS, AppState, ProfileError, initials,
+                    validate_username)
+from .store import EncryptedStore
+
+BLUE = "#007AFF"
+GREY_BUBBLE = "#E9E9EB"
+BG = "#FFFFFF"
+SIDEBAR_BG = "#F5F5F7"
+MUTED = "#8E8E93"
+FONT = ("DejaVu Sans", 11)
+FONT_BIG = ("DejaVu Sans", 20, "bold")
+FONT_SMALL = ("DejaVu Sans", 9)
+
+
+def _time_label(ts_ms) -> str:
+    try:
+        return time.strftime("%I:%M %p", time.localtime(ts_ms / 1000))
+    except Exception:
+        return ""
+
+
+class PlaneChatApp:
+    def __init__(self, root: tk.Tk, store: EncryptedStore | None = None):
+        self.root = root
+        self.store = store or EncryptedStore()
+        try:
+            saved = self.store.load()
+        except ValueError as exc:
+            messagebox.showerror("PlaneChat", str(exc))
+            saved = None
+        self.state = AppState(saved)
+        self.transport: BluezTransport | None = None
+        self.current_peer: str | None = None
+        self.discovered: dict[str, dict] = {}
+        self.typing_peer: str | None = None
+        root.title("PlaneChat")
+        root.geometry("920x640")
+        root.minsize(640, 440)
+        root.configure(bg=BG)
+        self._build_main()
+        self.refresh_chat_list()
+        if not self.state.onboarded:
+            root.after(150, self.show_onboarding)
+        else:
+            root.after(300, self.start_bluetooth)
+        root.after(200, self._pump)
+
+    # -- persistence ---------------------------------------------------
+    def save(self):
+        try:
+            self.store.save(self.state.to_dict())
+        except OSError as exc:
+            self.status(f"Could not save: {exc}")
+
+    def status(self, text):
+        self.status_var.set(text)
+
+    # -- main Messages layout -------------------------------------------
+    def _build_main(self):
+        left = tk.Frame(self.root, bg=SIDEBAR_BG, width=300)
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
+        head = tk.Frame(left, bg=SIDEBAR_BG)
+        head.pack(fill="x", padx=14, pady=(14, 4))
+        tk.Label(head, text="Messages", font=FONT_BIG,
+                 bg=SIDEBAR_BG).pack(side="left")
+        tk.Button(head, text="✎", font=FONT, relief="flat", bg=SIDEBAR_BG,
+                  fg=BLUE, command=self.show_nearby).pack(side="right")
+        self.avatar_btn = tk.Button(
+            head, text="⚙", font=FONT, relief="flat", bg=SIDEBAR_BG,
+            command=self.show_settings)
+        self.avatar_btn.pack(side="right")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self.refresh_chat_list())
+        tk.Entry(left, textvariable=self.search_var, font=FONT,
+                 relief="flat", bg="#E3E3E8").pack(fill="x", padx=14, pady=6)
+        self.chat_list = tk.Listbox(left, font=FONT, relief="flat",
+                                    bg=SIDEBAR_BG, activestyle="none",
+                                    selectbackground="#D6E4F7")
+        self.chat_list.pack(fill="both", expand=True, padx=6)
+        self.chat_list.bind("<<ListboxSelect>>", self._on_pick_chat)
+        self._list_peer_ids: list[str] = []
+
+        right = tk.Frame(self.root, bg=BG)
+        right.pack(side="left", fill="both", expand=True)
+        self.thread_title = tk.Label(right, text="PlaneChat",
+                                     font=("DejaVu Sans", 13, "bold"),
+                                     bg=BG)
+        self.thread_title.pack(pady=(12, 2))
+        self.thread_sub = tk.Label(right, text="", font=FONT_SMALL,
+                                   fg=MUTED, bg=BG)
+        self.thread_sub.pack()
+        self.thread = tk.Text(right, font=FONT, relief="flat", bg=BG,
+                              wrap="word", state="disabled",
+                              padx=18, pady=10)
+        self.thread.pack(fill="both", expand=True)
+        self.thread.tag_configure("mine", justify="right",
+                                  foreground="#FFFFFF",
+                                  background=BLUE, spacing3=6,
+                                  lmargin1=180, lmargin2=180, rmargin=8)
+        self.thread.tag_configure("theirs", justify="left",
+                                  background=GREY_BUBBLE, spacing3=6,
+                                  lmargin1=8, lmargin2=8, rmargin=180)
+        self.thread.tag_configure("meta", justify="center", foreground=MUTED,
+                                  font=FONT_SMALL, spacing3=8)
+        composer = tk.Frame(right, bg=BG)
+        composer.pack(fill="x", padx=12, pady=10)
+        self.composer = tk.Entry(composer, font=FONT, relief="solid",
+                                 bd=1)
+        self.composer.pack(side="left", fill="x", expand=True, ipady=6)
+        self.composer.bind("<Return>", lambda _e: self.send_current())
+        self.composer.bind("<KeyRelease>", self._on_typing_key)
+        tk.Button(composer, text="↑", font=("DejaVu Sans", 13, "bold"),
+                  bg=BLUE, fg="#FFFFFF", relief="flat", width=3,
+                  command=self.send_current).pack(side="left", padx=(8, 0))
+        self.status_var = tk.StringVar(value="")
+        tk.Label(right, textvariable=self.status_var, font=FONT_SMALL,
+                 fg=MUTED, bg=BG).pack(pady=(0, 6))
+
+    def refresh_chat_list(self):
+        query = self.search_var.get().strip().lower()
+        self.chat_list.delete(0, "end")
+        self._list_peer_ids = []
+        for row in self.state.chat_list():
+            if query and query not in row["name"].lower() \
+                    and query not in row["preview"].lower():
+                continue
+            lock = " 🔒" if row["private"] else ""
+            self.chat_list.insert(
+                "end", f"{row['name']}{lock}\n  {row['preview'][:42]}")
+            self._list_peer_ids.append(row["peerId"])
+        if not self._list_peer_ids:
+            self.chat_list.insert(
+                "end", "No conversations yet\n  Tap ✎ for Nearby")
+
+    def _on_pick_chat(self, _event=None):
+        sel = self.chat_list.curselection()
+        if sel and sel[0] < len(self._list_peer_ids):
+            self.open_chat(self._list_peer_ids[sel[0]])
+
+    def open_chat(self, peer_id):
+        self.current_peer = peer_id
+        name = self.state.peer_name(peer_id)
+        lock = " 🔒 private" if self.state.peer_is_private(peer_id) else ""
+        self.thread_title.config(text=name)
+        self.thread_sub.config(text=f"Nearby over Bluetooth{lock}")
+        self._render_thread()
+
+    def _render_thread(self):
+        self.thread.config(state="normal")
+        self.thread.delete("1.0", "end")
+        for msg in self.state.chats.get(self.current_peer, []):
+            tag = "mine" if msg.get("mine") else "theirs"
+            self.thread.insert("end", f" {msg.get('text', '')} \n", tag)
+            meta = _time_label(msg.get("ts", 0))
+            if msg.get("mine") and msg.get("status"):
+                meta += f" · {msg['status']}"
+            self.thread.insert("end", meta + "\n", "meta")
+        if self.typing_peer == self.current_peer:
+            self.thread.insert("end", "•••\n", "theirs")
+        self.thread.config(state="disabled")
+        self.thread.see("end")
+
+    # -- sending ---------------------------------------------------------
+    def send_current(self):
+        text = self.composer.get().strip()
+        if not text or not self.current_peer:
+            if not self.current_peer:
+                self.status("Pick someone in Nearby first (✎).")
+            return
+        self.composer.delete(0, "end")
+        peer_id = self.current_peer
+        msg = self.state.add_message(peer_id, text, mine=True,
+                                     status="Sending…")
+        self._render_thread()
+        self.refresh_chat_list()
+
+        def on_ack(status):
+            label = {P.ACK_OK: "Delivered",
+                     P.ACK_STORED_AT_RELAY: "Held by relay — not "
+                                            "delivered yet",
+                     P.ACK_PRIVATE_REJECTED: "Private — key needed",
+                     P.ACK_MALFORMED: "Could not send"}.get(
+                         status, "Queued — will send when in range")
+            self.state.set_message_status(peer_id, msg["id"], label)
+            if status in (None, P.ACK_PRIVATE_REJECTED):
+                self.state.queue_outbox(peer_id, text, msg_id=msg["id"])
+            self.save()
+            self._render_thread()
+            if status == P.ACK_PRIVATE_REJECTED:
+                self.ask_peer_key(peer_id)
+
+        if self._route_chat(peer_id, text, msg["id"], on_ack):
+            return
+        on_ack(None)
+
+    def _route_chat(self, peer_id, text, msg_id, on_ack) -> bool:
+        """Try central sessions first, then host routing."""
+        if self.transport:
+            for session in self.transport.sessions.values():
+                known = {session.peer["peerId"]} if session.peer else set()
+                known |= {e["peerId"] for e in session.directory}
+                if peer_id in known or session.is_relay:
+                    session.send_chat(peer_id, text, msg_id=msg_id,
+                                      on_ack=on_ack)
+                    return True
+            if self.transport.host:
+                status = self.transport.host.send_chat(peer_id, text)
+                on_ack(status)
+                return True
+        return False
+
+    def _flush_outbox(self):
+        remaining = []
+        for item in self.state.outbox:
+            sent = []
+
+            def on_ack(status, item=item):
+                if status in (P.ACK_OK, P.ACK_STORED_AT_RELAY):
+                    self.state.set_message_status(
+                        item["to"], item["id"],
+                        "Delivered" if status == P.ACK_OK
+                        else "Held by relay — not delivered yet")
+                else:
+                    remaining.append(item)
+
+            if not self._route_chat(item["to"], item["text"],
+                                    item["id"], on_ack):
+                remaining.append(item)
+        self.state.outbox = remaining
+        self.save()
+
+    def _on_typing_key(self, _event=None):
+        if self.transport and self.current_peer:
+            for session in self.transport.sessions.values():
+                session.send_typing(self.current_peer)
+
+    def ask_peer_key(self, peer_id):
+        name = self.state.peer_name(peer_id)
+        entered = simpledialog.askstring(
+            "Private mode",
+            f"{name} requires their 10-character key "
+            "(letters/numbers, case doesn't matter), or paste their "
+            "PLANECHAT1 share code. An old 5-digit key still works.",
+            parent=self.root)
+        if not entered:
+            return
+        proved = False
+        if self.transport:
+            for session in self.transport.sessions.values():
+                proved = session.prove_key(peer_id, entered) or proved
+        if proved:
+            self.save()
+            self.status("Key sent — try sending again.")
+            self._flush_outbox()
+        else:
+            messagebox.showwarning(
+                "Private mode",
+                "That key/code didn't parse, or we are not connected "
+                "to them or a relay right now.")
+
+    # -- Bluetooth ---------------------------------------------------------
+    def start_bluetooth(self):
+        if self.transport:
+            return
+        try:
+            self.transport = BluezTransport(
+                self.state, self._on_ble_event,
+                log=lambda line: self.status(line))
+            self.transport.start()
+            self.transport.start_discovery()
+            self.status("Bluetooth on — looking for people nearby…")
+        except BluezUnavailable as exc:
+            self.transport = None
+            self.status(str(exc))
+
+    def _pump(self):
+        if self.transport:
+            self.transport.poll()
+        self.root.after(200, self._pump)
+
+    def _on_ble_event(self, event):
+        kind = event.get("kind")
+        if kind == "message":
+            self.save()
+            self.refresh_chat_list()
+            if event["peerId"] == self.current_peer:
+                self._render_thread()
+            else:
+                self.status(f"New message from "
+                            f"{self.state.peer_name(event['peerId'])}")
+        elif kind == "hello":
+            self.save()
+            self.refresh_chat_list()
+            self._flush_outbox()
+            if event.get("isRelay"):
+                self.status(f"Connected to relay "
+                            f"{event['peer']['name']} — people behind "
+                            "it appear in Nearby.")
+        elif kind == "discovered":
+            self.discovered[event["path"]] = event
+            label = "relay" if event.get("isRelayName") else "device"
+            self.status(f"Found PlaneChat {label}: {event['name']} "
+                        "— open Nearby (✎) to connect.")
+        elif kind == "typing":
+            self.typing_peer = event["peerId"]
+            if event["peerId"] == self.current_peer:
+                self._render_thread()
+            self.root.after(3000, self._clear_typing)
+        elif kind == "auth-result":
+            self.status("Key accepted." if event.get("ok")
+                        else f"Key rejected ({event.get('reason')}).")
+            if event.get("ok"):
+                self._flush_outbox()
+        elif kind == "ble-error":
+            self.status(event.get("detail", "Bluetooth error"))
+
+    def _clear_typing(self):
+        self.typing_peer = None
+        self._render_thread()
+
+    # -- onboarding ---------------------------------------------------------
+    def show_onboarding(self):
+        win = tk.Toplevel(self.root)
+        win.title("Welcome to PlaneChat")
+        win.geometry("420x520")
+        win.transient(self.root)
+        win.grab_set()
+        if self.state.onboarding_step == 2 and self.state.username:
+            self._onboarding_step2(win)
+            return
+        tk.Label(win, text="PlaneChat", font=FONT_BIG).pack(pady=(24, 2))
+        tk.Label(win, text="Chat with people nearby over Bluetooth.\n"
+                           "No internet, no account.",
+                 font=FONT, fg=MUTED, justify="center").pack()
+        tk.Label(win, text="Username", font=FONT).pack(
+            anchor="w", padx=32, pady=(20, 2))
+        name_var = tk.StringVar(value=self.state.username)
+        tk.Entry(win, textvariable=name_var, font=FONT).pack(
+            fill="x", padx=32, ipady=5)
+        colour_var = tk.StringVar(value=self.state.colour)
+        swatches = tk.Frame(win)
+        swatches.pack(pady=12)
+        for colour in AVATAR_COLOURS:
+            tk.Radiobutton(swatches, variable=colour_var, value=colour,
+                           bg=colour, indicatoron=False, width=3,
+                           height=1).pack(side="left", padx=2)
+        private_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            win, variable=private_var, font=FONT,
+            text="Private mode — people need my key to message me"
+        ).pack(anchor="w", padx=32, pady=(8, 2))
+        key_var = tk.StringVar()
+        tk.Entry(win, textvariable=key_var, font=FONT).pack(
+            fill="x", padx=32, ipady=5)
+        tk.Label(win, text="10 letters/numbers, case doesn't matter. "
+                           "Leave blank to generate one.",
+                 font=FONT_SMALL, fg=MUTED).pack(padx=32, anchor="w")
+        error = tk.Label(win, text="", font=FONT_SMALL, fg="#FF3B30")
+        error.pack(pady=6)
+
+        def next_step():
+            try:
+                shown = self.state.complete_onboarding_step1(
+                    name_var.get(), colour_var.get(),
+                    private=private_var.get(),
+                    key=key_var.get().strip().upper())
+            except ProfileError as exc:
+                error.config(text=str(exc))
+                return
+            self.save()
+            for child in win.winfo_children():
+                child.destroy()
+            self._onboarding_step2(win, shown_key=shown)
+
+        tk.Button(win, text="Continue", font=FONT, bg=BLUE, fg="#FFFFFF",
+                  relief="flat", command=next_step).pack(
+                      fill="x", padx=32, pady=14, ipady=7)
+
+    def _onboarding_step2(self, win, shown_key=None):
+        tk.Label(win, text="Pairing", font=FONT_BIG).pack(pady=(24, 6))
+        lines = ["No pairing code. Nearby PlaneChat devices connect",
+                 "automatically over Bluetooth LE."]
+        if shown_key:
+            code = self.state.share_code(shown_key)
+            lines += ["", f"Your private key: {shown_key}",
+                      f"Share code: {code}",
+                      "Shown once — share it face-to-face only."]
+        tk.Label(win, text="\n".join(lines), font=FONT, fg=MUTED,
+                 justify="center").pack(padx=24)
+        status = bluez_status()
+        tk.Label(win, text=status["detail"], font=FONT_SMALL,
+                 fg=MUTED, wraplength=360).pack(pady=14)
+
+        def finish():
+            self.state.finish_onboarding()
+            self.save()
+            win.destroy()
+            self.start_bluetooth()
+            self.refresh_chat_list()
+
+        tk.Button(win, text="Turn on Bluetooth & connect", font=FONT,
+                  bg=BLUE, fg="#FFFFFF", relief="flat",
+                  command=finish).pack(fill="x", padx=32, pady=8, ipady=7)
+        tk.Button(win, text="Later", font=FONT, relief="flat",
+                  command=finish).pack()
+
+    # -- Nearby -------------------------------------------------------------
+    def show_nearby(self):
+        win = tk.Toplevel(self.root)
+        win.title("Nearby")
+        win.geometry("420x480")
+        win.transient(self.root)
+        tk.Label(win, text="Nearby", font=FONT_BIG).pack(pady=(16, 2))
+        tk.Label(win, text="People appear here like AirDrop. "
+                           "No code unless they show 🔒.",
+                 font=FONT_SMALL, fg=MUTED).pack()
+        listing = tk.Listbox(win, font=FONT, relief="flat",
+                             activestyle="none")
+        listing.pack(fill="both", expand=True, padx=16, pady=12)
+        entries = []  # (action, value)
+
+        def rebuild():
+            listing.delete(0, "end")
+            entries.clear()
+            if self.transport and self.transport.host:
+                for peer in self.transport.host.nearby():
+                    lock = " 🔒" if peer["private"] else ""
+                    listing.insert("end", f"● {peer['name']}{lock} — nearby")
+                    entries.append(("chat", peer["peerId"]))
+            for session in (self.transport.sessions.values()
+                            if self.transport else []):
+                for entry in session.directory:
+                    lock = " 🔒" if entry.get("private") else ""
+                    listing.insert(
+                        "end", f"● {entry['name']}{lock} — via relay")
+                    entries.append(("chat", entry["peerId"]))
+            for path, found in self.discovered.items():
+                tag = " (ESP32/Pi relay)" if found.get("isRelayName") \
+                    else ""
+                rssi = f" · {found['rssi']} dBm" if found.get("rssi") \
+                    else ""
+                listing.insert(
+                    "end", f"◎ {found['name']}{tag}{rssi} — connect")
+                entries.append(("connect", path))
+            for peer_id, info in self.state.peers.items():
+                if ("chat", peer_id) not in entries:
+                    listing.insert(
+                        "end", f"○ {info.get('name', peer_id)} — recent")
+                    entries.append(("chat", peer_id))
+            if not entries:
+                listing.insert("end", "Searching… nobody in range yet.")
+
+        def pick(_event=None):
+            sel = listing.curselection()
+            if not sel or sel[0] >= len(entries):
+                return
+            action, value = entries[sel[0]]
+            if action == "connect":
+                if self.transport:
+                    self.transport.connect_device(value)
+                win.destroy()
+            else:
+                win.destroy()
+                if value not in self.state.chats:
+                    self.state.chats[value] = []
+                self.open_chat(value)
+                if self.state.peer_is_private(value) and \
+                        value not in self.state.peer_verifiers:
+                    self.ask_peer_key(value)
+
+        listing.bind("<Double-Button-1>", pick)
+        tk.Button(win, text="Message / Connect", font=FONT, bg=BLUE,
+                  fg="#FFFFFF", relief="flat", command=pick).pack(
+                      fill="x", padx=16, pady=(0, 8), ipady=6)
+        tk.Button(win, text="Refresh", font=FONT, relief="flat",
+                  command=lambda: (self.start_bluetooth(), rebuild())
+                  ).pack(pady=(0, 12))
+        rebuild()
+        win.after(2000, lambda: win.winfo_exists() and rebuild())
+
+    # -- Settings -------------------------------------------------------------
+    def show_settings(self):
+        win = tk.Toplevel(self.root)
+        win.title("Settings")
+        win.geometry("460x620")
+        win.transient(self.root)
+        canvas = tk.Canvas(win, highlightthickness=0)
+        scroll = ttk.Scrollbar(win, orient="vertical",
+                               command=canvas.yview)
+        body = tk.Frame(canvas)
+        body.bind("<Configure>", lambda _e: canvas.configure(
+            scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=body, anchor="nw", width=430)
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        def heading(text):
+            tk.Label(body, text=text, font=("DejaVu Sans", 13, "bold")
+                     ).pack(anchor="w", padx=20, pady=(18, 4))
+
+        def note(text):
+            tk.Label(body, text=text, font=FONT_SMALL, fg=MUTED,
+                     wraplength=390, justify="left").pack(
+                         anchor="w", padx=20)
+
+        def button(text, command):
+            tk.Button(body, text=text, font=FONT, relief="flat",
+                      bg=SIDEBAR_BG, command=command).pack(
+                          fill="x", padx=20, pady=3, ipady=5)
+
+        heading("Profile")
+        note(f"{initials(self.state.username)} · {self.state.username}\n"
+             f"Peer ID {self.state.peer_id}")
+        button("Edit profile…", lambda: self._edit_profile(win))
+
+        heading("Private mode")
+        if self.state.private_required:
+            note("On — people need your 10-character key to message you.")
+            button("Rotate key…", lambda: self._rotate_key(win))
+            button("Turn private mode off", lambda: (
+                self.state.disable_private(), self._after_private_change(),
+                win.destroy(), self.show_settings()))
+        else:
+            note("Off — anyone nearby can message you.")
+            button("Turn private mode on…", lambda: self._rotate_key(win))
+
+        heading("Bluetooth relay (ESP32 / Raspberry Pi)")
+        status = bluez_status()
+        relay = self.state.relay_name or "none connected"
+        note(f"Bluetooth: {status['detail']}\nRelay: {relay}\n"
+             "Optional: one ESP32 or Pi relay lets web/Bluefy users "
+             "join and holds messages for people out of range. Native "
+             "apps talk directly with no relay. The relay is "
+             "infrastructure — it never appears as a person or chat; "
+             "people behind it appear in Nearby.")
+        button("Connect to relay", self._connect_relay)
+        button("Relay setup instructions", lambda: messagebox.showinfo(
+            "Bluetooth relay",
+            "ESP32: flash hardware/esp32/relay/, power it, it "
+            "advertises “PlaneChat Relay”.\n\n"
+            "Raspberry Pi: run hardware/raspberry-pi/relay/ "
+            "(BlueZ), same advertised name.\n\n"
+            "Then Nearby → tap the relay to connect. If the relay "
+            "has a private key, you will be asked for its "
+            "10-character key (an old 5-digit relay key still works).",
+            parent=win))
+
+        heading("Pairing & Bluetooth")
+        note("No pairing code. This computer advertises PlaneChat and "
+             "scans at the same time. Follow airline/crew Bluetooth "
+             "instructions.")
+        button("Start Bluetooth", self.start_bluetooth)
+        button("Nearby", lambda: (win.destroy(), self.show_nearby()))
+
+        heading("Storage")
+        note("Chats, profile and key verifiers are encrypted on this "
+             "computer (ChaCha20-Poly1305). Bluetooth traffic itself "
+             "is plaintext and identity is self-asserted — private "
+             "mode is a convenience gate, not encryption.")
+
+    def _after_private_change(self):
+        self.save()
+        if self.transport and self.transport.host:
+            self.transport.host.refresh_private()
+
+    def _edit_profile(self, parent):
+        name = simpledialog.askstring(
+            "Edit profile", "Username:",
+            initialvalue=self.state.username, parent=parent)
+        if name is None:
+            return
+        try:
+            self.state.username = validate_username(name)
+        except ProfileError as exc:
+            messagebox.showwarning("Profile", str(exc), parent=parent)
+            return
+        self.save()
+        if self.transport:
+            for session in self.transport.sessions.values():
+                session.start()  # re-hello with the new name
+        self.status("Profile saved — nearby devices see the new name.")
+
+    def _rotate_key(self, parent):
+        entered = simpledialog.askstring(
+            "Private key",
+            "New 10-character key (letters/numbers, case doesn't "
+            "matter). Leave blank to generate one.",
+            parent=parent)
+        if entered is None:
+            return
+        try:
+            key = self.state.rotate_own_key(entered.strip().upper())
+        except ProfileError as exc:
+            messagebox.showwarning("Private key", str(exc), parent=parent)
+            return
+        self._after_private_change()
+        messagebox.showinfo(
+            "Private key",
+            f"Your key: {key}\nShare code: {self.state.share_code(key)}\n"
+            "Shown once — share face-to-face only. Old key no longer "
+            "works.", parent=parent)
+
+    def _connect_relay(self):
+        self.start_bluetooth()
+        for path, found in self.discovered.items():
+            if found.get("isRelayName") and self.transport:
+                self.transport.connect_device(path)
+                self.status("Connecting to relay…")
+                return
+        self.status("No relay found yet — power the ESP32/Pi relay, "
+                    "then check Nearby.")
+
+
+def main():
+    root = tk.Tk()
+    PlaneChatApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

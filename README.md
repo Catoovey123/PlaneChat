@@ -16,7 +16,7 @@ is also provided for browsers that support Web Bluetooth.
 ## Features
 
 - Direct device-to-device text messaging over Bluetooth Low Energy
-- Native applications for iOS, macOS, Android, and Windows
+- Native applications for iOS, macOS, Android, Windows, and Linux
 - Web application for Bluefy on iPhone/iPad and Chrome or Edge on
   desktop and Android
 - First-open onboarding in a Liquid Glass sheet: step 1 username,
@@ -173,6 +173,20 @@ Run the built-in protocol and private-key checks:
 ```
 
 See [`apps/windows/README.md`](apps/windows/README.md) for platform
+details.
+
+#### Linux
+
+Requirements: Python 3.10+, `python3-tk` for the GUI, BlueZ +
+`python3-dbus` + `python3-gi` for Bluetooth (Debian/Ubuntu names).
+
+```sh
+cd apps/linux
+python3 -m planechat_linux   # GUI
+./build.sh                   # single-file .pyz in dist/
+```
+
+See [`apps/linux/README.md`](apps/linux/README.md) for platform
 details.
 
 #### Web
@@ -638,6 +652,7 @@ documented in [`docs/SECURITY.md`](docs/SECURITY.md).
 - [macOS application](apps/mac/README.md)
 - [Android application](apps/android/README.md)
 - [Windows application](apps/windows/README.md)
+- [Linux application](apps/linux/README.md)
 - [Web application](apps/web/README.md)
 - [ESP32 relay](hardware/esp32/relay/README.md)
 - [Hardware overview](hardware/README.md)

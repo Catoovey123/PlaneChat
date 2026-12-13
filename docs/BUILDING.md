@@ -43,7 +43,7 @@ ESP32 relay (hardware/esp32/relay/, untested firmware).
 ## Native apps (primary)
 
 See each app's README: `apps/ios`, `apps/mac`, `apps/android`,
-`apps/windows`. They advertise + scan at once for direct
+`apps/windows`, `apps/linux`. They advertise + scan at once for direct
 phone-to-phone chat and can relay for web pages.
 
 ## CI templates (not active)
