@@ -1,5 +1,8 @@
 # PlaneChat MagSafe ESP32 Case — Product / Parts Lists (BOM)
 
+> ESP32 section of the consolidated hardware lists:
+> [`../BOM.md`](../BOM.md#esp32) · [hardware index](../README.md#esp32)
+
 Three versions. Prices are approximate Australian dollars for single-unit
 hobby quantities (AliExpress / eBay / Jaycar-style suppliers, Dec 2026);
 they vary a lot. **Required** = the version will not work without it.

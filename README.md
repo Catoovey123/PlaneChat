@@ -400,43 +400,63 @@ Windows does not support AirDrop.
 PlaneChat records a local placeholder after a media handoff. It cannot
 confirm that the recipient accepted the file.
 
-### 7. Use the optional ESP32 relay
+### 7. Use an optional hardware relay (ESP32 or Raspberry Pi)
 
-The ESP32 relay is optional. Native applications do not require it.
+Hardware relays are optional. Native applications do not require
+them. One relay acts as a Bluetooth peripheral for nearby web and
+Bluefy users, useful when no participant is running a native
+PlaneChat app that can relay web traffic. Full index:
+[`hardware/README.md`](hardware/README.md); consolidated parts lists:
+[`hardware/BOM.md`](hardware/BOM.md).
 
-One ESP32 can act as a Bluetooth peripheral for nearby web and Bluefy
-users. This is useful when no participant is running a native PlaneChat
-app that can relay web traffic.
-
-To use the relay:
+#### ESP32
 
 1. Flash the firmware in
    [`hardware/esp32-relay/`](hardware/esp32-relay/README.md).
-2. Power the ESP32 through USB-C.
+2. Power the ESP32 (USB-C, MagSafe/Qi puck, or battery — see below).
 3. Open PlaneChat in Bluefy, Chrome, or Edge.
-4. Select **Find nearby PlaneChat app**.
+4. Select **Settings → Bluetooth relay → Connect to relay** (or
+   **Find nearby PlaneChat app**).
 5. Choose **PlaneChat Relay** from the device picker.
 
-A 3D-printed MagSafe case for the ESP32 is provided in
-[`hardware/magsafe-esp32/`](hardware/magsafe-esp32/README.md). The case
-includes:
+| ESP32 case | Folder | Power versions |
+| --- | --- | --- |
+| MagSafe | [`hardware/magsafe-esp32/`](hardware/magsafe-esp32/README.md) | USB · MagSafe/Qi-powered · battery |
+| Plain (non-MagSafe) | [`hardware/esp32-plain-case/`](hardware/esp32-plain-case/README.md) | USB · battery |
+| MacBook Pro 2020 shell | [`hardware/macbook-pro-2020-shell/`](hardware/macbook-pro-2020-shell/README.md) | USB-C · battery |
 
-- A recessed pocket for a standard 56 mm MagSafe ring
-- Glue channels and retention lips for the ring
-- An alignment-magnet slot
-- A USB-C cutout
-- Ventilation slots
-- Antenna clearance and an optional antenna housing channel
-- Printable `shell.stl` and `lid.stl` files
-- Parametric OpenSCAD source
-- Three versions with full product/parts lists in
-  [`hardware/magsafe-esp32/BOM.md`](hardware/magsafe-esp32/BOM.md):
-  base USB-powered, MagSafe-powered (Qi receiver coil powered by a
-  MagSafe puck/Qi pad, not by the phone), and battery-powered
-  (internal LiPo, charger/boost board, switch)
+The MagSafe case includes a recessed pocket for a standard 56 mm
+MagSafe ring with glue channels and retention lips, an
+alignment-magnet slot, USB-C cutout, ventilation slots, antenna
+clearance with an optional antenna housing channel, printable
+`shell.stl`/`lid.stl` files and parametric OpenSCAD source. Print
+`shell.stl` and `lid.stl`; assembly/exploded STLs are for viewing
+only. Parts per power version (base USB A$20–45, MagSafe-powered
+A$30–55 + puck — powered by the charger, not the phone — and battery
+A$35–65): [`hardware/BOM.md`](hardware/BOM.md#esp32) and
+[`hardware/magsafe-esp32/BOM.md`](hardware/magsafe-esp32/BOM.md).
 
-Print `shell.stl` and `lid.stl`. The assembly and exploded STL files are
-for viewing only.
+#### Raspberry Pi
+
+1. Install the relay service from
+   [`hardware/pi-relay/`](hardware/pi-relay/README.md) (BlueZ Python,
+   systemd unit, optional relay key).
+2. Power the Pi (Zero 2 W: official micro-USB 5 V/2.5 A supply;
+   Pi 4/5: official USB-C supply).
+3. Open PlaneChat in Bluefy, Chrome, or Edge.
+4. Select **Settings → Bluetooth relay → Connect to relay**.
+5. Choose the Pi relay from the device picker.
+
+| Raspberry Pi case | Folder | Board |
+| --- | --- | --- |
+| Pi Zero MagSafe | [`hardware/pi-zero-magsafe-case/`](hardware/pi-zero-magsafe-case/README.md) | Pi Zero 2 W, 56 mm MagSafe ring pocket |
+| Pi Zero plain | [`hardware/pi-zero-plain-case/`](hardware/pi-zero-plain-case/README.md) | Pi Zero 2 W, slim case |
+| Pi PC/desktop | [`hardware/pi-pc-case/`](hardware/pi-pc-case/README.md) | Pi 4/5, fan mount, screw lid |
+
+Parts (Zero build roughly A$70–120; buy the Pi and microSD from an
+official AU reseller, AliExpress only for accessories):
+[`hardware/BOM.md`](hardware/BOM.md#raspberry-pi) and
+[`hardware/pi-relay/ALIEXPRESS.md`](hardware/pi-relay/ALIEXPRESS.md).
 
 ## Development
 
