@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- WinForms + WinRT Bluetooth LE APIs. 19041 = Windows 10 2004+. -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>PlaneChat</AssemblyName>
+    <RootNamespace>PlaneChat</RootNamespace>
+    <Product>PlaneChat</Product>
+    <Version>0.1.0</Version>
+    <!-- Single-file-ish publish is opt-in via build.ps1 -SingleFile. -->
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <!-- Zero HTML/WebView, zero NuGet packages: WinForms + WinRT + BCL only.
+       DPAPI is P/Invoked from crypt32.dll (Storage/EncryptedStore.cs). -->
+
+</Project>

@@ -1,0 +1,186 @@
+# PlaneChat Protocol v1
+
+**This document is the contract.** Web, companion, and every native
+app (`apps/ios`, `apps/mac`, `apps/android`, `apps/windows`) must
+match it byte-for-byte. Reference codecs:
+[`../shared/protocol.js`](../shared/protocol.js),
+[`../shared/protocol.py`](../shared/protocol.py),
+[`../shared/planechat_protocol.h`](../shared/planechat_protocol.h),
+pinned by [`../shared/test_vectors.json`](../shared/test_vectors.json).
+If code and this doc disagree, the doc + vectors win and the code is
+fixed.
+
+PlaneChat is offline chat for planes and anywhere without internet:
+Bluetooth Low Energy only, no server, no accounts.
+
+## Roles and the honest platform limit
+
+- A **central** connects out to a peripheral. The web app
+  (Bluefy on iOS, Chrome/Edge elsewhere) is central-only: Web
+  Bluetooth cannot advertise, in any browser. iOS Safari has no Web
+  Bluetooth at all.
+- A **peripheral** advertises the PlaneChat service and accepts
+  centrals: a companion (Raspberry Pi / ESP32), or a native app.
+- Two web pages therefore cannot message each other directly. They
+  chat through a **relay peripheral**:
+  `phone A ─BLE─ companion ─BLE─ phone B`, with store-and-forward
+  when B is away. Native apps may be peripheral + central at once
+  and can talk phone-to-phone where the OS allows.
+- Nearby discovery = the OS/browser device picker (service-filtered),
+  previously granted devices where the browser exposes them, and the
+  relay **directory** (below). A web page cannot scan silently.
+
+## GATT layout
+
+| Item | UUID | Properties |
+|---|---|---|
+| Service (advertise this) | `706c616e-6563-4841-5400-000000000001` | primary |
+| Inbox (central → peripheral) | `706c616e-6563-4841-5400-000000000002` | write, write-without-response |
+| Outbox (peripheral → central) | `706c616e-6563-4841-5400-000000000003` | notify |
+
+## Frames
+
+All integers big-endian. 12-byte header, payload chunk, 4-byte trailer:
+
+| Bytes | Field |
+|---|---|
+| 0 | magic `0x50` (`'P'`) |
+| 1 | version (high nibble, `1`) \| type (low nibble) |
+| 2 | flags (bit 0 = relayed; other bits must be 0, ignore on receipt) |
+| 3 | reserved, must be 0 |
+| 4–7 | messageId uint32, non-zero, per-sender per-hop; retries reuse it |
+| 8–9 | seq uint16, chunk index 0-based |
+| 10–11 | total uint16, chunk count ≥ 1 |
+| 12… | payload chunk (UTF-8 JSON envelope bytes, split anywhere) |
+| last 4 | CRC-32 (IEEE, poly `0xEDB88320` reflected, init/xorout `0xFFFFFFFF`; `"123456789"` → `0xCBF43926`) over header+payload, big-endian |
+
+A frame with bad magic/version/CRC is dropped whole with **no NACK**
+(its header is untrusted). CRC is error detection only — not
+authentication, not encryption.
+
+Types:
+
+| # | Name | Payload |
+|---|---|---|
+| 1 | `hello` | JSON envelope |
+| 2 | `welcome` | JSON envelope (hello reply) |
+| 3 | `chat` | JSON envelope |
+| 4 | `ack` | 1 status byte |
+| 5 | `nack` | missing seqs, uint16 each |
+| 6 | `ping` | empty |
+| 7 | `pong` | empty |
+| 8 | `bye` | empty |
+| 9 | `auth` | JSON envelope (private-mode proof) |
+| 10 | `auth-result` | JSON envelope |
+
+ACK status: `0` accepted/forwarded live, `1` malformed (do not
+retry), `2` stored at relay (final peer has **not** acked — UI must
+say so), `3` private-mode rejected (missing/wrong key proof, or
+cooldown).
+
+Rules:
+
+- Start at **20-byte frames** (default ATT payload). Hello carries
+  `maxFrame` = largest frame the hello sender can *receive* (ATT
+  payload = MTU − 3; iOS typically 182). After hello, send up to
+  `min(peer maxFrame, your ATT payload, 512)`. Re-hello if MTU
+  changes. Receivers accept frames ≤ 1024 bytes, assembled envelopes
+  ≤ 64 KiB (ESP32: 20 KiB), chat text ≤ 4000 chars.
+- One envelope in flight per direction per connection
+  (stop-and-wait). No ACK in ~4 s → retry whole envelope, same
+  messageId, ≤ 3 retries. Receivers dedupe completed messageIds
+  (remember ≥ 256) and re-ACK duplicates without redelivering.
+- Final chunk arrived but some missing → NACK the missing seqs,
+  batched to fit the negotiated frame (20-byte default = 2 seqs per
+  NACK frame: 12 header + 4 CRC + 2/seq). Sender resends only those.
+- A central receiving a relayed frame addressed to someone else
+  (broadcast-notify stacks) drops it **without ACKing**.
+
+## Envelopes (JSON)
+
+```json
+{"kind":"hello","v":1,"peerId":"phone-8f3ka","name":"Caspar",
+ "app":"planechat-web","maxFrame":182,
+ "caps":["chat","ack","nack","crc32","private"],
+ "private":{"required":true,"salt":"<32 hex>","challenge":"<32 hex>"}}
+{"kind":"welcome","v":1,"peerId":"companion-pi-1","name":"Companion Pi",
+ "app":"planechat-companion","maxFrame":182,
+ "caps":["chat","ack","nack","crc32","relay","private"],
+ "directory":[{"peerId":"phone-8f3ka","name":"Caspar",
+               "private":{"required":true,"salt":"<32 hex>",
+                          "challenge":"<32 hex>"}}]}
+{"kind":"chat","v":1,"id":"<unique end-to-end id>","text":"hello",
+ "ts":1730000000000,
+ "from":{"peerId":"phone-8f3ka","name":"Caspar"},
+ "to":"phone-9xk2b","hops":1,"auth":"<64 hex proof, if required>"}
+{"kind":"auth","v":1,"for":"companion-pi-1","from":"phone-8f3ka",
+ "proof":"<64 hex>"}
+{"kind":"auth-result","v":1,"ok":true,"reason":null,"retryAfterMs":null}
+```
+
+- Central sends `hello` on connect; peripheral replies `welcome`.
+  Peripheral may `hello` first; central replies `welcome`.
+  Duplicate hellos are re-answered. No hello → proceed unidentified
+  at 20-byte frames, labelled as such.
+- `peerId`: 4–64 chars of `[A-Za-z0-9._-]`, stable per device (keys
+  chat history + stored routing). `name` ≤ 64 chars, self-asserted.
+- `directory` (welcome/hello from a relay): other centrals currently
+  connected, for nearby discovery + private salt/challenge lookup.
+  It is a snapshot, not a subscription; re-hello to refresh. Salt
+  and challenge are public by design.
+- `chat.to` absent or the peripheral's own id = for the peripheral;
+  `"*"` = every other connected central; otherwise relay/store for
+  that peerId. `from`/`to`/`hops` omitted for plain direct chat.
+- Relays increment `hops`, drop > 4, preserve end-to-end `id` and
+  `auth`, dedupe `(from.peerId, id)`. Store-and-forward bounds
+  (reference): 100/peer (ESP32 32), 1-hour TTL, oldest dropped past
+  cap, counted in stats — never silent.
+- Caps: `chat ack nack crc32 relay private directory`. Unknown caps
+  are ignored.
+
+## Private mode: 5-digit key gate
+
+"Someone needs your key to message you." The receiver's hello
+carries `private:{required,salt,challenge}` and cap `private`.
+
+- Verifier: `PBKDF2-HMAC-SHA256(key, saltBytes, 60000 iterations,
+  32 bytes)` hex. The receiver stores only the verifier.
+- Proof: `SHA256("planechat-private-v1:" + verifier + ":" +
+  challenge + ":" + context)` hex. The key itself is never sent.
+- Contexts: AUTH handshake `"<targetPeerId>:<senderPeerId>"`;
+  per-message `"<targetPeerId>:<senderPeerId>:<chatId>"` in
+  `chat.auth` (relay-friendly: relay forwards, receiver verifies).
+- Wrong/missing proof → drop + ACK `3` (or `auth-result ok:false`).
+  Rate limit: 5 failures → 60 s cooldown during which even correct
+  proofs are rejected (`reason:"cooldown"`, `retryAfterMs`).
+- Rotation: new key + new salt + new challenge, re-hello; old
+  proofs and prior AUTH stop working immediately.
+- Share code (exact text a QR code encodes):
+  `PLANECHAT1:<peerId>:<5 digits>`. A bare 5-digit key is also
+  accepted by UIs when the peer is already selected.
+- Relay behaviour: a private relay requires AUTH (or valid
+  per-message proof) before accepting/routing/stored-flush. A relay
+  cannot verify proofs addressed to a private phone behind it (no
+  verifier) — it forwards `auth` and the phone verifies; it may
+  reject early with ACK `3` if `auth` is absent for a known-private
+  destination.
+
+**Honest limit:** 5 digits = 100,000 possibilities. This is a
+convenience gate against random nearby strangers, **not strong
+crypto**: captured salt+challenge+proof can be brute-forced offline
+(PBKDF2 only slows it), and identity remains self-asserted. See
+[SECURITY.md](SECURITY.md).
+
+## Security summary
+
+Identity self-asserted; chat text plaintext on the radio and inside
+a relay unless BLE bonding/link encryption is negotiated (reference
+companions don't require it); at-rest storage on each device is
+encrypted (web: AES-256-GCM, per-device key). Full version:
+[SECURITY.md](SECURITY.md).
+
+## Versioning
+
+Frame version is the high nibble (currently 1); envelope `v` is
+independent (currently 1). Breaking wire changes bump both, update
+this doc + vectors, and every implementation in the same change.

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PlaneChat — offline Bluetooth chat</title>
+<meta name="description" content="PlaneChat: offline Bluetooth chat for planes and anywhere without internet. Bluefy on iOS, Chrome elsewhere. No server, no accounts.">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PlaneChat">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>PlaneChat</h1>
+      <p>Offline Bluetooth chat · no server, no accounts</p>
+    </div>
+  </div>
+  <span id="netPill" class="pill" role="status">Checking…</span>
+</header>
+
+<main class="layout">
+  <aside class="panel side">
+    <section>
+      <div class="row between">
+        <h2>Nearby</h2>
+        <span class="tag">Bluetooth</span>
+      </div>
+      <p id="bleSupport" class="muted">Checking for Web Bluetooth…</p>
+      <p class="muted small">
+        This page connects <em>out</em> to a PlaneChat companion
+        (BLE central). A web page cannot advertise itself, so two
+        phones chat through a companion relay — phone → companion →
+        phone. Keep this page in the foreground.
+      </p>
+      <label class="field">
+        <span>Your name</span>
+        <input id="nameInput" type="text" maxlength="64" autocomplete="off">
+      </label>
+      <div class="row wrap">
+        <button id="pairBtn" type="button" class="primary">Find nearby companion</button>
+        <button id="reconnectBtn" type="button" disabled>Reconnect</button>
+        <button id="disconnectBtn" type="button" disabled>Disconnect</button>
+      </div>
+      <label class="check">
+        <input id="acceptAllToggle" type="checkbox">
+        <span>Show all BLE devices (testing)</span>
+      </label>
+      <p id="bleStatus" class="muted" role="status">Not paired yet.</p>
+      <ul id="grantedList" class="peers"></ul>
+      <ul id="peerList" class="peers"></ul>
+      <ul id="bleLog" class="log" aria-label="Bluetooth log"></ul>
+    </section>
+
+    <section class="divider">
+      <h2>Private mode</h2>
+      <label class="check">
+        <input id="privateToggle" type="checkbox">
+        <span><strong>Require my 5-digit key</strong> to message me</span>
+      </label>
+      <p class="muted">Your key
+        <strong id="privateKeyDisplay" class="key">—</strong>
+        <button id="privateRotateBtn" type="button" disabled>Rotate</button>
+      </p>
+      <label class="field">
+        <span>Share code (a QR code should encode exactly this text)</span>
+        <input id="privateShareCode" type="text" readonly
+               placeholder="Turn private mode on for a share code">
+      </label>
+      <button id="privateCopyBtn" type="button" disabled>Copy share code</button>
+      <label class="field">
+        <span>Their share code or 5-digit key</span>
+        <input id="peerCodeInput" type="text" autocomplete="off"
+               placeholder="PLANECHAT1:peer-id:12345">
+      </label>
+      <button id="peerCodeSaveBtn" type="button">Save their key</button>
+      <p id="privateStatus" class="muted" role="status">Private mode off.</p>
+      <p class="muted small">5 digits is a convenience gate, not strong
+        crypto: wrong keys are rate-limited with a cooldown, and you
+        can rotate, but a determined person in Bluetooth range could
+        guess it.</p>
+    </section>
+
+    <section class="divider">
+      <p id="queueStatus" class="muted">Queue: 0 waiting</p>
+      <div class="row wrap">
+        <button id="retryBtn" type="button" disabled>Retry queue</button>
+        <button id="clearBtn" type="button" class="danger">Clear device data</button>
+      </div>
+      <p id="cryptoStatus" class="muted small">Encryption: starting…</p>
+    </section>
+  </aside>
+
+  <section class="panel chat">
+    <div class="row between">
+      <h2 id="chatTitle">Pick a nearby peer</h2>
+      <span id="chatMeta" class="muted small"></span>
+    </div>
+    <div id="messages" class="messages" aria-live="polite">
+      <p class="muted empty">Pair a companion, then pick a peer —
+        the companion itself, or another phone nearby via its relay
+        directory. Messages queue encrypted while a peer is
+        unreachable and flush on reconnect.</p>
+    </div>
+    <form id="composer" class="composer">
+      <label class="sr-only" for="composerInput">Message</label>
+      <input id="composerInput" type="text" autocomplete="off"
+             maxlength="4000" placeholder="Message…" disabled>
+      <button id="sendBtn" type="submit" class="primary" disabled>Send</button>
+    </form>
+  </section>
+</main>
+
+<footer class="muted small foot">
+  Bluefy guide: <code>docs/BLUEFY.md</code> · Protocol:
+  <code>docs/PROTOCOL.md</code> · Security:
+  <code>docs/SECURITY.md</code>. Chats, drafts, queue and keys are
+  AES-256-GCM encrypted on this device only. Identity is
+  self-asserted and messages are not end-to-end encrypted over the
+  air. Installable as a PWA where supported (Chrome/Android/desktop);
+  Bluefy and iOS Safari have limited/no service-worker or install
+  support, and Safari has no Web Bluetooth.
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+[Unit]
+Description=PlaneChat Bluetooth companion (BLE peripheral + relay)
+After=bluetooth.target
+Wants=bluetooth.target
+
+[Service]
+# Adjust paths/user to where you copied companion/.
+User=root
+WorkingDirectory=/opt/planechat-companion/raspberry-pi
+ExecStart=/usr/bin/python3 /opt/planechat-companion/raspberry-pi/planechat_companion.py --name "PlaneChat Pi" --peer-id companion-pi-1 --no-console
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

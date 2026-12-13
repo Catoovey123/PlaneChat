@@ -1,0 +1,86 @@
+# PlaneChat for Android
+
+Native Kotlin app (`com.caspar.planechat`) for chatting with nearby
+passengers over Bluetooth LE — no internet, no account. Zero
+HTML/WebView, no Compose/AppCompat; views built in code. Sleek
+minimal UI: nearby passengers, conversation, outbox, settings,
+private mode.
+
+## How it works
+
+- **Host role:** `BluetoothLeAdvertiser` + `BluetoothGattServer`
+  (uplink write, outbox notify). **Guest role:**
+  `BluetoothLeScanner` filtered on the PlaneChat service UUID +
+  `connectGatt`. Both run at once (toggleable), hosts pass messages
+  on and hold them for absent passengers.
+- **Discovery:** passengers appear only when they announce nearby.
+  No sample people or chats; first run is an empty state. Runtime
+  permissions (scan/advertise/connect on Android 12+, location on
+  older) are requested at launch.
+- **Outbox:** messages with nobody in range wait and flush when
+  someone appears. "Held by host" = stored by a nearby device, not
+  delivered yet.
+- **Encrypted storage:** state JSON in `filesDir/state.enc`,
+  AES-256-GCM with an Android Keystore key. `allowBackup=false`.
+- **Private mode:** "Require my key" toggle — others need your
+  5-digit key to message you, proven without sending it
+  (PBKDF2 verifier + SHA-256 proof per docs/PROTOCOL.md; ACK 3 /
+  auth-result on failure, 5 failures → 60 s cooldown). Set/rotate
+  in Settings, share code `PLANECHAT1:<peerId>:<key>` face-to-face.
+  To message a private passenger, enter their key/share code once;
+  only a verifier is cached in encrypted storage.
+
+## Protocol
+
+PlaneChat protocol v1 per `../../../docs/PROTOCOL.md`,
+one alignment file:
+`app/src/main/java/com/caspar/planechat/protocol/PlaneChatProtocol.kt`
+(Windows mirror: `../../windows/Protocol/PlaneChatProtocol.cs`).
+Keep both mirrors byte-identical to the doc + vectors.
+
+- Service `706c616e-6563-4841-5400-000000000001`, inbox `…0002`,
+  outbox `…0003`.
+- Frame: magic `0x50`, version/type, flags, messageId, seq/total,
+  JSON envelope chunk, CRC-32 trailer (see docs/PROTOCOL.md).
+- hello/welcome (+directory), chat, ack, nack, ping/pong, bye,
+  auth/auth-result; stop-and-wait, 4 s timeout, ≤3 retries, dedupe,
+  hops ≤4, store-and-forward 100/peer for 1 h.
+
+## Honest limits
+
+- **Uncompiled here:** written on Linux, no Android SDK/gradle
+  wrapper jar vendored. Build with Android Studio or system gradle
+  and verify BLE on real hardware (advertising support varies).
+- Background hosting is best-effort without a foreground service —
+  keep PlaneChat open in the cabin. (A `connectedDevice` foreground
+  service is the known next step, deliberately not half-added.)
+- Bluetooth traffic is **plaintext**, identities self-asserted.
+  Private mode is a privacy screen (5 digits = 100k combos), not
+  encryption or proof of identity.
+
+## Build
+
+Needs JDK 17 + Android SDK (compileSdk 34, minSdk 26).
+
+```sh
+./build-apk.sh        # assembleDebug + unit tests -> app-debug.apk
+# or: gradle :app:assembleDebug :app:testDebugUnitTest
+```
+
+Unit tests (`PlaneChatProtocolTest`) assert the same packet vectors
+as Windows `PlaneChat.exe --selftest`.
+
+## Layout
+
+```
+app/src/main/java/com/caspar/planechat/
+  MainActivity.kt        sleek minimal native UI + private gate dialogs
+  PrivateKeyGate.kt      5-digit key hash / lockout
+  model/Models.kt        passengers, messages, outbox, state JSON
+  protocol/PlaneChatProtocol.kt  <- wire constants + codec (align here)
+  protocol/MeshRouter.kt hello/directory / relay / store-and-forward
+  ble/NearbyBle.kt       advertiser+GATT server, scanner+GATT client
+  storage/EncryptedStore.kt      Keystore AES-GCM
+app/src/test/.../PlaneChatProtocolTest.kt
+build-apk.sh / build-apk.ps1
+```

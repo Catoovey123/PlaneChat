@@ -1,0 +1,159 @@
+import XCTest
+import CryptoKit
+@testable import PlaneChatCore
+
+/// Pinned to shared/test_vectors.json + docs/PROTOCOL.md.
+final class PlaneChatCoreTests: XCTestCase {
+    func testCRC32Vectors() {
+        XCTAssertEqual(Wire.crc32(Data()), 0)
+        XCTAssertEqual(Wire.crc32(Data("123456789".utf8)), 3_421_780_262)
+        XCTAssertEqual(Wire.crc32(Data("PlaneChat".utf8)), 3_105_469_410)
+    }
+
+    func testFrameVectors() throws {
+        let cases: [(Frame, String)] = [
+            (Frame(type: .chat, messageId: 42, payload: Data("hi".utf8)),
+             "501300000000002a0000000168690c384cf8"),
+            (Frame(type: .ack, messageId: 42, payload: Data([0])),
+             "501400000000002a0000000100b6ccb061"),
+            (Frame(type: .chat, messageId: 1000, seq: 2, total: 5),
+             "50130000000003e8000200059d64e0f8"),
+            (Frame(type: .hello, messageId: 7, payload: Data("{\"kind\":\"hello\"}".utf8)),
+             "5011000000000007000000017b226b696e64223a2268656c6c6f227daac140a9"),
+            (Frame(type: .auth, messageId: 99, payload: Data("{\"kind\":\"auth\"}".utf8)),
+             "5019000000000063000000017b226b696e64223a2261757468227d9beedc06"),
+        ]
+        for (frame, hex) in cases {
+            let encoded = try Wire.encode(frame)
+            XCTAssertEqual(encoded.map { String(format: "%02x", $0) }.joined(), hex)
+            XCTAssertEqual(try Wire.decode(encoded), frame)
+        }
+    }
+
+    func testCorruptFrameDropped() throws {
+        var data = try Wire.encode(Frame(type: .chat, messageId: 1, payload: Data("x".utf8)))
+        data[12] ^= 0xFF
+        XCTAssertThrowsError(try Wire.decode(data)) { XCTAssertEqual($0 as? WireError, .badCRC) }
+    }
+
+    func testChunkingAndReassembly() throws {
+        let envelope = Data(repeating: 65, count: 500)
+        // 20-byte frames: 4 payload bytes each.
+        let frames = try Wire.frames(type: .chat, messageId: 9, envelope: envelope, maxFrame: 20)
+        XCTAssertEqual(frames.count, 125)
+        XCTAssertTrue(frames.allSatisfy { $0.count <= 20 })
+        let reassembler = EnvelopeReassembler()
+        var result: Data?
+        for data in frames.reversed() {
+            if let done = reassembler.ingest(try Wire.decode(data)) { result = done.envelope }
+        }
+        XCTAssertEqual(result, envelope)
+    }
+
+    func testMissingSeqsForNack() throws {
+        let frames = try Wire.frames(type: .chat, messageId: 3,
+                                     envelope: Data(repeating: 1, count: 100), maxFrame: 36)
+        let reassembler = EnvelopeReassembler()
+        for (i, data) in frames.enumerated() where i != 2 {
+            _ = reassembler.ingest(try Wire.decode(data))
+        }
+        XCTAssertEqual(reassembler.missingSeqs(messageId: 3), [2])
+        XCTAssertEqual(Wire.nackSeqs(from: Wire.nackPayload(missing: [2, 5])), [2, 5])
+    }
+
+    func testPrivateVectors() {
+        let verifier = PrivateKey.verifier(key: "12345",
+                                           saltHex: "00112233445566778899aabbccddeeff")
+        XCTAssertEqual(verifier,
+                       "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d")
+        let proof = PrivateKey.proof(verifierHex: verifier,
+                                     challengeHex: "ffeeddccbbaa99887766554433221100",
+                                     context: "companion-pi-1:phone-8f3ka")
+        XCTAssertEqual(proof,
+                       "2232781180178d72df416fa87c7454cb21dd76af45f635634b9f10d43684a3ef")
+    }
+
+    func testGateRecordRotationAndProof() {
+        let record = GateRecord(key: "12345")
+        XCTAssertTrue(record.matches(key: "12345"))
+        XCTAssertFalse(record.matches(key: "12346"))
+        let proof = PrivateKey.proof(key: "12345", target: record.publicInfo,
+                                     targetPeerId: "ios-abc123", senderPeerId: "mac-xyz789",
+                                     chatId: "chat-1")
+        XCTAssertTrue(record.verify(proof: proof, targetPeerId: "ios-abc123",
+                                    senderPeerId: "mac-xyz789", chatId: "chat-1"))
+        XCTAssertFalse(record.verify(proof: proof, targetPeerId: "ios-abc123",
+                                     senderPeerId: "mac-xyz789", chatId: "chat-2"))
+        let rotated = GateRecord(key: "98765")
+        XCTAssertFalse(rotated.matches(key: "12345"))
+        XCTAssertNotEqual(record.salt, rotated.salt)
+        XCTAssertFalse(rotated.verify(proof: proof, targetPeerId: "ios-abc123",
+                                      senderPeerId: "mac-xyz789", chatId: "chat-1"))
+    }
+
+    func testRateLimiterCooldown() {
+        var limiter = RateLimiter()
+        let now = Date()
+        for _ in 0..<4 { limiter.recordFailure(now: now) }
+        XCTAssertEqual(limiter.waitRemaining(now: now), 0)
+        limiter.recordFailure(now: now)
+        XCTAssertEqual(limiter.waitRemaining(now: now), 60, accuracy: 0.1)
+        limiter.recordSuccess()
+        XCTAssertEqual(limiter.waitRemaining(now: now), 0)
+    }
+
+    func testShareCodeAndPeerID() {
+        XCTAssertEqual(ShareCode.make(peerId: "ios-8f3ka2", key: "04213"),
+                       "PLANECHAT1:ios-8f3ka2:04213")
+        let parsed = ShareCode.parse("PLANECHAT1:ios-8f3ka2:04213")
+        XCTAssertEqual(parsed?.peerId, "ios-8f3ka2")
+        XCTAssertEqual(parsed?.key, "04213")
+        XCTAssertNil(ShareCode.parse("PLANECHAT1:ios-8f3ka2:4213"))
+        XCTAssertTrue(Peer.isValidPeerID("phone-8f3ka"))
+        XCTAssertFalse(Peer.isValidPeerID("bad id!"))
+        XCTAssertTrue(PrivateKey.isValid("04213"))
+        XCTAssertFalse(PrivateKey.isValid("0421a"))
+    }
+
+    func testQueueRetryAckExpiryDedup() {
+        var queue = OutboundQueue()
+        let start = Date()
+        queue.enqueue(QueuedFrame(id: "m1", peerID: "b", wireMessageId: 77,
+                                  envelope: Data([1]), enqueuedAt: start))
+        XCTAssertEqual(queue.due(for: "b", now: start).count, 1)
+        queue.markAttempt(id: "m1", now: start)
+        XCTAssertEqual(queue.due(for: "b", now: start).count, 0)
+        XCTAssertEqual(queue.due(for: "b", now: start.addingTimeInterval(5)).count, 1)
+        XCTAssertEqual(queue.acknowledge(wireMessageId: 77), "m1")
+        XCTAssertNil(queue.acknowledge(wireMessageId: 77))
+
+        queue.enqueue(QueuedFrame(id: "m2", peerID: "b", wireMessageId: 78,
+                                  envelope: Data([2]), enqueuedAt: start))
+        XCTAssertEqual(queue.prune(now: start.addingTimeInterval(PlaneProtocol.queueTTL + 1)), ["m2"])
+        XCTAssertTrue(queue.markSeen("m3"))
+        XCTAssertFalse(queue.markSeen("m3"))
+    }
+
+    func testEncryptedStoreRoundTripAndTamperFails() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("planechat-test-\(UUID().uuidString).sealed")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = EncryptedStore(fileURL: url, key: EncryptedStore.newDeviceKey())
+        XCTAssertEqual(try store.load(), StoreSnapshot())
+        var snapshot = StoreSnapshot()
+        snapshot.messages = [ChatMessage(id: "m1", peerID: "b", text: "secret-ish",
+                                         outgoing: true, state: .queued)]
+        try store.save(snapshot)
+        XCTAssertEqual(try store.load(), snapshot)
+        let other = EncryptedStore(fileURL: url, key: EncryptedStore.newDeviceKey())
+        XCTAssertThrowsError(try other.load())
+        let raw = try Data(contentsOf: url)
+        XCTAssertNil(raw.range(of: Data("secret-ish".utf8)))
+    }
+
+    func testProtocolConstants() {
+        XCTAssertEqual(PlaneProtocol.serviceUUID, "706C616E-6563-4841-5400-000000000001")
+        XCTAssertEqual(PlaneProtocol.inboxUUID, "706C616E-6563-4841-5400-000000000002")
+        XCTAssertEqual(PlaneProtocol.outboxUUID, "706C616E-6563-4841-5400-000000000003")
+    }
+}

@@ -1,0 +1,72 @@
+{
+  "comment": "PlaneChat protocol v1 shared vectors. JS tests/, Python tests/, C++ companion/esp32/host_test.cpp must all pass on this file. Spec: docs/PROTOCOL.md.",
+  "crc32": [
+    {
+      "input": "",
+      "crc": 0
+    },
+    {
+      "input": "123456789",
+      "crc": 3421780262
+    },
+    {
+      "input": "PlaneChat",
+      "crc": 3105469410
+    },
+    {
+      "input": "héllo 🌍",
+      "crc": 3711469530
+    }
+  ],
+  "frames": [
+    {
+      "type": 3,
+      "messageId": 42,
+      "seq": 0,
+      "total": 1,
+      "payloadHex": "6869",
+      "frameHex": "501300000000002a0000000168690c384cf8"
+    },
+    {
+      "type": 4,
+      "messageId": 42,
+      "seq": 0,
+      "total": 1,
+      "payloadHex": "00",
+      "frameHex": "501400000000002a0000000100b6ccb061"
+    },
+    {
+      "type": 3,
+      "messageId": 1000,
+      "seq": 2,
+      "total": 5,
+      "payloadHex": "",
+      "frameHex": "50130000000003e8000200059d64e0f8"
+    },
+    {
+      "type": 1,
+      "messageId": 7,
+      "seq": 0,
+      "total": 1,
+      "payloadHex": "7b226b696e64223a2268656c6c6f227d",
+      "frameHex": "5011000000000007000000017b226b696e64223a2268656c6c6f227daac140a9"
+    },
+    {
+      "type": 9,
+      "messageId": 99,
+      "seq": 0,
+      "total": 1,
+      "payloadHex": "7b226b696e64223a2261757468227d",
+      "frameHex": "5019000000000063000000017b226b696e64223a2261757468227d9beedc06"
+    }
+  ],
+  "private": {
+    "key": "12345",
+    "salt": "00112233445566778899aabbccddeeff",
+    "challenge": "ffeeddccbbaa99887766554433221100",
+    "context": "companion-pi-1:phone-8f3ka",
+    "iterations": 60000,
+    "verifier": "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d",
+    "proof": "2232781180178d72df416fa87c7454cb21dd76af45f635634b9f10d43684a3ef"
+  }
+}
