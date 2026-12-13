@@ -38,7 +38,7 @@ real protocol (hello/directory, chunking, NACK resend, private
 gate, relay ack). Real phone-to-phone testing still needs two
 devices running the native apps (peripheral + central); web/Bluefy
 connects to a native app as peripheral, or optionally to one
-ESP32 relay (hardware/esp32-relay/, untested firmware).
+ESP32 relay (hardware/esp32/relay/, untested firmware).
 
 ## Native apps (primary)
 

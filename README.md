@@ -412,7 +412,7 @@ PlaneChat app that can relay web traffic. Full index:
 #### ESP32
 
 1. Flash the firmware in
-   [`hardware/esp32-relay/`](hardware/esp32-relay/README.md).
+   [`hardware/esp32/relay/`](hardware/esp32/relay/README.md).
 2. Power the ESP32 (USB-C, MagSafe/Qi puck, or battery — see below).
 3. Open PlaneChat in Bluefy, Chrome, or Edge.
 4. Select **Settings → Bluetooth relay → Connect to relay** (or
@@ -421,9 +421,9 @@ PlaneChat app that can relay web traffic. Full index:
 
 | ESP32 case | Folder | Power versions |
 | --- | --- | --- |
-| MagSafe | [`hardware/magsafe-esp32/`](hardware/magsafe-esp32/README.md) | USB · MagSafe/Qi-powered · battery |
-| Plain (non-MagSafe) | [`hardware/esp32-plain-case/`](hardware/esp32-plain-case/README.md) | USB · battery |
-| MacBook Pro 2020 shell | [`hardware/macbook-pro-2020-shell/`](hardware/macbook-pro-2020-shell/README.md) | USB-C · battery |
+| MagSafe | [`hardware/esp32/cases/magsafe/`](hardware/esp32/cases/magsafe/README.md) | USB · MagSafe/Qi-powered · battery |
+| Plain (non-MagSafe) | [`hardware/esp32/cases/plain/`](hardware/esp32/cases/plain/README.md) | USB · battery |
+| MacBook Pro 2020 shell | [`hardware/esp32/cases/macbook-pro-2020-shell/`](hardware/esp32/cases/macbook-pro-2020-shell/README.md) | USB-C · battery |
 
 The MagSafe case includes a recessed pocket for a standard 56 mm
 MagSafe ring with glue channels and retention lips, an
@@ -433,13 +433,13 @@ clearance with an optional antenna housing channel, printable
 `shell.stl` and `lid.stl`; assembly/exploded STLs are for viewing
 only. Parts per power version (base USB A$20–45, MagSafe-powered
 A$30–55 + puck — powered by the charger, not the phone — and battery
-A$35–65): [`hardware/BOM.md`](hardware/BOM.md#esp32) and
-[`hardware/magsafe-esp32/BOM.md`](hardware/magsafe-esp32/BOM.md).
+A$35–65): [`hardware/BOM.md`](hardware/esp32/BOM.md) and
+[`hardware/esp32/BOM-detailed.md`](hardware/esp32/BOM-detailed.md).
 
 #### Raspberry Pi
 
 1. Install the relay service from
-   [`hardware/pi-relay/`](hardware/pi-relay/README.md) (BlueZ Python,
+   [`hardware/raspberry-pi/relay/`](hardware/raspberry-pi/relay/README.md) (BlueZ Python,
    systemd unit, optional relay key).
 2. Power the Pi (Zero 2 W: official micro-USB 5 V/2.5 A supply;
    Pi 4/5: official USB-C supply).
@@ -449,14 +449,14 @@ A$35–65): [`hardware/BOM.md`](hardware/BOM.md#esp32) and
 
 | Raspberry Pi case | Folder | Board |
 | --- | --- | --- |
-| Pi Zero MagSafe | [`hardware/pi-zero-magsafe-case/`](hardware/pi-zero-magsafe-case/README.md) | Pi Zero 2 W, 56 mm MagSafe ring pocket |
-| Pi Zero plain | [`hardware/pi-zero-plain-case/`](hardware/pi-zero-plain-case/README.md) | Pi Zero 2 W, slim case |
-| Pi PC/desktop | [`hardware/pi-pc-case/`](hardware/pi-pc-case/README.md) | Pi 4/5, fan mount, screw lid |
+| Pi Zero MagSafe | [`hardware/raspberry-pi/cases/zero-magsafe/`](hardware/raspberry-pi/cases/zero-magsafe/README.md) | Pi Zero 2 W, 56 mm MagSafe ring pocket |
+| Pi Zero plain | [`hardware/raspberry-pi/cases/zero-plain/`](hardware/raspberry-pi/cases/zero-plain/README.md) | Pi Zero 2 W, slim case |
+| Pi PC/desktop | [`hardware/raspberry-pi/cases/pc/`](hardware/raspberry-pi/cases/pc/README.md) | Pi 4/5, fan mount, screw lid |
 
 Parts (Zero build roughly A$70–120; buy the Pi and microSD from an
 official AU reseller, AliExpress only for accessories):
-[`hardware/BOM.md`](hardware/BOM.md#raspberry-pi) and
-[`hardware/pi-relay/ALIEXPRESS.md`](hardware/pi-relay/ALIEXPRESS.md).
+[`hardware/BOM.md`](hardware/raspberry-pi/BOM.md) and
+[`hardware/raspberry-pi/ALIEXPRESS.md`](hardware/raspberry-pi/ALIEXPRESS.md).
 
 ## Development
 
@@ -604,15 +604,15 @@ documented in [`docs/SECURITY.md`](docs/SECURITY.md).
 - [Android application](apps/android/README.md)
 - [Windows application](apps/windows/README.md)
 - [Web application](apps/web/README.md)
-- [ESP32 relay](hardware/esp32-relay/README.md)
+- [ESP32 relay](hardware/esp32/relay/README.md)
 - [Hardware overview](hardware/README.md)
-- [MagSafe ESP32 case](hardware/magsafe-esp32/README.md)
-- [ESP32 plain case](hardware/esp32-plain-case/README.md)
-- [Pi relay](hardware/pi-relay/README.md)
-- [Pi Zero MagSafe case](hardware/pi-zero-magsafe-case/README.md)
-- [Pi Zero plain case](hardware/pi-zero-plain-case/README.md)
-- [Pi PC case](hardware/pi-pc-case/README.md)
-- [MacBook Pro 2020 shell](hardware/macbook-pro-2020-shell/README.md)
+- [MagSafe ESP32 case](hardware/esp32/cases/magsafe/README.md)
+- [ESP32 plain case](hardware/esp32/cases/plain/README.md)
+- [Pi relay](hardware/raspberry-pi/relay/README.md)
+- [Pi Zero MagSafe case](hardware/raspberry-pi/cases/zero-magsafe/README.md)
+- [Pi Zero plain case](hardware/raspberry-pi/cases/zero-plain/README.md)
+- [Pi PC case](hardware/raspberry-pi/cases/pc/README.md)
+- [MacBook Pro 2020 shell](hardware/esp32/cases/macbook-pro-2020-shell/README.md)
 
 ## Licence
 

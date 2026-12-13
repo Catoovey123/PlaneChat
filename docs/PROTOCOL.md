@@ -22,8 +22,8 @@ Bluetooth Low Energy only, no server, no accounts.
   Bluetooth at all.
 - A **peripheral** advertises the PlaneChat service and accepts
   centrals: a native PlaneChat app, or optionally one hardware
-  relay (ESP32 `hardware/esp32-relay/`, Raspberry Pi
-  `hardware/pi-relay/`) for web users. See "Hardware relays".
+  relay (ESP32 `hardware/esp32/relay/`, Raspberry Pi
+  `hardware/raspberry-pi/relay/`) for web users. See "Hardware relays".
 - **Native apps are primary**: peripheral + central at once, so
   two phones talk directly phone-to-phone where the OS allows.
 - The web app is secondary: a web page connects out to a nearby
