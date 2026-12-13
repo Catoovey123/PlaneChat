@@ -33,6 +33,7 @@ namespace PlaneChat.Protocol
             public int PeerMaxFrame = PlaneChatProtocol.MinFrameBytes;
             public int OurMaxFrame = PlaneChatProtocol.MinFrameBytes;
             public PlaneChatProtocol.PrivateInfo Private;
+            public int? SignalDbm; // BLE RSSI, guest links only
             public PacketAssembler Assembler = new PacketAssembler();
             public SemaphoreSlim SendGate = new SemaphoreSlim(1, 1);
             public Dictionary<uint, TaskCompletionSource<AckStatus>> Waiting =
@@ -58,6 +59,19 @@ namespace PlaneChat.Protocol
         public event Action<string, string, PlaneChatProtocol.PrivateInfo> PassengerNearby;
         public event Action<List<PlaneChatProtocol.DirectoryEntry>> DirectorySeen;
         public event Action<string> PassengerLeft;
+        // peerId, dBm — when scan RSSI maps to an identified peer.
+        public event Action<string, int> PassengerSignal;
+
+        // BLE layer reports advertisement RSSI per link; before hello
+        // the peer is unknown, held on the link and surfaced then.
+        public void NoteLinkSignal(string linkId, int dbm)
+        {
+            string peerId = null;
+            lock (_lock)
+                if (_links.TryGetValue(linkId, out Link l))
+                { l.SignalDbm = dbm; peerId = l.PeerId; }
+            if (peerId != null) PassengerSignal?.Invoke(peerId, dbm);
+        }
         public event Action<IncomingText> TextReceived;
         public event Action<string> Log;
 
@@ -196,6 +210,8 @@ namespace PlaneChat.Protocol
                            link.Private = info.Private; }
             Log?.Invoke("nearby: " + info.Name + " (" + info.PeerId + ")");
             PassengerNearby?.Invoke(info.PeerId, info.Name, info.Private);
+            if (link.SignalDbm != null)
+                PassengerSignal?.Invoke(info.PeerId, link.SignalDbm.Value);
             if (info.Directory.Count > 0) DirectorySeen?.Invoke(info.Directory);
             if (replyWelcome)
                 _ = SendEnvelopeAsync(link.LinkId, FrameType.Welcome,

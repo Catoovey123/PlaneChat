@@ -183,6 +183,46 @@ final class PlaneChatCoreTests: XCTestCase {
         XCTAssertEqual(roundTripped, note)
     }
 
+    func testProfileInitialsColourAndName() {
+        XCTAssertEqual(UserProfile.initials(for: "Caspar Toovey"), "CT")
+        XCTAssertEqual(UserProfile.initials(for: "caspar"), "C")
+        XCTAssertEqual(UserProfile.initials(for: "  "), "?")
+        XCTAssertEqual(UserProfile(name: "  Caspar  ", colorIndex: 9,
+                                   privateMode: false).name, "Caspar")
+        XCTAssertEqual(UserProfile(name: "Caspar", colorIndex: 9,
+                                   privateMode: false).colorIndex, 1)
+        XCTAssertEqual(UserProfile(name: "Caspar", colorIndex: -1,
+                                   privateMode: true).colorIndex, 7)
+        // Stable seed colour for peers that sent none.
+        XCTAssertEqual(UserProfile.colorIndex(forSeed: "ios-abc123"),
+                       UserProfile.colorIndex(forSeed: "ios-abc123"))
+        XCTAssertTrue((0..<UserProfile.colorCount).contains(
+            UserProfile.colorIndex(forSeed: "mac-xyz789")))
+    }
+
+    func testOldStoreAndHelloDecodeWithoutProfileFields() throws {
+        // Store written before profiles: no profile key, peer without
+        // avatarColorIndex.
+        let oldStore = Data(#"{"peers":[{"id":"ios-abc123","name":"Sam","platform":"iPhone","lastSeen":0,"isConnected":false,"maxFrame":182}],"messages":[],"queue":[],"seenMessageIDs":[]}"#.utf8)
+        let snapshot = try JSONDecoder().decode(StoreSnapshot.self, from: oldStore)
+        XCTAssertNil(snapshot.profile)
+        XCTAssertNil(snapshot.peers.first?.avatarColorIndex)
+        XCTAssertEqual(snapshot.peers.first?.initials, "S")
+        XCTAssertEqual(snapshot.peers.first?.isPrivate, false)
+        // Hello from an older sender: no avatarColor.
+        let oldHello = Data(#"{"kind":"hello","v":1,"peerId":"ios-abc123","name":"Sam","app":"planechat-ios","maxFrame":182,"caps":["chat"]}"#.utf8)
+        let hello = try JSONDecoder().decode(HelloEnvelope.self, from: oldHello)
+        XCTAssertNil(hello.avatarColor)
+        XCTAssertNil(hello.private)
+        // Profile round-trips inside the snapshot.
+        var withProfile = StoreSnapshot()
+        withProfile.profile = UserProfile(name: "Caspar", colorIndex: 3,
+                                          privateMode: true)
+        let roundTripped = try JSONDecoder().decode(
+            StoreSnapshot.self, from: JSONEncoder().encode(withProfile))
+        XCTAssertEqual(roundTripped.profile, withProfile.profile)
+    }
+
     func testProtocolConstants() {
         XCTAssertEqual(PlaneProtocol.serviceUUID, "706C616E-6563-4841-5400-000000000001")
         XCTAssertEqual(PlaneProtocol.inboxUUID, "706C616E-6563-4841-5400-000000000002")

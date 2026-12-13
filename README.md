@@ -19,7 +19,18 @@ is also provided for browsers that support Web Bluetooth.
 - Native applications for iOS, macOS, Android, and Windows
 - Web application for Bluefy on iPhone/iPad and Chrome or Edge on
   desktop and Android
-- Nearby passenger discovery
+- First-open profile: choose your username and avatar (initials +
+  colour) in a Liquid Glass-style sheet, with optional private mode;
+  edit it later in Settings. The profile is saved on the device
+- AirDrop-style nearby discovery: people pop in as avatar circles
+  over a searching radar, with name and rough signal/distance; tap
+  (or click) a person to message them — no code needed unless they
+  show a lock
+- Apple Messages look on Android and Windows: iMessage blue/grey
+  bubbles, Liquid Glass sheets and segmented chrome, minimal chrome,
+  Apple spacing and colours, SF-like typography (system sans —
+  Roboto on Android, Segoe UI on Windows; SF itself cannot be
+  bundled)
 - Store-and-forward relay through nearby native apps
 - Encrypted on-device storage for chats, drafts, identity, known peers,
   and queued messages
@@ -199,16 +210,65 @@ Browser requirements:
 See [`apps/web/README.md`](apps/web/README.md) and
 [`docs/BLUEFY.md`](docs/BLUEFY.md) for details.
 
-### 2. Start a first chat
+### 2. Set up your profile (first open)
 
-#### Native app to native app
+The first time you open the Android or Windows app, a Liquid
+Glass-style sheet asks who you are. There is no account and nothing
+to sign up for:
+
+1. **Username** — the name people nearby will see (for example
+   `Caspar · 14A`). This is the only part of your profile sent to
+   nearby devices.
+2. **Avatar** — your initials are taken from your name; pick a
+   colour for your circle. The colour is saved on your device and
+   shown in your profile preview and Settings. Other devices show
+   your initials on a colour derived from your peer id, because the
+   wire protocol carries only the name.
+3. **Private mode (optional)** — leave it off and anyone nearby can
+   message you with no code at all. Turn it on if only people you
+   give a 5-digit key to should be able to message you: type your
+   own 5-digit key, or leave the key blank and PlaneChat generates
+   one and shows it (with its share code) once — write it down or
+   share it face-to-face.
+4. Tap **Start chatting** (Android) or click **Start chatting**
+   (Windows). Your profile is saved in the app's encrypted on-device
+   storage, so you only do this once.
+
+To change your name, avatar colour, or private mode later, open
+**Settings → Edit profile…**. If you already used PlaneChat with a
+custom name before profiles existed, you are not asked again; use
+**Edit profile…** whenever you like.
+
+### 3. Start a first chat
+
+#### Native app to native app (AirDrop-style nearby)
 
 1. Install PlaneChat on both devices.
 2. Turn Bluetooth on for both devices.
 3. Open PlaneChat on both devices and keep it in the foreground.
+   Complete the first-open profile sheet if it appears.
 4. Grant Bluetooth permissions when requested.
-5. Wait for the other passenger to appear in the nearby list.
-6. Select the passenger and send a message.
+5. Watch the **Nearby** screen: a radar pulses while PlaneChat
+   searches, and each person who comes in range pops in as an
+   avatar circle with their name and a rough signal reading
+   (for example `●●●○ Close · ~2 m`).
+6. Tap (Android) or click (Windows) the person's circle and send a
+   message. **No code is needed** — unless their circle shows 🔒,
+   which means they use private mode: PlaneChat then asks for their
+   5-digit key before you can send (see
+   [Use private mode](#5-use-private-mode)).
+7. People you have chatted with before stay under **Recent** when
+   they are out of range; messages to them wait in the outbox.
+
+The signal/distance reading comes from Bluetooth signal strength
+(RSSI) and is only a rough guide — seats, bodies, and bags skew it,
+which is why it is shown with `~`. It is only available for people
+your device discovered directly; someone reached through a relay, or
+who connected to you first, just shows as **Nearby**.
+
+> "AirDrop-style" describes the look and flow only. Discovery and
+> messaging still run over Bluetooth LE with the PlaneChat protocol;
+> no Apple AirDrop is involved on Android or Windows.
 
 Wi-Fi and mobile data may be turned off. Bluetooth must remain on, and
 airline instructions for Bluetooth use must be followed.
@@ -226,7 +286,7 @@ airline instructions for Bluetooth use must be followed.
 Two devices running only the web version cannot discover each other
 because a web page cannot advertise over Bluetooth.
 
-### 3. Understand message status
+### 4. Understand message status
 
 PlaneChat reports the state of each message:
 
@@ -241,18 +301,27 @@ PlaneChat reports the state of each message:
 
 A message stored at a relay is not reported as delivered.
 
-### 4. Use private mode
+### 5. Use private mode
 
 Private mode prevents other PlaneChat users from messaging an account
 unless they know its 5-digit key.
 
 #### Enable private mode
 
-1. Open PlaneChat settings.
-2. Enable **Private mode** or **Require my key**.
-3. Set a 5-digit key.
+Either turn it on in the first-open profile sheet, or later:
+
+1. Open **Settings → Edit profile…** (or the **Require my key**
+   toggle).
+2. Enable **Private mode — require my key**.
+3. Type a 5-digit key, or leave it blank to generate one (shown
+   once, with its share code). When editing, leaving it blank keeps
+   your current key.
 4. Share the key or share code in person with the people who are allowed
    to send messages.
+
+With private mode off, anyone nearby can tap your avatar circle and
+message you with no code. With it on, your circle shows 🔒 and
+PlaneChat asks them for the key first.
 
 The share-code format is:
 
@@ -284,7 +353,7 @@ Private mode is an access gate against nearby strangers. A 5-digit key
 has 100,000 possible combinations and is not a substitute for strong
 encryption or identity verification.
 
-### 5. Send a photo or video
+### 6. Send a photo or video
 
 PlaneChat text messages travel over Bluetooth. Photos and videos are
 transferred using the operating system's nearby-sharing system because
@@ -330,7 +399,7 @@ Windows does not support AirDrop.
 PlaneChat records a local placeholder after a media handoff. It cannot
 confirm that the recipient accepted the file.
 
-### 6. Use the optional ESP32 relay
+### 7. Use the optional ESP32 relay
 
 The ESP32 relay is optional. Native applications do not require it.
 
@@ -422,6 +491,7 @@ cp docs/ci/github-actions.yml.example .github/workflows/ci.yml
 
 ### No nearby passengers appear
 
+- Complete the first-open profile sheet — searching starts after it.
 - Confirm Bluetooth is enabled on both devices.
 - Keep PlaneChat open in the foreground.
 - Grant Bluetooth scanning, advertising, and connection permissions.
@@ -474,7 +544,11 @@ PlaneChat is designed for nearby, casual communication. It is not a
 replacement for a secure messaging application.
 
 - Identity is self-asserted. A nearby user can claim another name or
-  peer identifier.
+  peer identifier. Avatar initials come from the claimed name and the
+  circle colour other devices show is derived from the peer id; your
+  chosen avatar colour is stored only on your own device.
+- Nearby signal/distance is a rough Bluetooth RSSI estimate, not a
+  measurement, and is unavailable for relayed or inbound peers.
 - Messages are not end-to-end encrypted over Bluetooth.
 - A relay can read messages that it forwards.
 - Bluetooth metadata, including names, peer identifiers, timing, and

@@ -9,12 +9,56 @@ public struct PrivateInfo: Codable, Equatable {
     }
 }
 
+/// The local user's chosen identity: display name, avatar colour and
+/// whether private mode (5-digit key gate) is on. Persisted inside the
+/// encrypted StoreSnapshot; the key itself never is (Keychain verifier
+/// only, see PrivateGate). Initials are derived from the name, never
+/// stored, so they can never disagree with it.
+public struct UserProfile: Codable, Equatable {
+    public static let colorCount = 8
+    public static let maxNameLength = 32
+    public var name: String
+    /// Index into the app's avatar palette, always 0..<colorCount.
+    public var colorIndex: Int
+    public var privateMode: Bool
+    public init(name: String, colorIndex: Int, privateMode: Bool) {
+        self.name = Self.normalizedName(name)
+        self.colorIndex = Self.clampedColorIndex(colorIndex)
+        self.privateMode = privateMode
+    }
+    public var initials: String { Self.initials(for: name) }
+    public static func normalizedName(_ raw: String) -> String {
+        String(raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .prefix(maxNameLength))
+    }
+    public static func clampedColorIndex(_ index: Int) -> Int {
+        ((index % colorCount) + colorCount) % colorCount
+    }
+    /// "Caspar Toovey" -> "CT", "caspar" -> "C", "" -> "?".
+    public static func initials(for name: String) -> String {
+        let words = name.split(whereSeparator: { $0.isWhitespace })
+        let letters = words.prefix(2).compactMap { $0.first }
+        return letters.isEmpty ? "?" : String(letters).uppercased()
+    }
+    /// Stable palette pick for a peer that sent no colour (older app,
+    /// relay directory entry): same peerId, same colour, every launch.
+    public static func colorIndex(forSeed seed: String) -> Int {
+        var hash: UInt32 = 5381
+        for byte in seed.utf8 { hash = hash &* 33 &+ UInt32(byte) }
+        return Int(hash % UInt32(colorCount))
+    }
+}
+
 public struct DirectoryEntry: Codable, Equatable {
     public var peerId: String
     public var name: String
     public var `private`: PrivateInfo?
-    public init(peerId: String, name: String, `private`: PrivateInfo? = nil) {
+    /// Optional avatar palette index; absent from older senders.
+    public var avatarColor: Int?
+    public init(peerId: String, name: String, `private`: PrivateInfo? = nil,
+                avatarColor: Int? = nil) {
         self.peerId = peerId; self.name = name; self.`private` = `private`
+        self.avatarColor = avatarColor
     }
 }
 
@@ -29,19 +73,26 @@ public struct HelloEnvelope: Codable, Equatable {
     public var caps: [String]
     public var `private`: PrivateInfo?
     public var directory: [DirectoryEntry]?
+    /// Optional avatar palette index (UserProfile.colorIndex); absent
+    /// from older senders, ignored by older receivers.
+    public var avatarColor: Int?
     public init(kind: String, peerId: String, name: String, app: String,
                 maxFrame: Int, caps: [String], `private`: PrivateInfo? = nil,
-                directory: [DirectoryEntry]? = nil) {
+                directory: [DirectoryEntry]? = nil, avatarColor: Int? = nil) {
         self.kind = kind; self.peerId = peerId; self.name = name; self.app = app
         self.maxFrame = maxFrame; self.caps = caps
         self.`private` = `private`; self.directory = directory
+        self.avatarColor = avatarColor
     }
 }
 
 public struct ChatFrom: Codable, Equatable {
     public var peerId: String
     public var name: String
-    public init(peerId: String, name: String) { self.peerId = peerId; self.name = name }
+    public var avatarColor: Int?
+    public init(peerId: String, name: String, avatarColor: Int? = nil) {
+        self.peerId = peerId; self.name = name; self.avatarColor = avatarColor
+    }
 }
 
 public struct ChatEnvelope: Codable, Equatable {
@@ -92,13 +143,26 @@ public struct Peer: Codable, Identifiable, Equatable, Hashable {
     public var isConnected: Bool
     public var privateInfo: PrivateInfo?
     public var maxFrame: Int
+    /// Avatar palette index the peer advertised; nil in stores written
+    /// before profiles existed and for peers that never sent one.
+    public var avatarColorIndex: Int?
     public init(id: String, name: String, platform: String, rssi: Int? = nil,
                 lastSeen: Date = Date(), isConnected: Bool = false,
-                privateInfo: PrivateInfo? = nil, maxFrame: Int = PlaneProtocol.defaultMaxFrame) {
+                privateInfo: PrivateInfo? = nil, maxFrame: Int = PlaneProtocol.defaultMaxFrame,
+                avatarColorIndex: Int? = nil) {
         self.id = id; self.name = name; self.platform = platform; self.rssi = rssi
         self.lastSeen = lastSeen; self.isConnected = isConnected
         self.privateInfo = privateInfo; self.maxFrame = maxFrame
+        self.avatarColorIndex = avatarColorIndex
     }
+    public var initials: String { UserProfile.initials(for: name) }
+    public var resolvedAvatarColorIndex: Int {
+        avatarColorIndex.map(UserProfile.clampedColorIndex)
+            ?? UserProfile.colorIndex(forSeed: id)
+    }
+    /// Private peers need their 5-digit code before you can message
+    /// them; everyone else is tap-and-message.
+    public var isPrivate: Bool { privateInfo?.required == true }
     public static func isValidPeerID(_ id: String) -> Bool {
         (4...64).contains(id.count) && id.allSatisfy {
             $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-"
@@ -134,6 +198,9 @@ public struct ChatMessage: Codable, Identifiable, Equatable {
 
 /// Everything persisted on disk, sealed as one AES-GCM blob (EncryptedStore).
 public struct StoreSnapshot: Codable, Equatable {
+    /// Nil until the first-open profile sheet is saved (and in stores
+    /// written before profiles existed).
+    public var profile: UserProfile?
     public var peers: [Peer] = []
     public var messages: [ChatMessage] = []
     public var queue: [QueuedFrame] = []

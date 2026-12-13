@@ -31,6 +31,8 @@ namespace PlaneChat.Ble
         private readonly Dictionary<string, BluetoothLEDevice> _guestDevices =
             new Dictionary<string, BluetoothLEDevice>();
         private readonly HashSet<ulong> _connecting = new HashSet<ulong>();
+        private readonly Dictionary<string, int> _lastRssi =
+            new Dictionary<string, int>();
         private readonly HashSet<string> _hostLinks = new HashSet<string>();
 
         public event Action<string> Log;
@@ -182,8 +184,13 @@ namespace PlaneChat.Ble
                                            BluetoothLEAdvertisementReceivedEventArgs args)
         {
             ulong address = args.BluetoothAddress;
-            lock (_connecting) { if (!_connecting.Add(address)) return; }
             string linkId = "guest:" + address.ToString("X12");
+            // Report signal on every advertisement (also once linked,
+            // so closeness stays live); router maps link -> peer.
+            int rssi = args.RawSignalStrengthInDBm;
+            lock (_lastRssi) _lastRssi[linkId] = rssi;
+            _router.NoteLinkSignal(linkId, rssi);
+            lock (_connecting) { if (!_connecting.Add(address)) return; }
             try
             {
                 var device = await BluetoothLEDevice.FromBluetoothAddressAsync(address);
@@ -216,6 +223,9 @@ namespace PlaneChat.Ble
                 _guestDevices[linkId] = device;
                 // Conservative receive cap for guest links (MTU not exposed).
                 _router.LinkUp(linkId, 182);
+                lock (_lastRssi)
+                    if (_lastRssi.TryGetValue(linkId, out int seen))
+                        _router.NoteLinkSignal(linkId, seen);
                 Log?.Invoke("connected to nearby host");
             }
             catch (Exception ex) { Log?.Invoke("connect failed: " + ex.GetType().Name); }

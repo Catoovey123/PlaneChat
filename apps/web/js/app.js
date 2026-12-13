@@ -25,10 +25,10 @@ export function escapeHtml(s) {
 
 export function receiptLabel(msg) {
   if (msg.status === "delivered" && msg.storedAtRelay) {
-    return "Stored at relay — their phone hasn't acked yet";
+    return "Stored at relay — not acked yet";
   }
   return {
-    queued: "Queued — will send on reconnect",
+    queued: "Queued — sends on reconnect",
     sending: "Sending…",
     sent: "Sent (Bluetooth)",
     delivered: "Delivered (Bluetooth ack)",
@@ -36,45 +36,97 @@ export function receiptLabel(msg) {
   }[msg.status] || msg.status;
 }
 
+// Apple system colours for avatar circles.
+export const PROFILE_COLORS = ["#007aff", "#34c759", "#ff9500",
+  "#ff2d55", "#af52de", "#5ac8fa", "#ffcc00", "#8e8e93"];
+export const isProfileColor = (v) =>
+  typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+export function initialsFor(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "P";
+  return words.slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
+}
+export function colorForPeer(peer) {
+  if (isProfileColor(peer?.color)) return peer.color.toLowerCase();
+  const seed = String(peer?.id || peer?.name || "planechat");
+  let hash = 0;
+  for (const c of seed) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
+  return PROFILE_COLORS[hash % PROFILE_COLORS.length];
+}
+// Signal bars 1-4. Real RSSI wins; otherwise this is link state,
+// not a measurement (web Bluetooth exposes no RSSI here): direct
+// connection = 4, known via a relay directory = 2, seen before = 1.
+export function signalLevel(peer, live = false) {
+  if (Number.isFinite(peer?.rssi)) {
+    return peer.rssi >= -55 ? 4 : peer.rssi >= -65 ? 3
+      : peer.rssi >= -75 ? 2 : 1;
+  }
+  return live ? 4 : peer?.viaRelay ? 2 : 1;
+}
+export function distanceLabel(peer, live = false) {
+  if (Number.isFinite(peer?.distanceM)) {
+    return peer.distanceM < 1 ? "Right here"
+      : `~${Math.round(peer.distanceM)} m away`;
+  }
+  if (Number.isFinite(peer?.rssi)) {
+    // Rough free-space estimate from RSSI; label it approximate.
+    const metres = Math.max(1,
+      Math.round(10 ** ((-59 - peer.rssi) / 20)));
+    return `~${metres} m away`;
+  }
+  if (live) return "Connected";
+  return peer?.viaRelay ? "Nearby · via relay" : "Seen nearby";
+}
+export const profileNeedsSetup = (identity) => !identity?.setup;
+export function validateProfile({ name, color, key } = {}) {
+  const cleanName = String(name || "").trim().slice(0, 64);
+  if (!cleanName) return { ok: false, error: "Choose a username." };
+  const cleanKey = String(key || "").trim();
+  if (cleanKey && !/^[0-9]{5}$/.test(cleanKey)) {
+    return { ok: false, error: "Key must be 5 digits, or blank." };
+  }
+  return { ok: true, name: cleanName, key: cleanKey || null,
+           color: isProfileColor(color) ? color.toLowerCase()
+             : PROFILE_COLORS[0] };
+}
+function barsHtml(level) {
+  return `<span class="bars" aria-hidden="true">${[1, 2, 3, 4]
+    .map((n) => `<i${n <= level ? ' class="on"' : ""}></i>`).join("")}</span>`;
+}
+export function renderPerson({ id, name, color, meta, level, active,
+                               index = 0, attr }) {
+  const label = `${name || "PlaneChat peer"} — ${meta}`;
+  return `<button type="button" class="person${active ? " active" : ""}" style="--i:${index}" ${attr}="${escapeHtml(id)}" aria-label="${escapeHtml(label)}"><span class="avatar" style="background:${colorForPeer({ id, name, color })}" aria-hidden="true">${escapeHtml(initialsFor(name))}</span><span class="person-name">${escapeHtml(name || "PlaneChat peer")}</span><span class="person-meta">${barsHtml(level)}${escapeHtml(meta)}</span></button>`;
+}
+// Nearby people as AirDrop-style avatar circles; tap to message.
+// No code needed unless that person is private (gated in openChat).
 export function renderPeers(peers, liveId, activeId) {
-  if (!peers.length) return "";
-  return peers.map((p) => {
-    const live = p.id === liveId;
-    const pid = escapeHtml(p.id);
-    const meta = [
-      p.relay ? "relay (native app)" : "peer",
-      p.private ? "private · key required" : null,
-      p.identified ? "identified" : "unidentified",
-      live ? "connected" : "not connected · queues encrypted",
+  return (peers || []).map((peer, i) => {
+    const live = peer.id === liveId;
+    const meta = [distanceLabel(peer, live),
+      peer.private ? "private · key required" : null,
+      peer.relay && live ? "relay" : null,
     ].filter(Boolean).join(" · ");
-    return `<li class="peer${p.id === activeId ? " active" : ""}">
-      <div>
-        <div class="who"><span class="dot${live ? " on" : ""}"></span>${escapeHtml(p.name)}</div>
-        <div class="meta">${escapeHtml(meta)}</div>
-      </div>
-      <button type="button" data-open="${pid}">Chat</button>
-    </li>`;
+    return renderPerson({ id: peer.id, name: peer.name,
+      color: peer.color, meta, level: signalLevel(peer, live),
+      active: peer.id === activeId, index: i, attr: "data-open" });
   }).join("");
 }
 
 export function renderMessages(messages) {
   if (!messages.length) {
-    return `<p class="muted empty">No messages yet. Say hello — if
-      this peer is unreachable it queues encrypted and flushes on
-      reconnect.</p>`;
+    return `<p class="muted empty">No messages yet. Say hello — ` +
+      `it queues encrypted if they're unreachable.</p>`;
   }
   return messages.map((m) => {
+    const t = escapeHtml(m.text), time = escapeHtml(m.time || "");
     if (m.kind === "media-handoff" || m.status === "handoff") {
-      return `<div class="msg out handoff-msg">${escapeHtml(m.text)}
-        <span class="receipt">${escapeHtml(receiptLabel(m))} · ${escapeHtml(m.time || "")}</span></div>`;
+      return `<div class="msg out handoff-msg">${t}<span class="receipt">${escapeHtml(receiptLabel(m))} · ${time}</span></div>`;
     }
     if (m.dir === "in") {
-      return `<div class="msg in">${escapeHtml(m.text)}
-        <span class="via">${escapeHtml(m.via || "Bluetooth")} · ${escapeHtml(m.time || "")}</span></div>`;
+      return `<div class="msg in">${t}<span class="via">${escapeHtml(m.via || "Bluetooth")} · ${time}</span></div>`;
     }
-    return `<div class="msg out">${escapeHtml(m.text)}
-      ${m.via ? `<span class="via">via ${escapeHtml(m.via)}</span>` : ""}
-      <span class="receipt">${escapeHtml(receiptLabel(m))} · ${escapeHtml(m.time || "")}</span></div>`;
+    return `<div class="msg out">${t}${m.via ? `<span class="via">via ${escapeHtml(m.via)}</span>` : ""}<span class="receipt">${escapeHtml(receiptLabel(m))} · ${time}</span></div>`;
   }).join("");
 }
 
@@ -89,7 +141,14 @@ export const peerIdOfChat = (chatId) =>
 async function init() {
   const $ = (id) => document.getElementById(id);
   const els = {
-    pill: $("netPill"), support: $("bleSupport"), name: $("nameInput"),
+    support: $("bleSupport"),
+    profileBtn: $("profileBtn"), profileBtnAvatar: $("profileBtnAvatar"),
+    sheet: $("profileSheet"), sheetTitle: $("profileTitle"),
+    sheetAvatar: $("profileAvatar"), sheetName: $("profileName"),
+    sheetColors: $("profileColors"), sheetPrivate: $("profilePrivate"),
+    sheetKey: $("profileKey"), sheetHint: $("profileHint"),
+    sheetCancel: $("profileCancel"), sheetSave: $("profileSave"),
+    radar: $("radar"), radarHint: $("radarHint"),
     pair: $("pairBtn"), acceptAll: $("acceptAllToggle"),
     status: $("bleStatus"), disconnect: $("disconnectBtn"),
     reconnect: $("reconnectBtn"), granted: $("grantedList"),
@@ -149,21 +208,16 @@ async function init() {
     if (saveRes && !saveRes.saved &&
         saveRes.reason === "storage-unavailable") {
       els.crypto.textContent =
-        "Encryption on, but storage is full/unavailable — changes NOT saved.";
+        "Storage full/unavailable — changes NOT saved.";
       return;
     }
     if (!s.available || (saveRes && !saveRes.saved)) {
       els.crypto.textContent =
-        "WebCrypto unavailable — data is NOT being saved. Open over https.";
+        "WebCrypto unavailable — NOT saving. Open over https.";
       return;
     }
     els.crypto.textContent = "AES-256-GCM encrypted on this device" +
       (s.mode === "memory" ? " (in-memory key, this session only)." : ".");
-  }
-  function renderNet() {
-    const online = navigator.onLine;
-    els.pill.textContent = online ? "Online" : "Offline";
-    els.pill.className = `pill ${online ? "online" : "offline"}`;
   }
   function renderQueue() {
     const n = queue.size();
@@ -185,7 +239,7 @@ async function init() {
       .includes(bleState.status);
     els.pair.disabled = !support.available || !ble || busy;
     els.pair.textContent = bleState.hasDevice
-      ? "Find a different PlaneChat app" : "Find nearby PlaneChat app";
+      ? "Find different people" : "Find nearby people";
     els.disconnect.disabled =
       !(bleState.connected || bleState.status === "reconnecting");
     els.reconnect.disabled = !bleState.hasDevice || bleState.connected || busy;
@@ -200,25 +254,36 @@ async function init() {
           `${p.relay ? " · relay" : ""}` +
           `${bleState.authStatus && bleState.authStatus !== "not-required"
             ? ` · private: ${bleState.authStatus}` : ""}` +
-          " · works offline, keep page in foreground."
+          "."
         : "Connected.",
       reconnecting: "Connection lost, auto-reconnecting… queue is safe.",
       disconnected: "Disconnected. Messages queue encrypted.",
       error: "Last attempt failed — see log.",
     }[bleState.status] || bleState.status;
+    const seen = new Set([...els.peers.querySelectorAll("[data-open]")]
+      .map((el) => el.dataset.open));
     els.peers.innerHTML = renderPeers(
       state.peers || [],
       bleState.status === "ready" ? liveChatId() : null, activeChatId);
+    for (const el of els.peers.querySelectorAll("[data-open]")) {
+      if (seen.has(el.dataset.open)) el.style.animation = "none";
+    }
     els.granted.innerHTML = grantedDevices.map((g, i) =>
-      `<li class="peer"><div><div class="who">${escapeHtml(g.name)}</div>` +
-      `<div class="meta">previously paired in this browser</div></div>` +
-      `<button type="button" data-granted="${i}">Reconnect</button></li>`,
-    ).join("");
+      renderPerson({ id: String(i), name: g.name,
+        meta: "Paired · tap to connect", level: 1, index: i,
+        attr: "data-granted" })).join("");
+    const searching = busy || bleState.status !== "ready";
+    els.radar.classList.toggle("searching", searching);
+    els.radarHint.textContent = busy
+      ? "Searching for nearby people…"
+      : (state.peers || []).length
+        ? "Tap a person to message them."
+        : "No one nearby yet — tap Find nearby people.";
   }
   function renderChat() {
     const record = peerRecord(activeChatId);
     if (!record) {
-      els.chatTitle.textContent = "Pick a nearby peer";
+      els.chatTitle.textContent = "Messages";
       els.chatMeta.textContent = "";
       els.input.disabled = true;
       els.send.disabled = true;
@@ -237,8 +302,13 @@ async function init() {
     }
     els.messages.innerHTML = renderMessages(msgsFor(activeChatId));
     els.messages.scrollTop = els.messages.scrollHeight;
-    els.input.disabled = false;
-    els.send.disabled = false;
+    // Private people stay gated: no composing until their key is saved.
+    const locked = !!record.private &&
+      !(state.peerKeys || {})[peerIdOfChat(activeChatId)];
+    els.input.disabled = locked;
+    els.send.disabled = locked;
+    els.input.placeholder = locked
+      ? "Private — enter their 5-digit key below first" : "iMessage…";
   }
   function renderPrivate() {
     const m = state.privateMode;
@@ -255,7 +325,96 @@ async function init() {
     }
   }
   function renderAll() {
-    renderNet(); renderQueue(); renderBle(); renderChat(); renderPrivate();
+    renderQueue(); renderBle(); renderChat();
+    renderPrivate(); renderProfileBtn();
+  }
+  function renderProfileBtn() {
+    const id = state.identity || {};
+    els.profileBtnAvatar.textContent = initialsFor(id.name);
+    els.profileBtnAvatar.style.background = colorForPeer(
+      { id: id.peerId, name: id.name, color: id.color });
+  }
+
+  // Liquid Glass profile sheet: first open chooses the username,
+  // avatar colour and private mode; Profile button reopens it as
+  // settings. First open has no Cancel — Save is the way in.
+  let sheetColor = PROFILE_COLORS[0];
+  let sheetFirst = false;
+  function renderSheetPreview() {
+    els.sheetAvatar.textContent = initialsFor(els.sheetName.value);
+    els.sheetAvatar.style.background = sheetColor;
+    els.sheetColors.innerHTML = PROFILE_COLORS.map((c) =>
+      `<button type="button" class="swatch" data-color="${c}" ` +
+      `style="background:${c}" aria-label="Avatar colour ${c}" ` +
+      `aria-pressed="${c === sheetColor}"></button>`).join("");
+    els.sheetKey.disabled = !els.sheetPrivate.checked;
+  }
+  function openProfile(first = false) {
+    sheetFirst = first;
+    const id = state.identity || {};
+    els.sheetTitle.textContent = first
+      ? "Choose your username" : "Profile & settings";
+    els.sheetName.value = first && id.name === "PlaneChat user"
+      ? "" : id.name || "";
+    sheetColor = isProfileColor(id.color) ? id.color
+      : colorForPeer({ id: id.peerId, name: id.name });
+    els.sheetPrivate.checked = !!state.privateMode?.enabled;
+    els.sheetKey.value = "";
+    els.sheetKey.placeholder = state.privateMode
+      ? `Keep key ${state.privateMode.key}, or type a new one`
+      : "Leave blank to generate one";
+    els.sheetHint.textContent = first
+      ? "Without private mode, nearby people can message " +
+        "you straight away — no code needed."
+      : "";
+    els.sheetCancel.hidden = first;
+    renderSheetPreview();
+    els.sheet.hidden = false;
+    requestAnimationFrame(() => els.sheet.classList.add("open"));
+    setTimeout(() => els.sheetName.focus(), 60);
+  }
+  function closeProfile() {
+    if (sheetFirst && profileNeedsSetup(state.identity)) return;
+    els.sheet.classList.remove("open");
+    setTimeout(() => { els.sheet.hidden = true; }, 180);
+  }
+  async function saveProfile() {
+    const check = validateProfile({ name: els.sheetName.value,
+      color: sheetColor,
+      key: els.sheetPrivate.checked ? els.sheetKey.value : "" });
+    if (!check.ok) {
+      els.sheetHint.textContent = check.error;
+      (check.error.includes("key") ? els.sheetKey : els.sheetName).focus();
+      return;
+    }
+    try {
+      if (els.sheetPrivate.checked) {
+        if (check.key && check.key !== state.privateMode?.key) {
+          await ensurePrivateKey(!!state.privateMode, check.key);
+        } else if (!state.privateMode) await ensurePrivateKey(false);
+        else if (!state.privateMode.enabled) {
+          state.privateMode.enabled = true;
+          delete els.privStatus.dataset.sticky;
+          ble?.refreshPrivateHello().catch(() => {});
+        }
+      } else if (state.privateMode?.enabled) {
+        state.privateMode.enabled = false;
+        delete els.privStatus.dataset.sticky;
+        ble?.refreshPrivateHello().catch(() => {});
+      }
+    } catch (err) {
+      els.sheetHint.textContent = `Private mode failed: ${err.message}`;
+      return;
+    }
+    state.identity = { ...state.identity, name: check.name,
+                       color: check.color, setup: true };
+    ble?.setIdentity(state.identity);
+    sheetFirst = false;
+    closeProfile();
+    log(`Profile saved: ${check.name}` +
+      `${state.privateMode?.enabled
+        ? `, private (key ${state.privateMode.key})` : ""}.`);
+    renderAll(); persistSoon();
   }
 
   function relayTargetFor(chatId) {
@@ -381,18 +540,33 @@ async function init() {
     activeChatId = chatId;
     els.input.value = state.drafts[chatId] || "";
     renderBle(); renderChat();
-    els.input.focus();
+    const record = peerRecord(chatId);
+    if (record?.private &&
+        !(state.peerKeys || {})[peerIdOfChat(chatId)]) {
+      els.privStatus.dataset.sticky = "1";
+      els.privStatus.textContent =
+        `${record.name} is private — enter their 5-digit key ` +
+        "or share code to message them.";
+      renderPrivate();
+      els.peerCode.scrollIntoView?.({ block: "center" });
+      els.peerCode.focus();
+    } else els.input.focus();
   }
 
   function upsertPeer({ peerId, name, deviceName, identified, relay,
-                        private: priv }) {
+                        viaRelay, color, rssi, distanceM,
+                        private: priv, privateKnown }) {
     const chatId = chatIdFor(peerId);
     const list = state.peers || (state.peers = []);
     const existing = list.find((p) => p.id === chatId);
     const record = {
       id: chatId, name, deviceName: deviceName || "",
-      identified: !!identified, relay: !!relay,
-      ...(priv ? { private: priv } : {}),
+      identified: !!identified, relay: !!relay, viaRelay: !!viaRelay,
+      ...(isProfileColor(color) ? { color } : {}),
+      ...(Number.isFinite(rssi) ? { rssi } : {}),
+      ...(Number.isFinite(distanceM) ? { distanceM } : {}),
+      ...(priv ? { private: priv }
+        : privateKnown ? { private: undefined } : {}),
       lastSeen: Date.now(),
     };
     if (existing) Object.assign(existing, record);
@@ -419,13 +593,16 @@ async function init() {
     syncWakeLock();
     if (next.peer &&
         (next.status === "ready" || next.status === "identifying")) {
-      const chatId = upsertPeer(next.peer);
+      const chatId = upsertPeer({ ...next.peer, privateKnown: true });
       // Nearby discovery via relay directory.
       for (const entry of next.peer.directory || []) {
         upsertPeer({
           peerId: entry.peerId, name: entry.name,
           deviceName: `via ${next.peer.name} relay`,
-          identified: true, relay: false, private: entry.private,
+          identified: true, relay: false, viaRelay: true,
+          color: entry.color, rssi: entry.rssi,
+          distanceM: entry.distanceM,
+          private: entry.private, privateKnown: true,
         });
       }
       if (next.status === "ready") {
@@ -444,8 +621,8 @@ async function init() {
     const relayed = from && from.peerId !== peer.peerId;
     const chatId = upsertPeer(relayed
       ? { peerId: from.peerId, name: from.name, identified: true,
-          deviceName: `via ${peer.name} relay` }
-      : peer);
+          viaRelay: true, deviceName: `via ${peer.name} relay` }
+      : { ...peer, privateKnown: true });
     const msgs = msgsFor(chatId);
     if (msgs.some((m) => m.id === id)) return;
     msgs.push({
@@ -485,8 +662,8 @@ async function init() {
     bleState = ble.state();
   }
 
-  async function ensurePrivateKey(rotate = false) {
-    const key = generatePrivateKey();
+  async function ensurePrivateKey(rotate = false, chosenKey = null) {
+    const key = chosenKey || generatePrivateKey();
     const salt = randomHex(16);
     const challenge = randomHex(16);
     const verifier = await derivePrivateVerifier(key, salt);
@@ -638,14 +815,20 @@ async function init() {
     const btn = ev.target.closest("button[data-open]");
     if (btn) openChat(btn.dataset.open);
   });
-  els.name.addEventListener("change", () => {
-    if (!state.identity) return;
-    const name = els.name.value.trim().slice(0, 64) || "PlaneChat user";
-    els.name.value = name;
-    state.identity = { ...state.identity, name };
-    ble?.setIdentity(state.identity);
-    log(`Your name is now “${name}” (sent in next hello).`);
-    persistSoon();
+  els.profileBtn.addEventListener("click", () => openProfile(false));
+  els.sheetCancel.addEventListener("click", closeProfile);
+  els.sheetSave.addEventListener("click", saveProfile);
+  els.sheetName.addEventListener("input", renderSheetPreview);
+  els.sheetPrivate.addEventListener("change", renderSheetPreview);
+  els.sheetColors.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-color]");
+    if (btn) { sheetColor = btn.dataset.color; renderSheetPreview(); }
+  });
+  els.sheet.addEventListener("click", (ev) => {
+    if (ev.target === els.sheet) closeProfile();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !els.sheet.hidden) closeProfile();
   });
   els.composer.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -736,14 +919,12 @@ async function init() {
     logLines.length = 0;
     els.log.innerHTML = "";
     els.input.value = "";
-    els.name.value = state.identity.name;
     delete els.privStatus.dataset.sticky;
     createBle();
     renderAll(); renderCrypto(); persistSoon();
+    openProfile(true);
   });
 
-  window.addEventListener("online", renderNet);
-  window.addEventListener("offline", renderNet);
   const flushSave = () => {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; persist(); }
   };
@@ -751,7 +932,6 @@ async function init() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushSave();
     else {
-      renderNet();
       syncWakeLock();
       if (ble && bleState.hasDevice && !bleState.userDisconnected &&
           bleState.status === "disconnected") {
@@ -774,7 +954,6 @@ async function init() {
   if (loaded.unreadable) {
     log("Saved data couldn't be unlocked; starting fresh.");
   }
-  els.name.value = state.identity.name;
   createBle();
   if (support.available) {
     const radio = await ble.availability();
@@ -792,6 +971,7 @@ async function init() {
     log(support.message);
   }
   renderAll(); renderCrypto();
+  if (profileNeedsSetup(state.identity)) openProfile(true);
   if (queue.size()) flushQueue(true);
   await wait(0);
 }

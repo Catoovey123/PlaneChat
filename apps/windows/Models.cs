@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace PlaneChat
 {
@@ -16,6 +17,9 @@ namespace PlaneChat
         public bool PrivateRequired { get; set; }
         public string PrivateSalt { get; set; }
         public string PrivateChallenge { get; set; }
+        // Transient BLE signal (dBm); only for peers we discovered
+        // ourselves (not via relay/directory). Never persisted.
+        [JsonIgnore] public int? SignalDbm { get; set; }
         public string StatusText => Nearby
             ? "Nearby now"
             : "Not in range — messages wait in your outbox";
@@ -61,10 +65,64 @@ namespace PlaneChat
         public string Reason { get; set; }
     }
 
+    // Profile/avatar helpers, mirrored in Android Models.kt (same
+    // palette, initials and derived colour). The wire protocol carries
+    // only the name, so a peer's circle colour is derived from their
+    // peer id; your own chosen colour is stored locally for preview.
+    public static class Profile
+    {
+        public static readonly string[] ColorNames = { "Sky", "Violet",
+            "Pink", "Orange", "Green", "Teal", "Indigo", "Rose" };
+        // ARGB ints; MainForm converts with Color.FromArgb.
+        public static readonly int[] Colors = {
+            unchecked((int)0xFF0284C7), unchecked((int)0xFF7C3AED),
+            unchecked((int)0xFFDB2777), unchecked((int)0xFFEA580C),
+            unchecked((int)0xFF16A34A), unchecked((int)0xFF0D9488),
+            unchecked((int)0xFF4F46E5), unchecked((int)0xFFE11D48) };
+        public static int ColorAt(int index) =>
+            Colors[((index % Colors.Length) + Colors.Length) % Colors.Length];
+        public static int DerivedIndex(string peerId)
+        {
+            int h = 0;
+            foreach (char c in peerId ?? "") h = unchecked(h * 31 + c);
+            return ((h % Colors.Length) + Colors.Length) % Colors.Length;
+        }
+        public static string Initials(string name)
+        {
+            var parts = (name ?? "").Trim().Split(
+                new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return "?";
+            string first = char.ToUpperInvariant(parts[0][0]).ToString();
+            return parts.Length > 1
+                ? first + char.ToUpperInvariant(parts[1][0]) : first;
+        }
+        // RSSI -> rough closeness (log-distance estimate, "~" always:
+        // seats/bodies skew it; a word + bars, never a promise).
+        public static string SignalLabel(int? dbm, bool nearby)
+        {
+            if (!nearby) return "Not in range";
+            if (dbm == null) return "Nearby";
+            double metres = Math.Pow(10.0, (-59.0 - dbm.Value) / 20.0);
+            string dist = metres < 1.5 ? "~1 m"
+                : metres < 10 ? "~" + Math.Round(metres) + " m" : "10 m+";
+            string word = dbm >= -55 ? "Very close"
+                : dbm >= -67 ? "Close" : dbm >= -78 ? "Nearby" : "Far";
+            string bars = dbm >= -55 ? "●●●●"
+                : dbm >= -67 ? "●●●○" : dbm >= -78 ? "●●○○" : "●○○○";
+            return bars + " " + word + " · " + dist;
+        }
+        public static int SignalBucket(int? dbm) =>
+            dbm == null ? -1 : dbm >= -55 ? 3 : dbm >= -67 ? 2
+            : dbm >= -78 ? 1 : 0;
+    }
+
     public sealed class AppState
     {
         public string MyId { get; set; } = Identity.NewPassengerId();
         public string MyLabel { get; set; } = "Passenger";
+        // First-open profile sheet completed (name/avatar chosen).
+        public bool ProfileChosen { get; set; }
+        public int AvatarColorIndex { get; set; }
         public List<Passenger> Passengers { get; set; } = new List<Passenger>();
         public List<ChatMessage> Messages { get; set; } = new List<ChatMessage>();
         public List<OutboxItem> Outbox { get; set; } = new List<OutboxItem>();

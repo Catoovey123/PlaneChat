@@ -24,6 +24,10 @@ final class BluetoothService: NSObject {
     private var links: [UUID: CBPeripheral] = [:]
     private var remoteInbox: [UUID: CBCharacteristic] = [:]
     private var displayName = "PlaneChat"
+    /// Off until the profile sheet is saved (and after Erase
+    /// everything): delegate state callbacks must not scan/advertise
+    /// a name the user has not chosen.
+    private var enabled = false
     private let serviceUUID = CBUUID(string: PlaneProtocol.serviceUUID)
     private let inboxUUID = CBUUID(string: PlaneProtocol.inboxUUID)
     private let outboxUUID = CBUUID(string: PlaneProtocol.outboxUUID)
@@ -35,32 +39,51 @@ final class BluetoothService: NSObject {
     }
 
     func start(displayName: String) {
+        enabled = true
         self.displayName = displayName
         if central.state == .poweredOn { scan() }
         if peripheral.state == .poweredOn { advertise() }
     }
 
+    /// Name edited in the profile sheet: re-advertise under the new
+    /// local name. The service/characteristics are reused (see
+    /// advertise()), so subscribed centrals keep their link; the model
+    /// also re-hellos so connected peers update at once.
+    func updateDisplayName(_ name: String) {
+        displayName = name
+        guard peripheral.state == .poweredOn else { return }
+        peripheral.stopAdvertising()
+        advertise()
+    }
+
     func stop() {
+        enabled = false
         central.stopScan()
         peripheral.stopAdvertising()
         for link in links.values { central.cancelPeripheralConnection(link) }
     }
 
     private func scan() {
+        guard enabled else { return }
         central.scanForPeripherals(withServices: [serviceUUID],
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
 
     private func advertise() {
-        inboxChar = CBMutableCharacteristic(type: inboxUUID,
-                                            properties: [.write, .writeWithoutResponse],
-                                            value: nil, permissions: [.writeable])
-        outboxChar = CBMutableCharacteristic(type: outboxUUID, properties: [.notify],
-                                             value: nil, permissions: [.readable])
-        let service = CBMutableService(type: serviceUUID, primary: true)
-        service.characteristics = [inboxChar, outboxChar]
-        peripheral.removeAllServices()
-        peripheral.add(service)
+        guard enabled else { return }
+        // Build the service once; re-advertising for a name change must
+        // not replace the characteristics centrals are subscribed to.
+        if inboxChar == nil {
+            inboxChar = CBMutableCharacteristic(type: inboxUUID,
+                                                properties: [.write, .writeWithoutResponse],
+                                                value: nil, permissions: [.writeable])
+            outboxChar = CBMutableCharacteristic(type: outboxUUID, properties: [.notify],
+                                                 value: nil, permissions: [.readable])
+            let service = CBMutableService(type: serviceUUID, primary: true)
+            service.characteristics = [inboxChar, outboxChar]
+            peripheral.removeAllServices()
+            peripheral.add(service)
+        }
         peripheral.startAdvertising([
             CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
             CBAdvertisementDataLocalNameKey: displayName,

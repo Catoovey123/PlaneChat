@@ -1,6 +1,9 @@
 // MainForm.cs — PlaneChat Windows. Native WinForms, zero HTML/WebView.
-// Sleek minimal: white, sky-blue accent, flat, lots of air. Nearby
-// passengers left, conversation right, Outbox + Settings tabs.
+// Apple Messages vibe: iMessage blue/grey bubbles, Liquid Glass-style
+// sheets/segmented chrome, SF-like type (Segoe UI; SF can't be
+// bundled), minimal chrome. AirDrop-style nearby left (avatar circles
+// pop in over a searching radar, tap to message — no code unless they
+// show a lock), conversation right, Outbox + Settings tabs.
 // No sample people or chats: empty state until someone announces nearby.
 using System;
 using System.Collections.Generic;
@@ -17,11 +20,12 @@ namespace PlaneChat
 {
     public sealed class MainForm : Form
     {
-        private static readonly Color Sky = Color.FromArgb(2, 132, 199);
-        private static readonly Color Ink = Color.FromArgb(15, 23, 42);
-        private static readonly Color Muted = Color.FromArgb(100, 116, 139);
-        private static readonly Color Hairline = Color.FromArgb(226, 232, 240);
-        private static readonly Color BubbleIn = Color.FromArgb(241, 245, 249);
+        // Apple system palette (see UiDraw in ProfileUi.cs).
+        private static readonly Color Sky = UiDraw.Blue;
+        private static readonly Color Ink = UiDraw.Ink;
+        private static readonly Color Muted = UiDraw.Muted;
+        private static readonly Color Hairline = UiDraw.Hairline;
+        private static readonly Color BubbleIn = UiDraw.BubbleGrey;
 
         private readonly EncryptedStore _store = new EncryptedStore();
         private AppState _state;
@@ -31,10 +35,17 @@ namespace PlaneChat
 
         private ListBox _passengerList, _outboxList;
         private FlowLayoutPanel _thread;
-        private TextBox _composer, _labelBox;
+        private TextBox _composer;
         private Label _status, _threadTitle, _threadSub;
         private CheckBox _privateToggle;
         private Panel _chatPanel, _outboxPanel, _settingsPanel;
+        private FlowLayoutPanel _nearbyFlow;
+        private RadarControl _radar;
+        private Label _nearbyHint, _settingsName, _settingsSub;
+        private Panel _settingsAvatar;
+        private readonly List<Button> _tabButtons = new List<Button>();
+        private readonly HashSet<string> _seenNearby = new HashSet<string>();
+        private bool _syncingToggle;
         private string _selectedId;
         private int _lastThreadWidth;
         private string _tab = "Chats";
@@ -62,6 +73,12 @@ namespace PlaneChat
             };
             LoadState();
             BuildUi();
+            // First open: choose username/avatar/private before BLE
+            // starts, so the first hello carries the profile. Existing
+            // users with a custom name are not nagged.
+            if (!_state.ProfileChosen && _state.MyLabel == "Passenger" &&
+                _state.Messages.Count == 0)
+                ShowProfileSheet(firstOpen: true);
             StartBle();
             RefreshAll();
         }
@@ -110,8 +127,19 @@ namespace PlaneChat
             });
             _router.PassengerLeft += id => Ui(() =>
             {
-                var p = Find(id); if (p != null) p.Nearby = false;
+                var p = Find(id);
+                if (p != null) { p.Nearby = false; p.SignalDbm = null; }
+                _seenNearby.Remove(id);
                 RefreshAll();
+            });
+            _router.PassengerSignal += (id, dbm) => Ui(() =>
+            {
+                var p = Find(id); if (p == null) return;
+                bool bucketChanged = Profile.SignalBucket(p.SignalDbm) !=
+                                     Profile.SignalBucket(dbm);
+                p.SignalDbm = dbm;
+                // Re-render only on closeness-bucket change (no flicker).
+                if (bucketChanged && _tab == "Chats") RefreshAll();
             });
             _router.TextReceived += incoming => Ui(() =>
             {
@@ -176,6 +204,7 @@ namespace PlaneChat
                 Margin = new Padding(0, 13, 0, 0) };
             _privateToggle.CheckedChanged += (s, e) =>
             {
+                if (_syncingToggle) return;
                 if (_privateToggle.Checked && _state.MyPrivateVerifier == null)
                 {
                     SetMyKeyDialog();
@@ -192,16 +221,20 @@ namespace PlaneChat
             header.Controls.Add(_status, 1, 0);
             header.Controls.Add(_privateToggle, 2, 0);
 
-            var tabs = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = Color.White };
+            // Liquid Glass segmented control: grouped-grey track,
+            // white selected pill (restyled in RefreshAll).
+            var tabs = new Panel { Dock = DockStyle.Top, Height = 44,
+                BackColor = UiDraw.Grouped };
             int x = 16;
             foreach (string name in new[] { "Chats", "Outbox", "Settings" })
             {
                 var b = new Button { Text = name, FlatStyle = FlatStyle.Flat,
-                    Location = new Point(x, 4), Size = new Size(96, 32),
+                    Location = new Point(x, 6), Size = new Size(96, 32),
                     BackColor = Color.White, ForeColor = Ink, Tag = name };
-                b.FlatAppearance.BorderColor = Hairline;
+                b.FlatAppearance.BorderSize = 0;
                 b.Click += (s, e) => { _tab = (string)((Button)s).Tag; RefreshAll(); };
-                tabs.Controls.Add(b); x += 104;
+                _tabButtons.Add(b);
+                tabs.Controls.Add(b); x += 100;
             }
 
             _chatPanel = BuildChatPanel();
@@ -271,7 +304,40 @@ namespace PlaneChat
                 BackColor = Hairline, FixedPanel = FixedPanel.None };
             split.Panel1.BackColor = Color.White;
             split.Panel2.BackColor = Color.White;
-            split.Panel1.Controls.Add(_passengerList);
+            // Left pane: AirDrop-style Nearby (radar + avatar circles)
+            // over Recent chats.
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill,
+                ColumnCount = 1, RowCount = 2, BackColor = Color.White };
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 62f));
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 38f));
+            var nearbyPanel = new Panel { Dock = DockStyle.Fill,
+                BackColor = Color.White };
+            var nearbyTitle = new Label { Text = "Nearby",
+                Font = new Font("Segoe UI", 20f, FontStyle.Bold),
+                ForeColor = Ink, Dock = DockStyle.Top, Height = 38,
+                Padding = new Padding(16, 8, 16, 0) };
+            _nearbyHint = new Label { ForeColor = Muted,
+                Dock = DockStyle.Top, Height = 34, AutoEllipsis = true,
+                Padding = new Padding(16, 0, 16, 0) };
+            _radar = new RadarControl { Dock = DockStyle.Top, Height = 132 };
+            _nearbyFlow = new FlowLayoutPanel { Dock = DockStyle.Fill,
+                AutoScroll = true, WrapContents = true,
+                Padding = new Padding(8), BackColor = Color.White };
+            nearbyPanel.Controls.Add(_nearbyFlow);
+            nearbyPanel.Controls.Add(_radar);
+            nearbyPanel.Controls.Add(_nearbyHint);
+            nearbyPanel.Controls.Add(nearbyTitle);
+            var recentPanel = new Panel { Dock = DockStyle.Fill,
+                BackColor = Color.White };
+            var recentTitle = new Label { Text = "Recent",
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                ForeColor = Ink, Dock = DockStyle.Top, Height = 30,
+                Padding = new Padding(16, 6, 16, 0) };
+            recentPanel.Controls.Add(_passengerList);
+            recentPanel.Controls.Add(recentTitle);
+            left.Controls.Add(nearbyPanel, 0, 0);
+            left.Controls.Add(recentPanel, 0, 1);
+            split.Panel1.Controls.Add(left);
             split.Panel2.Controls.Add(right);
             split.Panel1MinSize = 220;
             split.Panel2MinSize = 340;
@@ -310,17 +376,30 @@ namespace PlaneChat
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.TopDown, WrapContents = false };
             flow.Controls.Add(Heading("You"));
-            flow.Controls.Add(Note("Your name nearby (your id is " + _state.MyId + "):"));
-            _labelBox = new TextBox { Text = _state.MyLabel, Width = 280 };
-            var saveLabel = FlatButton("Save name");
-            saveLabel.Click += (s, e) =>
-            {
-                _state.MyLabel = string.IsNullOrWhiteSpace(_labelBox.Text)
-                    ? "Passenger" : _labelBox.Text.Trim();
-                _router.MyLabel = _state.MyLabel;
-                Save(); _status.Text = "You are now " + _state.MyLabel;
-            };
-            flow.Controls.Add(_labelBox); flow.Controls.Add(saveLabel);
+            var card = new RoundedPanel { Size = new Size(420, 84),
+                Radius = 16, Fill = UiDraw.Grouped,
+                Margin = new Padding(0, 4, 0, 4) };
+            _settingsAvatar = new Panel { Location = new Point(16, 16),
+                Size = new Size(52, 52), BackColor = UiDraw.Grouped };
+            _settingsAvatar.Paint += (s, e) => UiDraw.Avatar(e.Graphics,
+                new Rectangle(0, 0, 52, 52), _state.MyLabel,
+                _state.AvatarColorIndex, 18f);
+            _settingsName = new Label { Location = new Point(82, 16),
+                Size = new Size(320, 26), AutoEllipsis = true,
+                Font = new Font("Segoe UI", 14f, FontStyle.Bold),
+                ForeColor = Ink };
+            _settingsSub = new Label { Location = new Point(82, 44),
+                Size = new Size(320, 22), ForeColor = Muted };
+            card.Controls.AddRange(new Control[]
+                { _settingsAvatar, _settingsName, _settingsSub });
+            flow.Controls.Add(card);
+            var editProfile = FlatButton("Edit profile…");
+            editProfile.Click += (s, e) => ShowProfileSheet(firstOpen: false);
+            flow.Controls.Add(editProfile);
+            flow.Controls.Add(Note("Your id is " + _state.MyId + ". Your " +
+                "name is what people nearby see; your avatar colour is " +
+                "saved on this PC (other devices show a colour from " +
+                "your id)."));
 
             flow.Controls.Add(Heading("Nearby"));
             var host = new CheckBox { Text = "Be visible + pass messages on (host)",
@@ -422,7 +501,18 @@ namespace PlaneChat
         private void DrawPassenger(object sender, DrawItemEventArgs e)
         {
             if (e.Index < 0) return;
-            var p = (Passenger)_passengerList.Items[e.Index];
+            if (!(_passengerList.Items[e.Index] is Passenger p))
+            {
+                using (var bg0 = new SolidBrush(Color.White))
+                using (var muted0 = new SolidBrush(Muted))
+                {
+                    e.Graphics.FillRectangle(bg0, e.Bounds);
+                    e.Graphics.DrawString(
+                        _passengerList.Items[e.Index].ToString(), Font,
+                        muted0, e.Bounds.X + 16, e.Bounds.Y + 16);
+                }
+                return;
+            }
             bool selected = (e.State & DrawItemState.Selected) != 0;
             using (var bg = new SolidBrush(selected
                        ? Color.FromArgb(240, 249, 255) : Color.White))
@@ -439,12 +529,15 @@ namespace PlaneChat
             {
                 // Ellipsise to the row's real width (220-320px pane),
                 // reserving room for the nearby dot.
-                int textWidth = Math.Max(40, e.Bounds.Width - 14 - 26);
+                UiDraw.Avatar(e.Graphics, new Rectangle(
+                    e.Bounds.X + 12, e.Bounds.Y + 6, 40, 40),
+                    p.Label, Profile.DerivedIndex(p.Id), 14f);
+                int textWidth = Math.Max(40, e.Bounds.Width - 64 - 26);
                 e.Graphics.DrawString(p.Label + (p.PrivateRequired ? "  🔒" : ""),
                     nameFont, ink,
-                    new RectangleF(e.Bounds.X + 14, e.Bounds.Y + 6, textWidth, 20), fmt);
+                    new RectangleF(e.Bounds.X + 64, e.Bounds.Y + 6, textWidth, 20), fmt);
                 e.Graphics.DrawString(preview, Font, muted,
-                    new RectangleF(e.Bounds.X + 14, e.Bounds.Y + 28, textWidth, 18), fmt);
+                    new RectangleF(e.Bounds.X + 64, e.Bounds.Y + 28, textWidth, 18), fmt);
                 if (p.Nearby)
                     e.Graphics.FillEllipse(sky, e.Bounds.Right - 22, e.Bounds.Y + 10, 8, 8);
             }
@@ -485,7 +578,9 @@ namespace PlaneChat
         private void ApplyMyKey(string key)
         {
             if (!_gate.SetMyKey(key)) return;
+            _syncingToggle = true;
             _privateToggle.Checked = true;
+            _syncingToggle = false;
             Save(); _router.ReHelloAll(); RefreshAll();
             MessageBox.Show(this,
                 "Your key is now:  " + key + "\nShare code:  " +
@@ -495,12 +590,40 @@ namespace PlaneChat
                 "PlaneChat — share this key");
         }
 
+        // ---- profile sheet (first open + Settings edit) ----
+        private void ShowProfileSheet(bool firstOpen)
+        {
+            using (var dlg = new ProfileDialog(_state, _gate, firstOpen,
+                       generated =>
+            {
+                _router.MyLabel = _state.MyLabel;
+                _syncingToggle = true;
+                _privateToggle.Checked = _gate.Enabled;
+                _syncingToggle = false;
+                Save(); _router.ReHelloAll(); RefreshAll();
+                _status.Text = "You are now " + _state.MyLabel;
+                if (generated != null)
+                    MessageBox.Show(this,
+                        "Your key is:  " + generated + "\nShare code:  " +
+                        _gate.ShareCode(generated) +
+                        "\n\nGive it face-to-face to people who may " +
+                        "message you. Shown only this once; only a " +
+                        "verifier is stored.",
+                        "PlaneChat — your private key");
+            }))
+                dlg.ShowDialog(this);
+        }
+
         // ---- chatting ----
         private void SelectPassenger(string id, bool askKey)
         {
             var p = Find(id); if (p == null) return;
             _selectedId = id;
             RefreshThread();
+            // Private people stay gated: ask up front (thread stays
+            // open if cancelled; sending re-checks). Everyone else:
+            // tap and message, no code.
+            if (askKey) EnsureProof(p);
         }
 
         private async Task SendAsync()
@@ -628,10 +751,50 @@ namespace PlaneChat
             _chatPanel.Visible = _tab == "Chats";
             _outboxPanel.Visible = _tab == "Outbox";
             _settingsPanel.Visible = _tab == "Settings";
+            foreach (var b in _tabButtons)
+            {
+                bool selected = (string)b.Tag == _tab;
+                b.BackColor = selected ? Color.White : UiDraw.Grouped;
+                var want = selected ? FontStyle.Bold : FontStyle.Regular;
+                if (b.Font.Style != want)
+                    b.Font = new Font("Segoe UI", 10f, want);
+            }
+            // AirDrop-style nearby grid (pop-in once per arrival).
+            var nearby = _state.Passengers.Where(p => p.Nearby)
+                .OrderBy(p => p.Label).ToList();
+            _nearbyHint.Text = nearby.Count == 0
+                ? "Searching for people nearby… keep PlaneChat open " +
+                  "with Bluetooth on."
+                : "Click a person to message — no code needed" +
+                  (nearby.Any(p => p.PrivateRequired)
+                      ? ", unless they show 🔒." : ".");
+            _radar.MyName = _state.MyLabel;
+            _radar.MyColorIndex = _state.AvatarColorIndex;
+            _radar.Searching = _state.LookForPassengers;
+            _radar.Invalidate();
+            foreach (Control c in _nearbyFlow.Controls.Cast<Control>().ToList())
+                c.Dispose();
+            _nearbyFlow.Controls.Clear();
+            foreach (var p in nearby)
+            {
+                var cell = new AvatarCell(p, _seenNearby.Add(p.Id),
+                    () => SelectPassenger(p.Id, askKey: true));
+                _nearbyFlow.Controls.Add(cell);
+            }
+            if (_settingsName != null)
+            {
+                _settingsName.Text = _state.MyLabel;
+                _settingsSub.Text = _gate.Enabled
+                    ? "🔒 Private — key required to message you"
+                    : "Anyone nearby can message you";
+                _settingsAvatar.Invalidate();
+            }
             _passengerList.Items.Clear();
-            foreach (var p in _state.Passengers
-                         .OrderByDescending(p => p.Nearby).ThenBy(p => p.Label))
+            foreach (var p in _state.Passengers.Where(p => !p.Nearby)
+                         .OrderByDescending(p => p.LastSeenMs))
                 _passengerList.Items.Add(p);
+            if (_passengerList.Items.Count == 0)
+                _passengerList.Items.Add("No recent chats yet");
             if (_selectedId == null && _state.Passengers.Count > 0)
                 _selectedId = _state.Passengers[0].Id;
             _outboxList.Items.Clear();
@@ -657,7 +820,7 @@ namespace PlaneChat
                 return;
             }
             _threadTitle.Text = p.Label;
-            _threadSub.Text = p.StatusText +
+            _threadSub.Text = Profile.SignalLabel(p.SignalDbm, p.Nearby) +
                 (p.PrivateRequired ? "  ·  🔒 needs their key" : "");
             int avail = Math.Max(240,
                 _thread.ClientSize.Width - _thread.Padding.Horizontal - 24);
@@ -670,16 +833,16 @@ namespace PlaneChat
                 // Measure wrapped height at the real bubble width
                 // instead of guessing from character count.
                 var measured = TextRenderer.MeasureText(text, Font,
-                    new Size(bubbleWidth - 24, int.MaxValue),
+                    new Size(bubbleWidth - 28, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-                _thread.Controls.Add(new Label
+                _thread.Controls.Add(new BubbleLabel
                 {
                     Text = text,
                     AutoSize = false, Width = bubbleWidth,
                     Height = measured.Height + 16,
                     BackColor = m.Mine ? Sky : BubbleIn,
                     ForeColor = m.Mine ? Color.White : Ink,
-                    Padding = new Padding(12, 8, 12, 8),
+                    Padding = new Padding(14, 8, 14, 8),
                     Margin = new Padding(
                         m.Mine ? Math.Max(0, avail - bubbleWidth) : 0, 4, 0, 4)
                 });
@@ -722,7 +885,7 @@ namespace PlaneChat
             var ok = new Button { Text = prompt == null ? "Unlock" : "Set key",
                 Location = new Point(140, 138), Size = new Size(80, 36),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(2, 132, 199), ForeColor = Color.White };
+                BackColor = UiDraw.Blue, ForeColor = Color.White };
             ok.FlatAppearance.BorderSize = 0;
             ok.Click += (s, e) =>
             {

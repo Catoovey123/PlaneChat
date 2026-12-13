@@ -29,6 +29,7 @@ class MeshRouter(val myId: String, var myLabel: String,
         var label: String? = null
         var peerMaxFrame: Int = PlaneChatProtocol.MIN_FRAME_BYTES
         var priv: PlaneChatProtocol.PrivateInfo? = null
+        var signalDbm: Int? = null // BLE RSSI, guest links only
         val assembler = PacketAssembler()
         val sendLock = Object()
         val waiting = mutableMapOf<Long, AckWait>()
@@ -53,6 +54,17 @@ class MeshRouter(val myId: String, var myLabel: String,
                              priv: PlaneChatProtocol.PrivateInfo?) -> Unit)? = null
     var onDirectorySeen: ((List<PlaneChatProtocol.DirectoryEntry>) -> Unit)? = null
     var onPassengerLeft: ((String) -> Unit)? = null
+    // peerId, dBm — fired when scan RSSI maps to an identified peer.
+    var onPassengerSignal: ((String, Int) -> Unit)? = null
+
+    /** BLE layer reports advertisement RSSI per link; before hello the
+     *  peer is unknown, so it is held on the link and surfaced then. */
+    fun noteLinkSignal(linkId: String, dbm: Int) {
+        val peerId = synchronized(lock) {
+            links[linkId]?.also { it.signalDbm = dbm }?.peerId
+        }
+        if (peerId != null) onPassengerSignal?.invoke(peerId, dbm)
+    }
     var onTextReceived: ((IncomingText) -> Unit)? = null
     var onLog: ((String) -> Unit)? = null
 
@@ -171,6 +183,7 @@ class MeshRouter(val myId: String, var myLabel: String,
         }
         onLog?.invoke("nearby: ${info.name} (${info.peerId})")
         onPassengerNearby?.invoke(info.peerId, info.name, info.priv)
+        link.signalDbm?.let { onPassengerSignal?.invoke(info.peerId, it) }
         if (info.directory.isNotEmpty()) onDirectorySeen?.invoke(info.directory)
         if (replyWelcome) worker.execute {
             sendEnvelope(link.linkId, FrameType.WELCOME,

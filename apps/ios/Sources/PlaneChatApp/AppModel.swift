@@ -12,12 +12,30 @@ final class AppModel: ObservableObject {
     @Published var peers: [Peer] = []
     @Published var messages: [ChatMessage] = []
     @Published var bluetoothStatus = "Starting Bluetooth…"
-    @Published var displayName: String {
-        didSet { UserDefaults.standard.set(displayName, forKey: "planechat.name") }
-    }
+    /// Chosen identity (name, avatar colour, private mode), persisted
+    /// in the encrypted store. Before the first-open sheet is saved
+    /// this is a placeholder and is NOT persisted (see persist()).
+    @Published var profile: UserProfile
+    /// True only on a genuine first open: no saved profile, no legacy
+    /// display name and no private key. Drives the Liquid Glass
+    /// username sheet; Bluetooth stays off until it is saved so we
+    /// never advertise a device name the user did not choose.
+    @Published var needsOnboarding: Bool
     @Published var hasPrivateKey = false
+    /// Open profile: always true. Private profile: true once the key
+    /// has been entered this launch (it is also the session key used
+    /// to prove ourselves to private peers who share it).
     @Published var isUnlocked = false
     @Published var lockWait: TimeInterval = 0
+    /// Private peers whose code we have entered and they accepted
+    /// (auth-result ok) this session. In memory only.
+    @Published var unlockedPeerIDs: Set<String> = []
+    @Published var pendingAuthPeerID: String?
+    /// Private peers who rejected our session key as their code, so
+    /// the composer falls back to asking for their code explicitly.
+    @Published var rejectedPeerIDs: Set<String> = []
+    @Published var authFeedback: [String: String] = [:]
+    var displayName: String { profile.name }
 
     let deviceID: String   // peerId, e.g. "ios-8f3ka2"
     private let bluetooth = BluetoothService()
@@ -27,6 +45,9 @@ final class AppModel: ObservableObject {
     private var gateRecord: GateRecord?
     private var rateLimiter = RateLimiter()
     private var sessionKey: String?      // in memory only, never persisted
+    /// Codes entered for private peers, in memory only, never persisted.
+    private var peerKeys: [String: String] = [:]
+    private var bluetoothStarted = false
     private var nextWireId: UInt32 = UInt32.random(in: 1...1_000_000)
     private var flushTimer: Timer?
 
@@ -44,7 +65,7 @@ final class AppModel: ObservableObject {
             deviceID = "\(prefix)-\(suffix)"
             KeychainStore.save(Data(deviceID.utf8), account: "peer-id")
         }
-        displayName = UserDefaults.standard.string(forKey: "planechat.name") ?? Self.defaultName
+        let legacyName = UserDefaults.standard.string(forKey: "planechat.name")
 
         let key: SymmetricKey
         if let saved = KeychainStore.load(account: "store-key") {
@@ -57,15 +78,36 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("PlaneChat", isDirectory: true)
         store = EncryptedStore(fileURL: dir.appendingPathComponent("store.sealed"), key: key)
 
+        var savedProfile: UserProfile?
         if let snapshot = try? store.load() {
             peers = snapshot.peers.map { var p = $0; p.isConnected = false; return p }
             messages = snapshot.messages
             queue = OutboundQueue(items: snapshot.queue, seenMessageIDs: snapshot.seenMessageIDs)
+            savedProfile = snapshot.profile
         }
         if let data = KeychainStore.load(account: "gate-record") {
             gateRecord = try? JSONDecoder().decode(GateRecord.self, from: data)
             hasPrivateKey = gateRecord != nil
         }
+        if let savedProfile {
+            profile = savedProfile
+            needsOnboarding = false
+        } else if legacyName != nil || gateRecord != nil {
+            // Existing user from before profiles: keep their name and
+            // private key, pick a stable avatar colour, no sheet.
+            profile = UserProfile(name: legacyName ?? Self.defaultName,
+                                  colorIndex: UserProfile.colorIndex(forSeed: deviceID),
+                                  privateMode: gateRecord != nil)
+            needsOnboarding = false
+        } else {
+            profile = UserProfile(name: "",
+                                  colorIndex: UserProfile.colorIndex(forSeed: deviceID),
+                                  privateMode: false)
+            needsOnboarding = true
+        }
+        // The Keychain gate record is the truth about private mode.
+        if !needsOnboarding { profile.privateMode = gateRecord != nil }
+        isUnlocked = gateRecord == nil
         if let data = KeychainStore.load(account: "rate-limiter") {
             rateLimiter = (try? JSONDecoder().decode(RateLimiter.self, from: data)) ?? RateLimiter()
         }
@@ -87,7 +129,11 @@ final class AppModel: ObservableObject {
         bluetooth.onFrameData = { [weak self] data in
             Task { @MainActor in self?.handleFrameData(data) }
         }
-        bluetooth.start(displayName: displayName)
+        if !needsOnboarding {
+            bluetooth.start(displayName: displayName)
+            bluetoothStarted = true
+            persist() // writes a migrated profile back into the store
+        }
         flushTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flushQueue() }
         }
@@ -118,12 +164,65 @@ final class AppModel: ObservableObject {
         sessionKey.map { ShareCode.make(peerId: deviceID, key: $0) }
     }
 
+    // MARK: Profile
+
+    /// Save from the first-open sheet or Settings > Edit profile.
+    /// `newKey` is only consulted when private mode is on: a non-empty
+    /// value sets/rotates the key, empty keeps the existing one (and
+    /// is invalid if there is none yet). Turning private mode off
+    /// deletes the gate: anyone nearby can then message you, and hello
+    /// stops advertising private info. Returns false on bad input and
+    /// changes nothing.
+    @discardableResult
+    func saveProfile(name: String, colorIndex: Int, privateMode: Bool,
+                     newKey: String?) -> Bool {
+        let cleanName = UserProfile.normalizedName(name)
+        guard !cleanName.isEmpty else { return false }
+        let key = newKey?.trimmingCharacters(in: .whitespaces) ?? ""
+        if privateMode {
+            if !key.isEmpty {
+                guard PrivateKey.isValid(key) else { return false }
+            } else {
+                guard gateRecord != nil else { return false }
+            }
+        }
+        let wasOnboarding = needsOnboarding
+        profile = UserProfile(name: cleanName, colorIndex: colorIndex,
+                              privateMode: privateMode)
+        needsOnboarding = false
+        // Legacy key kept in sync so a downgrade keeps the name.
+        UserDefaults.standard.set(cleanName, forKey: "planechat.name")
+        if privateMode {
+            if !key.isEmpty { applyPrivateKey(key) }
+            else { isUnlocked = sessionKey != nil }
+        } else {
+            removePrivateKey()
+        }
+        persist()
+        if wasOnboarding || !bluetoothStarted {
+            bluetooth.start(displayName: displayName)
+            bluetoothStarted = true
+        } else {
+            bluetooth.updateDisplayName(displayName)
+        }
+        sendHello(kind: "hello") // name/colour/private info may differ
+        return true
+    }
+
     // MARK: Private key gate
 
     /// Set or rotate: new key + new salt + new challenge, re-hello so
     /// peers pick up the new public info. Old proofs stop working at once.
     func setPrivateKey(_ key: String) -> Bool {
         guard PrivateKey.isValid(key) else { return false }
+        applyPrivateKey(key)
+        profile.privateMode = true
+        persist()
+        sendHello(kind: "hello")
+        return true
+    }
+
+    private func applyPrivateKey(_ key: String) {
         let record = GateRecord(key: key)
         gateRecord = record
         hasPrivateKey = true
@@ -134,8 +233,15 @@ final class AppModel: ObservableObject {
         isUnlocked = true
         rateLimiter.recordSuccess()
         persistRateLimiter()
-        sendHello(kind: "hello")
-        return true
+        retryAuthForAllPeers()
+    }
+
+    private func removePrivateKey() {
+        gateRecord = nil
+        hasPrivateKey = false
+        sessionKey = nil
+        isUnlocked = true // open profile: nothing to unlock
+        KeychainStore.delete(account: "gate-record")
     }
 
     func unlock(with key: String) -> Bool {
@@ -146,6 +252,7 @@ final class AppModel: ObservableObject {
             isUnlocked = true
             rateLimiter.recordSuccess()
             persistRateLimiter()
+            retryAuthForAllPeers()
             return true
         }
         rateLimiter.recordFailure()
@@ -157,6 +264,85 @@ final class AppModel: ObservableObject {
     func lock() {
         sessionKey = nil
         isUnlocked = false
+        peerKeys = [:]
+        unlockedPeerIDs = []
+        rejectedPeerIDs = []
+        pendingAuthPeerID = nil
+    }
+
+    // MARK: Messaging a private peer
+
+    /// Open peers: tap and message, no code. Private peers: only once
+    /// their code has been accepted, or we hold a session key of our
+    /// own (the shared group key model: same key, proof attached).
+    func canMessage(_ peer: Peer) -> Bool {
+        !peer.isPrivate || unlockedPeerIDs.contains(peer.id)
+            || (sessionKey != nil && !rejectedPeerIDs.contains(peer.id))
+    }
+
+    /// Enter a private peer's 5-digit code. Sends AUTH; the composer
+    /// unlocks only when their auth-result comes back ok, so a wrong
+    /// code is told to you here instead of silently queueing messages
+    /// they will reject. The code is kept in memory for this session
+    /// (per-message proofs still need it) and never persisted.
+    func submitPeerCode(_ code: String, for peer: Peer) {
+        guard peer.isPrivate, let info = peer.privateInfo else { return }
+        guard PrivateKey.isValid(code) else {
+            authFeedback[peer.id] = "Enter their 5-digit code."
+            return
+        }
+        peerKeys[peer.id] = code
+        rejectedPeerIDs.remove(peer.id)
+        authFeedback[peer.id] = nil
+        sendAuth(code: code, info: info, peerID: peer.id)
+    }
+
+    private func sendAuth(code: String, info: PrivateInfo, peerID: String) {
+        let proof = PrivateKey.proof(key: code, target: info,
+                                     targetPeerId: peerID, senderPeerId: deviceID)
+        let envelope = AuthEnvelope(for: peerID, from: deviceID, proof: proof)
+        var sent = false
+        if bluetooth.hasAnyLink, let data = try? JSONEncoder().encode(envelope),
+           let frames = try? Wire.frames(type: .auth, messageId: freshWireId(),
+                                         envelope: data,
+                                         maxFrame: PlaneProtocol.defaultMaxFrame) {
+            sent = bluetooth.send(frames: frames)
+        }
+        guard sent else {
+            pendingAuthPeerID = nil
+            authFeedback[peerID] =
+                "Not in range right now. Your code is kept for this session — try again when they're nearby."
+            return
+        }
+        pendingAuthPeerID = peerID
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, self.pendingAuthPeerID == peerID else { return }
+            self.pendingAuthPeerID = nil
+            self.authFeedback[peerID] =
+                "No reply. Check you're in range and the code is right, then try again."
+        }
+    }
+
+    /// A private peer (re)appeared: re-run AUTH with a code we hold
+    /// for them, or try our own session key (shared group key) so a
+    /// private group still gets tap-and-message. A rejection is
+    /// remembered, so we never spam their rate limiter retrying a
+    /// code they already refused; the chat then asks for their code.
+    private func retryAuthIfNeeded(for peer: Peer) {
+        guard peer.isPrivate, let info = peer.privateInfo,
+              !unlockedPeerIDs.contains(peer.id),
+              pendingAuthPeerID == nil else { return }
+        if let code = peerKeys[peer.id] {
+            sendAuth(code: code, info: info, peerID: peer.id)
+        } else if let key = sessionKey, !rejectedPeerIDs.contains(peer.id) {
+            peerKeys[peer.id] = key
+            sendAuth(code: key, info: info, peerID: peer.id)
+        }
+    }
+
+    private func retryAuthForAllPeers() {
+        for peer in peers { retryAuthIfNeeded(for: peer) }
     }
 
     private func persistRateLimiter() {
@@ -173,15 +359,23 @@ final class AppModel: ObservableObject {
 
     func send(text: String, to peer: Peer) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= PlaneProtocol.maxChatChars else { return }
+        // Private peer with no accepted code / session key: refuse
+        // here too, not just in the UI, so nothing queues up to be
+        // rejected by their gate.
+        guard canMessage(peer), !trimmed.isEmpty,
+              trimmed.count <= PlaneProtocol.maxChatChars else { return }
         let message = ChatMessage(peerID: peer.id, text: trimmed, outgoing: true, state: .queued)
         messages.append(message)
         var envelope = ChatEnvelope(
             id: message.id, text: trimmed,
             ts: Int64(Date().timeIntervalSince1970 * 1000),
-            from: ChatFrom(peerId: deviceID, name: displayName),
+            from: ChatFrom(peerId: deviceID, name: displayName,
+                           avatarColor: profile.colorIndex),
             to: peer.id, hops: 1)
-        if let info = peer.privateInfo, info.required, let key = sessionKey {
+        // Their code if we entered one, else our own session key
+        // (shared group key). Per-message proof either way.
+        if let info = peer.privateInfo, info.required,
+           let key = peerKeys[peer.id] ?? sessionKey {
             envelope.auth = PrivateKey.proof(key: key, target: info, targetPeerId: peer.id,
                                              senderPeerId: deviceID, chatId: message.id)
         }
@@ -230,7 +424,7 @@ final class AppModel: ObservableObject {
         let hello = HelloEnvelope(
             kind: kind, peerId: deviceID, name: displayName, app: appName,
             maxFrame: bluetooth.receiveMaxFrame, caps: PlaneProtocol.caps,
-            private: gateRecord?.publicInfo)
+            private: gateRecord?.publicInfo, avatarColor: profile.colorIndex)
         guard let data = try? JSONEncoder().encode(hello) else { return }
         // Hello goes at 20-byte frames until sizes are negotiated; a
         // welcome can use the peer's advertised size, but 20 always works.
@@ -315,17 +509,22 @@ final class AppModel: ObservableObject {
         case .hello, .welcome:
             guard let hello = try? JSONDecoder().decode(HelloEnvelope.self, from: data),
                   hello.peerId != deviceID, Peer.isValidPeerID(hello.peerId) else { return }
-            upsertPeer(Peer(id: hello.peerId, name: String(hello.name.prefix(64)),
-                            platform: hello.app, rssi: peers.first { $0.id == hello.peerId }?.rssi,
+            let existing = peers.first { $0.id == hello.peerId }
+            let peer = Peer(id: hello.peerId, name: String(hello.name.prefix(64)),
+                            platform: hello.app, rssi: existing?.rssi,
                             lastSeen: Date(), isConnected: true,
-                            privateInfo: hello.`private`, maxFrame: max(20, hello.maxFrame)))
+                            privateInfo: hello.`private`, maxFrame: max(20, hello.maxFrame),
+                            avatarColorIndex: hello.avatarColor ?? existing?.avatarColorIndex)
+            upsertPeer(peer)
             for entry in hello.directory ?? [] where entry.peerId != deviceID {
                 if peers.first(where: { $0.id == entry.peerId }) == nil {
                     upsertPeer(Peer(id: entry.peerId, name: entry.name, platform: "via relay",
                                     lastSeen: Date(), isConnected: false,
-                                    privateInfo: entry.`private`))
+                                    privateInfo: entry.`private`,
+                                    avatarColorIndex: entry.avatarColor))
                 }
             }
+            retryAuthIfNeeded(for: peer)
             if type == .hello { sendHello(kind: "welcome") } // duplicate hellos re-answered
             flushQueue()
         case .chat:
@@ -357,9 +556,15 @@ final class AppModel: ObservableObject {
                 rateLimiter.recordSuccess()
                 persistRateLimiter()
             }
-            if peers.first(where: { $0.id == from.peerId }) == nil {
+            if let i = peers.firstIndex(where: { $0.id == from.peerId }) {
+                // Keep their avatar/name fresh even without a hello.
+                if let color = from.avatarColor { peers[i].avatarColorIndex = color }
+                peers[i].name = String(from.name.prefix(64))
+                peers[i].lastSeen = Date()
+            } else {
                 upsertPeer(Peer(id: from.peerId, name: from.name, platform: "nearby",
-                                lastSeen: Date(), isConnected: true))
+                                lastSeen: Date(), isConnected: true,
+                                avatarColorIndex: from.avatarColor))
             }
             messages.append(ChatMessage(
                 id: chat.id, peerID: from.peerId,
@@ -387,7 +592,28 @@ final class AppModel: ObservableObject {
                 bluetooth.send(frames: frames)
             }
         case .authResult:
-            break // per-message proofs are our path; result is informational
+            // auth-result carries no peer id, so it is matched to the
+            // one AUTH we have outstanding. With several private peers
+            // in range at once a stray result could be misattributed;
+            // per-message proofs are still verified by the receiver,
+            // so the worst case is a composer that unlocks early and
+            // messages their gate then rejects.
+            guard let peerID = pendingAuthPeerID,
+                  let result = try? JSONDecoder().decode(AuthResultEnvelope.self, from: data)
+            else { return }
+            pendingAuthPeerID = nil
+            if result.ok {
+                unlockedPeerIDs.insert(peerID)
+                rejectedPeerIDs.remove(peerID)
+                authFeedback[peerID] = nil
+            } else {
+                peerKeys[peerID] = nil
+                unlockedPeerIDs.remove(peerID)
+                rejectedPeerIDs.insert(peerID)
+                authFeedback[peerID] = result.reason == "cooldown"
+                    ? "Too many wrong tries on their device. Wait a minute and try again."
+                    : "That code didn't work for them. Ask for their 5-digit code and enter it here."
+            }
         default:
             break
         }
@@ -411,13 +637,29 @@ final class AppModel: ObservableObject {
         lock()
         peers = []; messages = []; queue = OutboundQueue()
         gateRecord = nil; hasPrivateKey = false
+        authFeedback = [:]
         KeychainStore.delete(account: "gate-record")
+        UserDefaults.standard.removeObject(forKey: "planechat.name")
+        // Back to first open: profile sheet again, Bluetooth off
+        // until a new name is chosen.
+        profile = UserProfile(name: "",
+                              colorIndex: UserProfile.colorIndex(forSeed: deviceID),
+                              privateMode: false)
+        needsOnboarding = true
+        isUnlocked = true
+        rejectedPeerIDs = []
+        bluetooth.updateDisplayName("PlaneChat")
+        bluetooth.stop()
+        bluetoothStarted = false
         try? store.wipe()
         persist()
     }
 
     private func persist() {
         var snapshot = StoreSnapshot()
+        // Never persist the pre-onboarding placeholder, or the next
+        // launch would think a profile was already chosen.
+        snapshot.profile = needsOnboarding ? nil : profile
         snapshot.peers = peers
         snapshot.messages = messages
         snapshot.queue = queue.items

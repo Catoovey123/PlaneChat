@@ -36,6 +36,10 @@ export function sanitizeState(raw) {
       peerId: raw.identity.peerId,
       name: typeof raw.identity.name === "string" && raw.identity.name
         ? raw.identity.name.slice(0, 64) : "PlaneChat user",
+      // Avatar colour + whether the first-open profile sheet was saved.
+      ...(/^#[0-9a-f]{6}$/i.test(raw.identity.color || "")
+        ? { color: raw.identity.color.toLowerCase() } : {}),
+      ...(raw.identity.setup === true ? { setup: true } : {}),
     };
   }
   if (raw.messages && typeof raw.messages === "object") {
@@ -109,6 +113,12 @@ export function sanitizeState(raw) {
           ? p.deviceName.slice(0, 64) : "",
         identified: p.identified === true,
         relay: p.relay === true,
+        ...(p.viaRelay === true ? { viaRelay: true } : {}),
+        ...(/^#[0-9a-f]{6}$/i.test(p.color || "")
+          ? { color: p.color.toLowerCase() } : {}),
+        ...(Number.isFinite(p.rssi) ? { rssi: p.rssi } : {}),
+        ...(Number.isFinite(p.distanceM) && p.distanceM >= 0
+          ? { distanceM: p.distanceM } : {}),
         ...(p.private && /^[0-9a-f]{32}$/.test(p.private.salt || "") &&
             /^[0-9a-f]{32}$/.test(p.private.challenge || "")
           ? { private: { salt: p.private.salt,

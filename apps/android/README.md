@@ -15,6 +15,28 @@ private mode.
   `BluetoothLeScanner` filtered on the PlaneChat service UUID +
   `connectGatt`. Both run at once (toggleable), hosts pass messages
   on and hold them for absent passengers.
+- **First-open profile:** a Liquid Glass-style sheet on first open
+  asks for your username, avatar initials/colour, and optional
+  private mode (type a 5-digit key or leave blank to generate one).
+  Saved in encrypted state; edit later via Settings → Edit profile…
+  Existing users with a custom name are not nagged. Only the name is
+  broadcast — your chosen colour stays on this device, and peers'
+  circle colours are derived deterministically from their peer id
+  (same palette/initials/hash on Android and Windows).
+- **Nearby (AirDrop-style):** searching radar with your avatar in
+  the middle; people pop in as avatar circles with name and rough
+  signal/distance from BLE RSSI (`●●●○ Close · ~2 m`, always `~` —
+  seats/bodies skew it). Tap a circle to message: no code needed
+  unless they show 🔒, then their 5-digit key is asked for first and
+  sending stays gated. Signal is only known for peers this device
+  discovered by scanning; relayed/inbound peers show just "Nearby".
+  Recent chats stay listed below when out of range. This is the
+  AirDrop look/flow only — transport is still PlaneChat BLE, not
+  Apple AirDrop.
+- **Look:** Apple Messages vibe — iMessage blue/grey rounded
+  bubbles, Liquid Glass sheets/segmented chrome, minimal chrome,
+  Apple spacing/colours, SF-like type via the system sans (SF itself
+  cannot be bundled).
 - **Discovery:** passengers appear only when they announce nearby.
   No sample people or chats; first run is an empty state. Runtime
   permissions (scan/advertise/connect on Android 12+, location on

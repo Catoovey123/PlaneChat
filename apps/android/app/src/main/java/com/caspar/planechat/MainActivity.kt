@@ -1,9 +1,12 @@
 package com.caspar.planechat
 
 // MainActivity.kt — PlaneChat Android. Native Kotlin views built in code,
-// zero HTML/WebView, no Compose/AppCompat dependencies. Sleek minimal:
-// white, sky-blue accent, flat. Nearby passengers, conversation, outbox,
-// settings. No sample people/chats — empty state until someone is nearby.
+// zero HTML/WebView, no Compose/AppCompat dependencies. Apple Messages
+// vibe: iMessage blue/grey bubbles, Liquid Glass sheets + segmented
+// chrome, SF-like type (system sans; SF itself can't be bundled),
+// minimal chrome, generous spacing. AirDrop-style nearby: avatar
+// circles pop in over a searching radar, tap to message (no code
+// unless they show a lock). No sample people/chats.
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -13,8 +16,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.os.Build
 import android.os.Bundle
 import android.text.InputFilter
@@ -42,6 +51,7 @@ import com.caspar.planechat.model.Identity
 import com.caspar.planechat.model.MessageState
 import com.caspar.planechat.model.OutboxItem
 import com.caspar.planechat.model.Passenger
+import com.caspar.planechat.model.Profile
 import com.caspar.planechat.protocol.MeshRouter
 import com.caspar.planechat.protocol.PlaneChatProtocol
 import com.caspar.planechat.protocol.AckStatus
@@ -49,10 +59,14 @@ import com.caspar.planechat.storage.EncryptedStore
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val sky = Color.rgb(2, 132, 199)
-    private val ink = Color.rgb(15, 23, 42)
-    private val muted = Color.rgb(100, 116, 139)
-    private val bubbleIn = Color.rgb(241, 245, 249)
+    // Apple system palette: iMessage blue, grey bubble, grouped bg,
+    // secondary label, separator hairline.
+    private val sky = Color.rgb(0, 122, 255)
+    private val ink = Color.BLACK
+    private val muted = Color.rgb(142, 142, 147)
+    private val bubbleIn = Color.rgb(233, 233, 235)
+    private val groupedBg = Color.rgb(242, 242, 247)
+    private val hairline = Color.rgb(198, 198, 200)
 
     private lateinit var store: EncryptedStore
     private lateinit var state: AppState
@@ -68,6 +82,11 @@ class MainActivity : Activity() {
     private var inThread = false
     private var pendingSharePassengerId: String? = null
     private val tabButtons = mutableListOf<Button>()
+    private var keySwitch: Switch? = null
+    private var syncingKeySwitch = false
+    private var bleStarted = false
+    // Avatar pop-in plays once per newly-nearby peer, not per refresh.
+    private val seenNearbyIds = mutableSetOf<String>()
 
     private companion object { const val PICK_MEDIA_REQUEST = 41 }
 
@@ -82,9 +101,13 @@ class MainActivity : Activity() {
         wireRouter()
         buildShell()
         requestBlePermissions()
-        startBle()
         save()
         refresh()
+        // First open: choose username/avatar/private before we start
+        // advertising, so the first hello already carries the profile.
+        // Existing users with a custom name are not nagged.
+        if (needsProfile()) showProfileSheet(firstOpen = true)
+        else startBleOnce()
     }
 
     override fun onDestroy() {
@@ -123,7 +146,21 @@ class MainActivity : Activity() {
             }
         }
         router.onPassengerLeft = { id ->
-            runOnUiThread { find(id)?.nearby = false; refresh() }
+            runOnUiThread {
+                find(id)?.let { it.nearby = false; it.signalDbm = null }
+                seenNearbyIds.remove(id); refresh()
+            }
+        }
+        router.onPassengerSignal = { id, dbm ->
+            runOnUiThread {
+                val p = find(id) ?: return@runOnUiThread
+                val bucketChanged =
+                    Profile.signalBucket(p.signalDbm) != Profile.signalBucket(dbm)
+                p.signalDbm = dbm
+                // Only re-render when the closeness bucket changes, so
+                // live RSSI doesn't flicker the grid/radar.
+                if (bucketChanged && tab == "Chats" && !inThread) refresh()
+            }
         }
         router.onTextReceived = { incoming ->
             runOnUiThread {
@@ -142,6 +179,13 @@ class MainActivity : Activity() {
         ble.onLog = { msg -> runOnUiThread { statusView.text = msg } }
     }
 
+    private fun needsProfile(): Boolean = !state.profileChosen &&
+        state.myLabel == "Passenger" && state.messages.isEmpty()
+    private fun startBleOnce() {
+        if (bleStarted) return
+        bleStarted = true
+        startBle()
+    }
     private fun startBle() {
         if (state.hostForOthers) ble.startHosting()
         if (state.lookForPassengers) ble.startLooking()
@@ -183,6 +227,9 @@ class MainActivity : Activity() {
     /** Full-width settings control with side margins + touch target. */
     private fun <T : View> T.settingsRow(): T = apply {
         touchTarget()
+        if (this is Button) {
+            background = rounded(groupedBg, 12); setTextColor(sky)
+        }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -240,7 +287,9 @@ class MainActivity : Activity() {
             // full meaning kept for accessibility.
             text = "Key"; contentDescription = "Require my key"
             isChecked = gate.enabled; touchTarget()
+            keySwitch = this
             setOnCheckedChangeListener { _, on ->
+                if (syncingKeySwitch) return@setOnCheckedChangeListener
                 if (on && state.myPrivateVerifier == null) setMyKeyDialog()
                 else if (!on) { gate.disable(); router.reHelloAll() }
                 save(); refresh()
@@ -250,14 +299,22 @@ class MainActivity : Activity() {
 
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(4), dp(12), dp(4))
+            // Liquid Glass segmented control: translucent grey track,
+            // white selected pill (see refresh()).
+            background = rounded(groupedBg, 10, hairline)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(16), dp(6), dp(16), dp(6))
+            layoutParams = lp
         }
         tabButtons.clear()
         for (name in listOf("Chats", "Outbox", "Settings")) {
             val b = Button(this).apply {
-                text = name; isAllCaps = false; touchTarget()
-                setTextColor(if (name == tab) sky else ink)
-                setBackgroundColor(Color.WHITE)
+                text = name; isAllCaps = false; touchTarget(); textSize = 14f
+                setTextColor(ink)
+                background = rounded(Color.WHITE, 8)
                 // Equal thirds at any width; never overflow the row.
                 layoutParams = LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -283,15 +340,23 @@ class MainActivity : Activity() {
             if (side != appliedSide) {
                 appliedSide = side
                 header.setPadding(side + dp(16), dp(12), side + dp(16), dp(4))
-                tabs.setPadding(side + dp(12), dp(4), side + dp(12), dp(4))
+                (tabs.layoutParams as LinearLayout.LayoutParams)
+                    .setMargins(side + dp(16), dp(6), side + dp(16), dp(6))
+                tabs.requestLayout()
                 content.setPadding(side, 0, side, 0)
             }
         }
     }
 
     private fun refresh() {
-        for (b in tabButtons)
-            b.setTextColor(if (b.text.toString() == tab) sky else ink)
+        for (b in tabButtons) {
+            val selected = b.text.toString() == tab
+            b.background = if (selected) rounded(Color.WHITE, 8)
+                else ColorDrawable(Color.TRANSPARENT)
+            b.typeface = if (selected) Typeface.DEFAULT_BOLD
+                else Typeface.DEFAULT
+            b.setTextColor(ink)
+        }
         content.removeAllViews()
         when {
             inThread && selectedId != null -> buildThread()
@@ -311,36 +376,212 @@ class MainActivity : Activity() {
         setPadding(dp(16), dp(16), dp(16), dp(4))
     }
 
-    private fun buildPassengerList() {
-        if (state.passengers.isEmpty()) {
-            content.addView(heading("No one nearby yet"))
-            content.addView(note("Keep PlaneChat open with Bluetooth on. " +
-                "Passengers appear here when they come in range — no " +
-                "internet, no account."))
-            content.addView(note("${ble.hostStatus}\n${ble.guestStatus}"))
-            return
+
+    /** Rounded-rect drawable (bubbles, pills, glass sheets). */
+    private fun rounded(color: Int, radiusDp: Int,
+                        strokeColor: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(color)
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
         }
-        val sorted = state.passengers.sortedWith(
-            compareByDescending<Passenger> { it.nearby }.thenBy { it.label })
-        val labels = sorted.map { p ->
-            val preview = state.messages.lastOrNull { it.passengerId == p.id }?.body
-                ?: p.statusText
-            "${if (p.nearby) "● " else "○ "}${p.label}${if (p.privateRequired) "  🔒" else ""}\n$preview"
+    private fun circle(color: Int, strokeColor: Int? = null,
+                       strokeDp: Int = 2): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            if (strokeColor != null) setStroke(dp(strokeDp), strokeColor)
         }
-        val list = ListView(this).apply {
-            adapter = ArrayAdapter(this@MainActivity,
-                android.R.layout.simple_list_item_1, labels)
-            divider = null
-            setOnItemClickListener { _, _, pos, _ ->
-                val p = sorted[pos]
-                selectedId = p.id; inThread = true; refresh()
+
+    /** Avatar circle: initials on colour (own choice, or derived). */
+    private fun avatarView(name: String, colorIndex: Int, sizeDp: Int,
+                           textSp: Float): TextView = TextView(this).apply {
+        text = Profile.initials(name); textSize = textSp
+        setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        background = circle(Profile.colorAt(colorIndex))
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        contentDescription = name
+    }
+
+    /** Searching radar: still rings + one expanding pulse, own avatar
+     *  sits in the middle (added by caller as overlay sibling). */
+    private inner class RadarView : View(this@MainActivity) {
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat()
+            color = hairline
+        }
+        private val pulse = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
+            color = sky
+        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f; val cy = height / 2f
+            val maxR = minOf(width, height) / 2f - dp(4)
+            for (f in listOf(0.38f, 0.68f, 1f))
+                canvas.drawCircle(cx, cy, maxR * f, ring)
+            if (state.lookForPassengers && isAttachedToWindow) {
+                // 2.4 s pulse, phase from wall clock so a refresh
+                // rebuild doesn't restart the animation visibly.
+                val phase = (System.currentTimeMillis() % 2400) / 2400f
+                pulse.alpha = ((1f - phase) * 160).toInt()
+                canvas.drawCircle(cx, cy, maxR * (0.2f + 0.8f * phase), pulse)
+                postInvalidateDelayed(50)
             }
         }
-        list.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        list.setPadding(dp(8), dp(4), dp(8), dp(16))
-        list.clipToPadding = false
-        content.addView(list)
+    }
+
+    private fun radarBlock(sizeDp: Int): LinearLayout {
+        val frame = android.widget.FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+                .apply { gravity = Gravity.CENTER_HORIZONTAL }
+        }
+        frame.addView(RadarView().apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT)
+        })
+        frame.addView(avatarView(state.myLabel, state.avatarColorIndex,
+            44, 16f).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                dp(44), dp(44), Gravity.CENTER)
+        })
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(frame)
+        }
+    }
+
+    // AirDrop-style nearby: radar while searching, avatar circles pop
+    // in, tap to message. No code needed unless they show a lock.
+    private fun buildPassengerList() {
+        val nearby = state.passengers.filter { it.nearby }
+            .sortedBy { it.label }
+        val recent = state.passengers.filter { !it.nearby }
+            .sortedByDescending { it.lastSeenMs }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val flow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(24))
+        }
+        flow.addView(TextView(this).apply {
+            text = "Nearby"; textSize = 28f; setTextColor(ink)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(20), dp(12), dp(20), dp(2))
+        })
+        flow.addView(note(if (nearby.isEmpty())
+            "Searching for people nearby… keep PlaneChat open with " +
+                "Bluetooth on. No internet, no account."
+            else "Tap a person to message — no code needed" +
+                if (nearby.any { it.privateRequired })
+                    ", unless they show 🔒." else "."))
+        flow.addView(radarBlock(if (nearby.isEmpty()) 200 else 132))
+        if (!state.lookForPassengers)
+            flow.addView(note("Looking is off in Settings — turn on " +
+                "\"Look for nearby passengers\" to find people."))
+        if (nearby.isNotEmpty()) {
+            // Avatar grid: 3 across on a phone, more on wide screens.
+            val cols = maxOf(3, resources.displayMetrics.widthPixels / dp(112))
+            for (row in nearby.chunked(cols)) {
+                val rowView = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(12), dp(8), dp(12), dp(0))
+                }
+                for (p in row) rowView.addView(nearbyCell(p))
+                flow.addView(rowView)
+            }
+        }
+        if (recent.isNotEmpty()) {
+            flow.addView(heading("Recent"))
+            for (p in recent) {
+                val preview = state.messages
+                    .lastOrNull { it.passengerId == p.id }?.body
+                    ?: p.statusText
+                flow.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), dp(8))
+                    isClickable = true; isFocusable = true
+                    contentDescription = "Message ${p.label}"
+                    addView(avatarView(p.label,
+                        Profile.derivedIndex(p.id), 44, 16f))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, 0, 0)
+                        addView(TextView(this@MainActivity).apply {
+                            text = p.label +
+                                if (p.privateRequired) "  🔒" else ""
+                            textSize = 16f; setTextColor(ink)
+                            typeface = Typeface.DEFAULT_BOLD
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            text = preview; textSize = 13f
+                            setTextColor(muted); maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                    })
+                    setOnClickListener { openThread(p) }
+                })
+            }
+        }
+        scroll.addView(flow)
+        content.addView(scroll)
+    }
+
+    private fun nearbyCell(p: Passenger): LinearLayout {
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(dp(104),
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            isClickable = true; isFocusable = true
+            contentDescription = "Message ${p.label}, " +
+                Profile.signalLabel(p.signalDbm, true)
+            setOnClickListener { openThread(p) }
+        }
+        cell.addView(avatarView(p.label, Profile.derivedIndex(p.id),
+            72, 26f))
+        cell.addView(TextView(this).apply {
+            text = p.label + if (p.privateRequired) " 🔒" else ""
+            textSize = 14f; setTextColor(ink)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(6), 0, 0)
+        })
+        cell.addView(TextView(this).apply {
+            text = Profile.signalLabel(p.signalDbm, true)
+            textSize = 11f; setTextColor(muted)
+            gravity = Gravity.CENTER; maxLines = 1
+        })
+        if (seenNearbyIds.add(p.id)) {
+            // AirDrop pop-in: springy scale + fade, once per arrival.
+            cell.alpha = 0f; cell.scaleX = 0.6f; cell.scaleY = 0.6f
+            cell.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(380)
+                .setInterpolator(
+                    android.view.animation.OvershootInterpolator(1.6f))
+                .start()
+        }
+        return cell
+    }
+
+    private fun openThread(p: Passenger) {
+        selectedId = p.id; inThread = true; refresh()
+        // Private people stay gated: ask for their key up front (the
+        // thread still opens if cancelled; sending re-checks).
+        if (p.privateRequired && !gate.hasPeerVerifier(p.id))
+            ensureProof(p) { }
     }
 
     private fun buildThread() {
@@ -356,8 +597,11 @@ class MainActivity : Activity() {
             contentDescription = "Back to chats"
             setOnClickListener { inThread = false; refresh() }
         })
+        top.addView(avatarView(p.label, Profile.derivedIndex(p.id),
+            36, 14f))
         top.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@MainActivity).apply {
@@ -366,7 +610,8 @@ class MainActivity : Activity() {
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             })
             addView(TextView(this@MainActivity).apply {
-                text = p.statusText + if (p.privateRequired) "  ·  🔒 needs their key" else ""
+                text = Profile.signalLabel(p.signalDbm, p.nearby) +
+                    if (p.privateRequired) "  ·  🔒 needs their key" else ""
                 textSize = 12f; setTextColor(muted)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             })
@@ -388,8 +633,9 @@ class MainActivity : Activity() {
                     "\n${m.stateText}" else ""
                 textSize = 15f
                 setTextColor(if (m.mine) Color.WHITE else ink)
-                setBackgroundColor(if (m.mine) sky else bubbleIn)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                // iMessage bubble: blue mine, grey theirs, 18dp round.
+                background = rounded(if (m.mine) sky else bubbleIn, 18)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
             }
             bubble.maxWidth = minOf(dp(560),
                 (resources.displayMetrics.widthPixels * 0.78f).toInt())
@@ -427,6 +673,8 @@ class MainActivity : Activity() {
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
+            background = rounded(Color.WHITE, 20, hairline)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -434,7 +682,8 @@ class MainActivity : Activity() {
         val sendButton = Button(this).apply {
             text = "Send"; isAllCaps = false; touchTarget()
             minimumWidth = dp(72)
-            setBackgroundColor(sky); setTextColor(Color.WHITE)
+            background = rounded(sky, 20); setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
             setOnClickListener {
                 val body = composer.text.toString().trim()
                 if (body.isNotEmpty()) { composer.text.clear(); send(p, body) }
@@ -477,18 +726,42 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(24))
         }
         flow.addView(heading("You"))
-        flow.addView(note("Your name nearby (id ${state.myId}):"))
-        val labelBox = EditText(this).apply { setText(state.myLabel); settingsRow() }
-        flow.addView(labelBox)
-        flow.addView(Button(this).apply {
-            text = "Save name"; isAllCaps = false; settingsRow()
-            setOnClickListener {
-                state.myLabel = labelBox.text.toString().trim()
-                    .ifEmpty { "Passenger" }
-                router.myLabel = state.myLabel
-                save(); statusView.text = "You are now ${state.myLabel}"
-            }
+        flow.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(groupedBg, 16)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(16), dp(4), dp(16), dp(4))
+            layoutParams = lp
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            addView(avatarView(state.myLabel, state.avatarColorIndex,
+                52, 20f))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = state.myLabel; textSize = 18f
+                    setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = if (gate.enabled)
+                        "🔒 Private — key required to message you"
+                        else "Anyone nearby can message you"
+                    textSize = 13f; setTextColor(muted)
+                })
+            })
         })
+        flow.addView(Button(this).apply {
+            text = "Edit profile…"; isAllCaps = false; settingsRow()
+            setTextColor(sky)
+            setOnClickListener { showProfileSheet(firstOpen = false) }
+        })
+        flow.addView(note("Your id is ${state.myId}. Your name is what " +
+            "people nearby see; your avatar colour is saved on this " +
+            "phone (other phones show a colour from your id)."))
         flow.addView(heading("Nearby"))
         flow.addView(CheckBox(this).apply {
             text = "Be visible + pass messages on (host)"; settingsRow()
@@ -568,6 +841,210 @@ class MainActivity : Activity() {
         }
         scroll.addView(flow)
         content.addView(scroll)
+    }
+
+
+    // ---------- first-open / edit profile (Liquid Glass sheet) ----------
+    // Username, avatar initials+colour, optional private mode with an
+    // optional 5-digit key (blank = generate, or keep current when
+    // editing). Persisted in encrypted state; edit later in Settings.
+    private fun showProfileSheet(firstOpen: Boolean) {
+        var chosenColor = state.avatarColorIndex
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            // Liquid Glass: near-opaque white, big radius, hairline.
+            background = rounded(Color.argb(242, 255, 255, 255), 28,
+                hairline)
+            setPadding(dp(24), dp(20), dp(24), dp(16))
+        }
+        sheet.addView(TextView(this).apply {
+            text = if (firstOpen) "Welcome to PlaneChat" else "Your profile"
+            textSize = 22f; setTextColor(ink)
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        })
+        sheet.addView(TextView(this).apply {
+            text = "Pick the name people nearby will see. " +
+                "No account, nothing leaves this phone except your name."
+            textSize = 13f; setTextColor(muted); gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(16))
+        })
+        val preview = avatarView(state.myLabel, chosenColor, 84, 32f)
+        sheet.addView(preview)
+        val nameBox = EditText(this).apply {
+            hint = "Your name (e.g. Caspar · 14A)"
+            setText(if (firstOpen && state.myLabel == "Passenger") ""
+                else state.myLabel)
+            filters = arrayOf(InputFilter.LengthFilter(40))
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            background = rounded(groupedBg, 12)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            minimumHeight = dp(52)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(16), 0, dp(12)); layoutParams = lp
+        }
+        sheet.addView(nameBox)
+        fun refreshPreview() {
+            preview.text = Profile.initials(
+                nameBox.text.toString().ifBlank { "?" })
+            preview.background = circle(Profile.colorAt(chosenColor))
+        }
+        nameBox.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = refreshPreview()
+            override fun beforeTextChanged(s: CharSequence?, a: Int,
+                                           b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int,
+                                       b: Int, c: Int) {}
+        })
+        // Colour swatches (two rows of four).
+        val swatches = mutableListOf<TextView>()
+        fun refreshSwatches() {
+            swatches.forEachIndexed { i, v ->
+                v.background = circle(Profile.colorAt(i),
+                    if (i == chosenColor) ink else null, 3)
+                v.text = if (i == chosenColor) "✓" else ""
+            }
+        }
+        for (rowStart in listOf(0, 4)) {
+            val rowView = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            for (i in rowStart until rowStart + 4) {
+                val sw = TextView(this).apply {
+                    gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD; textSize = 16f
+                    contentDescription =
+                        "Avatar colour ${Profile.colorNames[i]}"
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                        .apply { setMargins(dp(6), dp(4), dp(6), dp(4)) }
+                    setOnClickListener {
+                        chosenColor = i; refreshPreview(); refreshSwatches()
+                    }
+                }
+                swatches.add(sw); rowView.addView(sw)
+            }
+            sheet.addView(rowView)
+        }
+        refreshSwatches(); refreshPreview()
+        val privateSwitch = Switch(this).apply {
+            text = "Private mode — require my key"
+            isChecked = gate.enabled; touchTarget()
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(12), 0, 0); layoutParams = lp
+        }
+        sheet.addView(privateSwitch)
+        val keyBox = EditText(this).apply {
+            hint = if (gate.enabled)
+                "5-digit key (blank keeps current)"
+                else "5-digit key (optional — blank generates one)"
+            inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(5))
+            gravity = Gravity.CENTER; textSize = 18f
+            background = rounded(groupedBg, 12)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            minimumHeight = dp(52)
+            isEnabled = privateSwitch.isChecked
+            alpha = if (isEnabled) 1f else 0.4f
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(8), 0, 0); layoutParams = lp
+        }
+        sheet.addView(keyBox)
+        privateSwitch.setOnCheckedChangeListener { _, on ->
+            keyBox.isEnabled = on; keyBox.alpha = if (on) 1f else 0.4f
+        }
+        sheet.addView(TextView(this).apply {
+            text = "Off: anyone nearby can message you, no code. " +
+                "On: only people you give the key to."
+            textSize = 12f; setTextColor(muted); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        val error = TextView(this).apply {
+            setTextColor(Color.rgb(255, 59, 48)); gravity = Gravity.CENTER
+            minimumHeight = dp(20)
+        }
+        sheet.addView(error)
+        val dialog = AlertDialog.Builder(this).setView(sheet).create()
+        dialog.setCancelable(!firstOpen)
+        dialog.setCanceledOnTouchOutside(!firstOpen)
+        val saveButton = Button(this).apply {
+            text = if (firstOpen) "Start chatting" else "Save profile"
+            isAllCaps = false; touchTarget(); textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(sky, 14); setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+            lp.setMargins(0, dp(8), 0, 0); layoutParams = lp
+            setOnClickListener {
+                val name = nameBox.text.toString().trim()
+                val key = keyBox.text.toString().trim()
+                when {
+                    name.isEmpty() ->
+                        error.text = "Pick a name first."
+                    privateSwitch.isChecked && key.isNotEmpty() &&
+                        !PrivateKeyGate.isKeyFormat(key) ->
+                        error.text = "Key must be exactly 5 digits."
+                    else -> {
+                        state.myLabel = name
+                        state.avatarColorIndex = chosenColor
+                        state.profileChosen = true
+                        router.myLabel = name
+                        var generated: String? = null
+                        if (privateSwitch.isChecked) {
+                            when {
+                                key.isNotEmpty() -> gate.setMyKey(key)
+                                !gate.enabled -> {
+                                    generated = PrivateKeyGate.generateKey()
+                                    gate.setMyKey(generated!!)
+                                }
+                            }
+                        } else if (gate.enabled) gate.disable()
+                        syncingKeySwitch = true
+                        keySwitch?.isChecked = gate.enabled
+                        syncingKeySwitch = false
+                        save(); dialog.dismiss()
+                        if (firstOpen) startBleOnce()
+                        router.reHelloAll(); refresh()
+                        statusView.text = "You are now $name"
+                        // Generated key is shown once (share code too).
+                        generated?.let { showGeneratedKey(it) }
+                    }
+                }
+            }
+        }
+        sheet.addView(saveButton)
+        if (!firstOpen) sheet.addView(Button(this).apply {
+            text = "Cancel"; isAllCaps = false; touchTarget()
+            setTextColor(sky); background = ColorDrawable(Color.TRANSPARENT)
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.window?.setBackgroundDrawable(
+            ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        // Sheet springs up like a Liquid Glass card.
+        sheet.alpha = 0f; sheet.translationY = dp(40).toFloat()
+        sheet.animate().alpha(1f).translationY(0f).setDuration(320)
+            .setInterpolator(
+                android.view.animation.DecelerateInterpolator())
+            .start()
+    }
+
+    private fun showGeneratedKey(key: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Your private key")
+            .setMessage("Your key is:  $key\nShare code:  " +
+                "${gate.shareCode(key)}\n\nGive it face-to-face to " +
+                "people who may message you. Shown only this once; " +
+                "only a verifier is stored.")
+            .setPositiveButton("Done", null).show()
     }
 
     // ---------- private gate ----------

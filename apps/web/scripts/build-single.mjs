@@ -4,8 +4,9 @@
 // https, open in Bluefy (iOS) or Chrome/Edge. deploy/ is a separate
 // static drop for Vercel (index + manifest + service worker + icons).
 // Size-optimised for iPhone/Bluefy: generated CSS/JS is minified
-// (comments/blank lines/indent stripped); source stays readable.
-// No duplicate web/ mirror. Edit apps/web source, never generated.
+// by the tokenizer below (strings/templates/regex kept verbatim,
+// whitespace/comments dropped); source stays readable. The repo-root
+// index.html is the same deploy drop. Edit apps/web source only.
 
 import {
   readFileSync, writeFileSync, mkdirSync, cpSync, existsSync,
@@ -54,10 +55,119 @@ function assertNoNameCollisions(parts) {
 
 const minCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/\s+/g, " ").replace(/\s*([{}:;,>])\s*/g, "$1")
-  .replace(/;}/g, "}").trim();
-const minJs = (s) => s.replace(/\/\*[^*]*\*\//g, "").split("\n")
-  .filter((l) => !/^\s*\/\//.test(l) && l.trim())
-  .map((l) => l.replace(/^\s+/, "")).join("\n");
+  .replace(/;}/g, "}").replace(/(^|[:\s(,])0\./g, "$1.")
+  .replace(/\b0(px|em|rem)\b/g, "0").trim();
+// Tokenizer minifier: keeps string/template/regex literals verbatim,
+// drops comments and whitespace that the grammar does not need.
+// No identifier mangling, so generated code stays debuggable.
+const REGEX_AFTER = new Set(["return", "typeof", "case", "delete",
+  "void", "in", "of", "instanceof", "new", "throw", "else", "do",
+  "yield", "await"]);
+const OPERATORS = [">>>=", "**=", "&&=", "||=", "??=", "...", "===",
+  "!==", ">>>", "<<=", ">>=", "**", "=>", "==", "!=", "<=", ">=",
+  "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=",
+  "&=", "|=", "^=", "<<", ">>"];
+function scanQuoted(s, i) { // ' or " string starting at i
+  const q = s[i];
+  for (i += 1; i < s.length; i += 1) {
+    if (s[i] === "\\") i += 1;
+    else if (s[i] === q) return i + 1;
+  }
+  throw new Error("unterminated string in minify");
+}
+function scanTemplate(s, i) { // `...${...}...` starting at i
+  for (i += 1; i < s.length; i += 1) {
+    if (s[i] === "\\") i += 1;
+    else if (s[i] === "`") return i + 1;
+    else if (s[i] === "$" && s[i + 1] === "{") {
+      let depth = 1;
+      for (i += 2; i < s.length && depth; i += 1) {
+        const c = s[i];
+        if (c === "'" || c === '"') i = scanQuoted(s, i) - 1;
+        else if (c === "`") i = scanTemplate(s, i) - 1;
+        else if (c === "{") depth += 1;
+        else if (c === "}") depth -= 1;
+      }
+      i -= 1;
+    }
+  }
+  throw new Error("unterminated template in minify");
+}
+function scanRegex(s, i) { // /.../flags starting at i
+  let inClass = false;
+  for (i += 1; i < s.length; i += 1) {
+    const c = s[i];
+    if (c === "\\") i += 1;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) {
+      i += 1;
+      while (/[a-z]/i.test(s[i] || "")) i += 1;
+      return i;
+    } else if (c === "\n") break;
+  }
+  throw new Error("unterminated regex in minify");
+}
+function minJs(s) {
+  const tokens = [];
+  let prev = null; // {kind, text}
+  const push = (kind, text) => {
+    tokens.push(text);
+    prev = { kind, text };
+  };
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (/\s/.test(c)) { i += 1; continue; }
+    if (c === "/" && s[i + 1] === "/") {
+      while (i < s.length && s[i] !== "\n") i += 1;
+      continue;
+    }
+    if (c === "/" && s[i + 1] === "*") {
+      const end = s.indexOf("*/", i + 2);
+      if (end < 0) throw new Error("unterminated comment in minify");
+      i = end + 2;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      const end = scanQuoted(s, i);
+      push("string", s.slice(i, end)); i = end; continue;
+    }
+    if (c === "`") {
+      const end = scanTemplate(s, i);
+      push("string", s.slice(i, end)); i = end; continue;
+    }
+    if (/[A-Za-z_$]/.test(c)) {
+      let end = i + 1;
+      while (/[\w$]/.test(s[end] || "")) end += 1;
+      push("word", s.slice(i, end)); i = end; continue;
+    }
+    if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(s[i + 1] || ""))) {
+      const m = s.slice(i).match(
+        /^(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)/);
+      push("word", m[0]); i += m[0].length; continue;
+    }
+    if (c === "/" && (!prev || prev.kind === "punct" &&
+        ![")", "]", "}", "++", "--"].includes(prev.text) ||
+        prev.kind === "word" && REGEX_AFTER.has(prev.text))) {
+      const end = scanRegex(s, i);
+      push("string", s.slice(i, end)); i = end; continue;
+    }
+    const op = OPERATORS.find((o) => s.startsWith(o, i)) || c;
+    push("punct", op); i += op.length;
+  }
+  let out = "";
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t === ";" && tokens[i + 1] === "}") continue;
+    const last = out[out.length - 1] || "";
+    if (last && ((/[\w$]/.test(last) && /[\w$]/.test(t[0])) ||
+        (last === "+" && t[0] === "+") || (last === "-" && t[0] === "-") ||
+        (last === "/" && (t[0] === "/" || t[0] === "*")) ||
+        (last === "<" && t[0] === "!"))) out += " ";
+    out += t;
+  }
+  return out;
+}
 
 export function buildSingleFile() {
   const version = JSON.parse(read("package.json")).version;
@@ -74,7 +184,9 @@ export function buildSingleFile() {
   html = html
     .replace(/<link rel="manifest"[^>]*>\n/, "")
     .replace(/<link rel="icon"[^>]*>\n/, "")
-    .replace(/<link rel="apple-touch-icon"[^>]*>\n/, "");
+    .replace(/<link rel="apple-touch-icon"[^>]*>\n/, "")
+    .replace(/<!--[^]*?-->/g, "").replace(/>\s+</g, "><")
+    .replace(/\s{2,}/g, " ");
   const cssLinks = CSS_ORDER
     .map((rel) => `<link rel="stylesheet" href="${rel}">`).join("\n");
   if (!html.includes(cssLinks)) throw new Error("css links not found");
@@ -84,11 +196,11 @@ export function buildSingleFile() {
   html = html.replace(scriptTag,
     `<script>\n"use strict";\n(() => {\n${js}\n})();\n</script>`);
 
-  html = html.replace(/>\s+</g, "><").replace(/\n\s*\n/g, "\n");
-  const banner = `<!--\n  PlaneChat (single-file release) v${version}\n` +
-    `  Generated by apps/web/scripts/build-single.mjs — do not edit.\n` +
-    `  No external requests. Open over https in Bluefy (iOS) or\n` +
-    `  Chrome/Edge. iOS Safari has no Web Bluetooth.\n-->\n`;
+
+  const banner = `<!-- PlaneChat v${version} single-file. ` +
+    `Generated, do not edit. No external requests. ` +
+    `Bluefy/Chrome; Safari has no Web Bluetooth. -->
+`;
   html = html.replace("<!DOCTYPE html>", `<!DOCTYPE html>\n${banner}`);
   if (/https?:\/\//.test(html)) {
     throw new Error("single file must contain no external URLs");
@@ -120,6 +232,7 @@ function main() {
     '<link rel="icon" href="icons/icon.svg" type="image/svg+xml">\n' +
     '<link rel="apple-touch-icon" href="icons/icon-192.png">');
   writeFileSync(path.join(deploy, "index.html"), deployIndex);
+  writeFileSync(path.join(repoRoot, "index.html"), deployIndex);
   writeFileSync(path.join(deploy, "SHA256SUMS"),
     `${sha256(deployIndex)}  index.html\n`);
   for (const rel of ["manifest.webmanifest", "sw.js", "vercel.json"]) {

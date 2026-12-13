@@ -53,6 +53,7 @@ class NearbyBle(private val context: Context, private val router: MeshRouter) {
     private val guestLinks = mutableMapOf<String, BluetoothGatt>()
     private val guestInboxs = mutableMapOf<String, BluetoothGattCharacteristic>()
     private val connecting = mutableSetOf<String>()
+    private val lastRssi = mutableMapOf<String, Int>()
 
     init { router.sendPacket = { linkId, packet -> sendPacket(linkId, packet) } }
 
@@ -225,6 +226,10 @@ class NearbyBle(private val context: Context, private val router: MeshRouter) {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
             val linkId = "guest:${device.address}"
+            // Report signal on every advertisement (also once linked,
+            // so closeness stays live); router maps link -> peer.
+            lastRssi[linkId] = result.rssi
+            router.noteLinkSignal(linkId, result.rssi)
             synchronized(connecting) {
                 if (linkId in guestLinks || !connecting.add(linkId)) return
             }
@@ -276,6 +281,7 @@ class NearbyBle(private val context: Context, private val router: MeshRouter) {
                 }
             }
             router.linkUp(linkId, 182) // refined by onMtuChanged
+            lastRssi[linkId]?.let { router.noteLinkSignal(linkId, it) }
         }
         @Deprecated("pre-33 callback")
         override fun onCharacteristicChanged(gatt: BluetoothGatt,

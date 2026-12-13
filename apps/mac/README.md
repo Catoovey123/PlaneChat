@@ -1,9 +1,21 @@
 # PlaneChat — macOS
 
-Offline chat for the plane (or anywhere with no signal). Devices find each
-other over Bluetooth Low Energy and exchange messages directly: no server,
-no account, no internet. Someone needs your 5-digit private key to message
-you; share it in person (share code `PLANECHAT1:<peerId>:<5 digits>`).
+Offline chat for the plane (or anywhere with no signal), with an Apple
+Messages feel: SF type, iMessage bubbles, Liquid Glass sheets and
+AirDrop-style nearby discovery. Devices find each other over Bluetooth
+Low Energy and exchange messages directly: no server, no account, no
+internet.
+
+On first open a Liquid Glass sheet asks for your name and avatar colour,
+with private mode off by default: people nearby pop in as avatar circles
+under a searching radar and anyone can tap your name and message you, no
+code. Turn private mode on (in that sheet, or later in Settings > your
+profile) and people need your 5-digit code first — they enter it in the
+chat, it is proved over Bluetooth (AUTH) and never sent or stored; share
+it in person (share code `PLANECHAT1:<peerId>:<5 digits>`). Your profile
+is kept in the encrypted local store; the avatar colour travels as an
+optional `avatarColor` field in hello/chat envelopes, so older senders
+without one just get a stable colour derived from their peer id.
 
 Bundle ID: `com.caspar.planechat.mac` · SwiftUI + CoreBluetooth + CryptoKit · no web views.
 
@@ -19,7 +31,8 @@ JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result),
   for it at the same time (central + peripheral), so two native devices
   in range talk directly, device-to-device. That is the primary path:
   no ESP32, Raspberry Pi or any other hardware is required.
-- **5-digit private key.** Only a PBKDF2-HMAC-SHA256 verifier (60,000
+- **Optional 5-digit private key.** Off unless you turn private mode
+  on. Only a PBKDF2-HMAC-SHA256 verifier (60,000
   iterations) is stored, in the Keychain; hello advertises a public
   salt+challenge and senders attach a per-message SHA-256 proof. The key
   itself is never sent. 5 wrong proofs → 60s cooldown (persisted).

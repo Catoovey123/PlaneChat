@@ -3,50 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>PlaneChat — offline Bluetooth chat</title>
-<meta name="description" content="PlaneChat: offline Bluetooth chat for planes and anywhere without internet. Bluefy on iOS, Chrome elsewhere. No server, no accounts.">
+<title>PlaneChat</title>
+<meta name="description" content="Offline Bluetooth chat. No server, no accounts.">
 <meta name="theme-color" content="#0b1220">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PlaneChat">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header class="topbar">
+<header class="topbar glass">
   <div class="brand">
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>PlaneChat</h1>
-      <p>Offline Bluetooth chat · no server, no accounts</p>
+      <p class="muted small">Offline Bluetooth chat</p>
     </div>
   </div>
-  <span id="netPill" class="pill" role="status">Checking…</span>
+  <button id="profileBtn" type="button" class="profile-btn glass"
+          aria-label="Profile and settings">
+    <span id="profileBtnAvatar" class="avatar" aria-hidden="true">P</span>
+    <span>Profile</span>
+  </button>
 </header>
 
 <main class="layout">
   <aside class="panel side">
     <section>
-      <div class="row between">
-        <h2>Nearby</h2>
-        <span class="tag">Bluetooth</span>
-      </div>
+      <h2>Nearby</h2>
       <p id="bleSupport" class="muted">Checking for Web Bluetooth…</p>
       <p class="muted small">
-        This page connects <em>out</em> to a nearby native
-        PlaneChat app (BLE central; web is secondary). A web page
-        cannot advertise itself, so phone-to-phone chat needs the
-        native app — this page talks via that app, which can relay.
-        Keep this page in the foreground.
+        Tap a person to message — no code needed, unless private.
+        Web is Bluetooth central only and cannot advertise itself:
+        people appear once a nearby native app (or its relay)
+        reports them. Keep this page in the foreground.
       </p>
-      <label class="field">
-        <span>Your name</span>
-        <input id="nameInput" type="text" maxlength="64" autocomplete="off">
-      </label>
+      <div id="radar" class="radar searching">
+        <span class="ring r1" aria-hidden="true"></span>
+        <span class="ring r2" aria-hidden="true"></span>
+        <span class="ring r3" aria-hidden="true"></span>
+        <div id="peerList" class="nearby-grid"></div>
+        <p id="radarHint" class="muted small" role="status">
+          Searching for nearby people…</p>
+      </div>
       <div class="row wrap">
-        <button id="pairBtn" type="button" class="primary">Find nearby PlaneChat app</button>
+        <button id="pairBtn" type="button" class="primary">Find nearby people</button>
         <button id="reconnectBtn" type="button" disabled>Reconnect</button>
         <button id="disconnectBtn" type="button" disabled>Disconnect</button>
       </div>
@@ -55,9 +57,8 @@
         <span>Show all BLE devices (testing)</span>
       </label>
       <p id="bleStatus" class="muted" role="status">Not paired yet.</p>
-      <ul id="grantedList" class="peers"></ul>
-      <ul id="peerList" class="peers"></ul>
-      <ul id="bleLog" class="log" aria-label="Bluetooth log"></ul>
+      <div id="grantedList" class="nearby-grid"></div>
+      <ul id="bleLog" class="log" aria-label="Log"></ul>
     </section>
 
     <section class="divider">
@@ -71,7 +72,7 @@
         <button id="privateRotateBtn" type="button" disabled>Rotate</button>
       </p>
       <label class="field">
-        <span>Share code (a QR code should encode exactly this text)</span>
+        <span>Share code</span>
         <input id="privateShareCode" type="text" readonly
                placeholder="Turn private mode on for a share code">
       </label>
@@ -83,10 +84,9 @@
       </label>
       <button id="peerCodeSaveBtn" type="button">Save their key</button>
       <p id="privateStatus" class="muted" role="status">Private mode off.</p>
-      <p class="muted small">5 digits is a convenience gate, not strong
-        crypto: wrong keys are rate-limited with a cooldown, and you
-        can rotate, but a determined person in Bluetooth range could
-        guess it.</p>
+      <p class="muted small">5 digits is a convenience gate, not
+        strong crypto — wrong keys are rate-limited, and you can
+        rotate, but someone in range could guess it.</p>
     </section>
 
     <section class="divider">
@@ -101,56 +101,75 @@
 
   <section class="panel chat">
     <div class="row between">
-      <h2 id="chatTitle">Pick a nearby peer</h2>
+      <h2 id="chatTitle">Messages</h2>
       <span id="chatMeta" class="muted small"></span>
     </div>
     <div id="messages" class="messages" aria-live="polite">
-      <p class="muted empty">Connect to a nearby PlaneChat app,
-        then pick a peer — that device, or another phone nearby
-        via its relay directory. Messages queue encrypted while a
-        peer is unreachable and flush on reconnect.</p>
+      <p class="muted empty">Tap a nearby person to message
+        them. Messages queue encrypted while they're unreachable.</p>
     </div>
     <div id="handoffPanel" class="handoff" hidden>
       <p id="handoffTitle" class="handoff-title"></p>
       <p class="muted small">
-        Photos and videos are too big for Bluetooth chat, so
-        PlaneChat hands them to AirDrop / the share sheet instead.
-        It can't confirm the other person received it.
+        Too big for Bluetooth — handed to AirDrop / share sheet.
+        Receipt can't be confirmed.
       </p>
       <div id="handoffActions" class="row wrap"></div>
       <p id="handoffNote" class="muted small" role="status"></p>
       <button id="handoffCancelBtn" type="button">Cancel</button>
     </div>
-    <form id="composer" class="composer">
+    <form id="composer" class="composer glass">
       <button id="attachBtn" type="button"
-              aria-label="Send a photo or video via AirDrop or share sheet"
-              title="Photo/video via AirDrop (Apple) or share sheet">＋</button>
+              aria-label="Send photo/video via PlaneChat AirDrop">＋</button>
       <input id="attachInput" type="file" accept="image/*,video/*"
              class="sr-only" aria-label="Choose a photo or video">
       <label class="sr-only" for="composerInput">Message</label>
       <input id="composerInput" type="text" autocomplete="off"
-             maxlength="4000" placeholder="Message…" disabled>
+             maxlength="4000" placeholder="iMessage…" disabled>
       <button id="sendBtn" type="submit" class="primary" disabled>Send</button>
     </form>
-    <p class="muted small">
-      Photo/video? Tap ＋ — on iPhone/iPad/Mac it runs your
-      “PlaneChat AirDrop” Shortcut or opens the share sheet for
-      AirDrop. One-time Shortcut setup: <code>docs/AIRDROP.md</code>.
-      Android/Windows use Nearby Share / share sheet (not AirDrop).
-    </p>
   </section>
 </main>
 
 <footer class="muted small foot">
-  Bluefy guide: <code>docs/BLUEFY.md</code> · Protocol:
-  <code>docs/PROTOCOL.md</code> · Security:
-  <code>docs/SECURITY.md</code>. Chats, drafts, queue and keys are
-  AES-256-GCM encrypted on this device only. Identity is
-  self-asserted and messages are not end-to-end encrypted over the
-  air. Installable as a PWA where supported (Chrome/Android/desktop);
-  Bluefy and iOS Safari have limited/no service-worker or install
-  support, and Safari has no Web Bluetooth.
+  <code>docs/BLUEFY.md</code> · <code>docs/SECURITY.md</code>.
+  Data is AES-256-GCM encrypted on this device. Identity is
+  self-asserted; not end-to-end encrypted. Safari has no Web
+  Bluetooth — use Bluefy on iPhone.
 </footer>
+
+<div id="profileSheet" class="sheet-backdrop" hidden>
+  <section class="sheet glass" role="dialog" aria-modal="true"
+           aria-labelledby="profileTitle">
+    <div class="grabber" aria-hidden="true"></div>
+    <div id="profileAvatar" class="avatar big" aria-hidden="true">P</div>
+    <h2 id="profileTitle">Choose your username</h2>
+    <p class="muted sub">How nearby people see you. No account.</p>
+    <label class="field">
+      <span>Username</span>
+      <input id="profileName" type="text" maxlength="64"
+             placeholder="Your name">
+    </label>
+    <div id="profileColors" class="swatches" role="group"
+         aria-label="Avatar colour"></div>
+    <label class="check">
+      <input id="profilePrivate" type="checkbox">
+      <span><strong>Private mode</strong> — require my 5-digit
+        key to message me</span>
+    </label>
+    <label class="field">
+      <span>5-digit key (optional)</span>
+      <input id="profileKey" type="text" inputmode="numeric"
+             autocomplete="off" maxlength="5" pattern="[0-9]{5}"
+             placeholder="Leave blank to generate one">
+    </label>
+    <p id="profileHint" class="muted small" role="status"></p>
+    <div class="row">
+      <button id="profileCancel" type="button">Cancel</button>
+      <button id="profileSave" type="button" class="primary">Save</button>
+    </div>
+  </section>
+</div>
 
 <script type="module" src="js/app.js"></script>
 </body>

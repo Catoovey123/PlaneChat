@@ -11,7 +11,10 @@ class Passenger(
     var nearby: Boolean = false, var lastSeenMs: Long = 0,
     var privateRequired: Boolean = false,
     var privateSalt: String? = null,
-    var privateChallenge: String? = null
+    var privateChallenge: String? = null,
+    // Transient BLE signal (dBm) from scanning; never persisted, and
+    // only known for peers we discovered ourselves (not via relay).
+    var signalDbm: Int? = null
 ) {
     val statusText: String get() = if (nearby) "Nearby now"
         else "Not in range — messages wait in your outbox"
@@ -73,9 +76,63 @@ class OutboxItem(
     }
 }
 
+// Profile/avatar helpers, mirrored in Windows Models.cs (same palette,
+// initials and derived colour so a peer looks the same on both). The
+// wire protocol carries only the name, so a peer's circle colour is
+// derived deterministically from their peer id; your own chosen colour
+// is stored locally and shown in your profile/settings preview.
+object Profile {
+    val colorNames = listOf("Sky", "Violet", "Pink", "Orange",
+        "Green", "Teal", "Indigo", "Rose")
+    // ARGB ints (pure Kotlin, no android.graphics dependency).
+    val colors = listOf(0xFF0284C7.toInt(), 0xFF7C3AED.toInt(),
+        0xFFDB2777.toInt(), 0xFFEA580C.toInt(), 0xFF16A34A.toInt(),
+        0xFF0D9488.toInt(), 0xFF4F46E5.toInt(), 0xFFE11D48.toInt())
+    fun colorAt(index: Int): Int =
+        colors[((index % colors.size) + colors.size) % colors.size]
+    fun derivedIndex(peerId: String): Int {
+        var h = 0
+        for (c in peerId) h = h * 31 + c.code
+        return ((h % colors.size) + colors.size) % colors.size
+    }
+    fun initials(name: String): String {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return "?"
+        val first = parts[0].first().uppercaseChar()
+        return if (parts.size > 1)
+            "$first${parts[1].first().uppercaseChar()}" else "$first"
+    }
+    // RSSI -> rough closeness. Distance is a log-distance estimate
+    // (txPower -59 dBm at 1 m, exponent 2); bodies/seats skew it a
+    // lot, so it is always shown with "~" and a word, never as fact.
+    fun signalLabel(dbm: Int?, nearby: Boolean): String {
+        if (!nearby) return "Not in range"
+        if (dbm == null) return "Nearby"
+        val metres = Math.pow(10.0, (-59.0 - dbm) / 20.0)
+        val dist = if (metres < 1.5) "~1 m"
+            else if (metres < 10) "~${Math.round(metres)} m" else "10 m+"
+        val word = when {
+            dbm >= -55 -> "Very close"; dbm >= -67 -> "Close"
+            dbm >= -78 -> "Nearby"; else -> "Far"
+        }
+        val bars = when {
+            dbm >= -55 -> "●●●●"; dbm >= -67 -> "●●●○"
+            dbm >= -78 -> "●●○○"; else -> "●○○○"
+        }
+        return "$bars $word · $dist"
+    }
+    fun signalBucket(dbm: Int?): Int = when {
+        dbm == null -> -1; dbm >= -55 -> 3; dbm >= -67 -> 2
+        dbm >= -78 -> 1; else -> 0
+    }
+}
+
 class AppState {
     var myId: String = Identity.newPassengerId()
     var myLabel: String = "Passenger"
+    // First-open profile sheet completed (name/avatar chosen).
+    var profileChosen: Boolean = false
+    var avatarColorIndex: Int = 0
     val passengers = mutableListOf<Passenger>()
     val messages = mutableListOf<ChatMessage>()
     val outbox = mutableListOf<OutboxItem>()
@@ -92,6 +149,8 @@ class AppState {
 
     fun toJson(): JSONObject {
         val o = JSONObject().put("myId", myId).put("myLabel", myLabel)
+            .put("profileChosen", profileChosen)
+            .put("avatarColorIndex", avatarColorIndex)
             .put("privateModeEnabled", privateModeEnabled)
             .put("myPrivateSalt", myPrivateSalt ?: JSONObject.NULL)
             .put("myPrivateVerifier", myPrivateVerifier ?: JSONObject.NULL)
@@ -113,6 +172,8 @@ class AppState {
             val s = AppState()
             s.myId = o.optString("myId", s.myId)
             s.myLabel = o.optString("myLabel", s.myLabel)
+            s.profileChosen = o.optBoolean("profileChosen")
+            s.avatarColorIndex = o.optInt("avatarColorIndex")
             s.privateModeEnabled = o.optBoolean("privateModeEnabled")
             s.myPrivateSalt = o.optString("myPrivateSalt").ifEmpty { null }
             s.myPrivateVerifier = o.optString("myPrivateVerifier").ifEmpty { null }
