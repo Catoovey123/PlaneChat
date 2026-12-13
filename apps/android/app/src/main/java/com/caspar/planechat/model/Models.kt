@@ -24,11 +24,17 @@ class Passenger(
     }
 }
 
-enum class MessageState { WAITING, SENDING, DELIVERED, HELD_BY_HOST, RECEIVED, FAILED }
+// HANDED_OFF: local note for a photo/video handed to Nearby Share /
+// the share sheet (not AirDrop). Not sent over Bluetooth; receipt is
+// never confirmed. Appended last so existing state names are stable.
+enum class MessageState { WAITING, SENDING, DELIVERED, HELD_BY_HOST, RECEIVED, FAILED, HANDED_OFF }
 
 class ChatMessage(
     var mid: String, var passengerId: String, var body: String,
-    var mine: Boolean, var sentAt: Long, var state: MessageState
+    var mine: Boolean, var sentAt: Long, var state: MessageState,
+    // Handoff kind for HANDED_OFF notes (e.g. "nearby-share").
+    // Optional/backward compatible: absent in older stores -> null.
+    var handoff: String? = null
 ) {
     val stateText: String get() = when (state) {
         MessageState.WAITING -> "Waiting for someone in range"
@@ -37,16 +43,19 @@ class ChatMessage(
         MessageState.HELD_BY_HOST -> "Stored at relay — not delivered yet"
         MessageState.RECEIVED -> ""
         MessageState.FAILED -> "Couldn't send — will retry"
+        MessageState.HANDED_OFF -> "Handed off — PlaneChat can't confirm receipt"
     }
     fun toJson(): JSONObject = JSONObject().put("mid", mid)
         .put("passengerId", passengerId).put("body", body).put("mine", mine)
         .put("sentAt", sentAt).put("state", state.name)
+        .also { if (handoff != null) it.put("handoff", handoff) }
     companion object {
         fun fromJson(o: JSONObject): ChatMessage = ChatMessage(
             o.optString("mid"), o.optString("passengerId"), o.optString("body"),
             o.optBoolean("mine"), o.optLong("sentAt"),
             try { MessageState.valueOf(o.optString("state", "RECEIVED")) }
-            catch (e: Exception) { MessageState.RECEIVED })
+            catch (e: Exception) { MessageState.RECEIVED },
+            o.optString("handoff").ifEmpty { null })
     }
 }
 

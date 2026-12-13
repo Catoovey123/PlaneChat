@@ -1,7 +1,6 @@
 """PlaneChat Python protocol + relay tests.
 
 Run: python3 -m unittest discover -s tests -p 'test_*.py' -v
-Also runs identically from companion/tests/ (same file).
 No Bluetooth hardware: fake centrals speak the real protocol.
 """
 import json
@@ -12,7 +11,7 @@ import unittest
 _HERE = pathlib.Path(__file__).resolve()
 ROOT = next(p for p in _HERE.parents
             if (p / "shared" / "test_vectors.json").exists())
-sys.path.insert(0, str(ROOT / "companion"))
+sys.path.insert(0, str(ROOT / "shared"))
 import protocol as P  # noqa: E402
 
 
@@ -72,7 +71,7 @@ class FakeCentral:
                           to=to, auth=auth)
         return self.send_envelope(P.CHAT, env, frame_bytes=self.att_payload)
 
-    def auth(self, key, salt, challenge, target="companion-1"):
+    def auth(self, key, salt, challenge, target="relay-phone-1"):
         proof = P.private_proof(key, salt, challenge,
                                 f"{target}:{self.peer_id}")
         return self.send_envelope(P.AUTH, {
@@ -84,7 +83,7 @@ def make_core(private_key=None):
     sent, local, logs = {}, [], []
     clock = [1000.0]
     core = P.RelayCore(
-        peer_id="companion-1", name="Companion Pi",
+        peer_id="relay-phone-1", name="Relay Phone",
         send_frame=lambda conn, frame: sent.setdefault(conn, []).append(frame),
         on_local_message=local.append, log=logs.append,
         now=lambda: clock[0], private_key=private_key)
@@ -153,9 +152,9 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(b.welcomes[-1]["kind"], "welcome")
         directory = b.welcomes[-1].get("directory", [])
         self.assertEqual([d["peerId"] for d in directory], ["phone-a1"])
-        a.chat("hello companion")
+        a.chat("hello relay")
         wire(sent, a, b)
-        self.assertEqual(local[-1]["text"], "hello companion")
+        self.assertEqual(local[-1]["text"], "hello relay")
         self.assertEqual(a.acks[-1][1], P.ACK_OK)
 
     def test_relay_live_and_store_forward(self):
@@ -190,7 +189,7 @@ class RelayTests(unittest.TestCase):
         wire(sent, a, b)
         self.assertEqual(b.messages[-1]["text"], "everyone")
 
-    def test_private_companion_gate_and_cooldown(self):
+    def test_private_relay_gate_and_cooldown(self):
         core, sent, local, _logs, clock = make_core(private_key="12345")
         a = FakeCentral(core, "a", "phone-a1", "Caspar")
         a.hello(); wire(sent, a)

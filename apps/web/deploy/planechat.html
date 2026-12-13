@@ -115,6 +115,14 @@ button:focus-visible,input:focus-visible{
 .composer input{flex:1;min-width:0;font:inherit;padding:11px 15px;
                 border:1px solid var(--border);border-radius:999px;
                 background:var(--surface-2);color:var(--text)}
+.handoff{border:1px solid var(--border);border-radius:14px;
+         background:var(--surface-2);padding:12px 14px;margin:10px 0}
+.handoff[hidden]{display:none}
+.handoff-title{margin:0 0 4px;font-weight:650;overflow-wrap:anywhere}
+.msg.handoff-msg{background:var(--surface-2);color:var(--text);
+         border:1px dashed var(--border)}
+#attachBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;
+           line-height:1;border-radius:50%}
 .empty{max-width:44ch}
 .foot{max-width:1120px;margin:0 auto;padding:0 20px 26px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;
@@ -144,17 +152,18 @@ button:focus-visible,input:focus-visible{
       </div>
       <p id="bleSupport" class="muted">Checking for Web Bluetooth…</p>
       <p class="muted small">
-        This page connects <em>out</em> to a PlaneChat companion
-        (BLE central). A web page cannot advertise itself, so two
-        phones chat through a companion relay — phone → companion →
-        phone. Keep this page in the foreground.
+        This page connects <em>out</em> to a nearby native
+        PlaneChat app (BLE central; web is secondary). A web page
+        cannot advertise itself, so phone-to-phone chat needs the
+        native app — this page talks via that app, which can relay.
+        Keep this page in the foreground.
       </p>
       <label class="field">
         <span>Your name</span>
         <input id="nameInput" type="text" maxlength="64" autocomplete="off">
       </label>
       <div class="row wrap">
-        <button id="pairBtn" type="button" class="primary">Find nearby companion</button>
+        <button id="pairBtn" type="button" class="primary">Find nearby PlaneChat app</button>
         <button id="reconnectBtn" type="button" disabled>Reconnect</button>
         <button id="disconnectBtn" type="button" disabled>Disconnect</button>
       </div>
@@ -213,17 +222,39 @@ button:focus-visible,input:focus-visible{
       <span id="chatMeta" class="muted small"></span>
     </div>
     <div id="messages" class="messages" aria-live="polite">
-      <p class="muted empty">Pair a companion, then pick a peer —
-        the companion itself, or another phone nearby via its relay
-        directory. Messages queue encrypted while a peer is
-        unreachable and flush on reconnect.</p>
+      <p class="muted empty">Connect to a nearby PlaneChat app,
+        then pick a peer — that device, or another phone nearby
+        via its relay directory. Messages queue encrypted while a
+        peer is unreachable and flush on reconnect.</p>
+    </div>
+    <div id="handoffPanel" class="handoff" hidden>
+      <p id="handoffTitle" class="handoff-title"></p>
+      <p class="muted small">
+        Photos and videos are too big for Bluetooth chat, so
+        PlaneChat hands them to AirDrop / the share sheet instead.
+        It can't confirm the other person received it.
+      </p>
+      <div id="handoffActions" class="row wrap"></div>
+      <p id="handoffNote" class="muted small" role="status"></p>
+      <button id="handoffCancelBtn" type="button">Cancel</button>
     </div>
     <form id="composer" class="composer">
+      <button id="attachBtn" type="button"
+              aria-label="Send a photo or video via AirDrop or share sheet"
+              title="Photo/video via AirDrop (Apple) or share sheet">＋</button>
+      <input id="attachInput" type="file" accept="image/*,video/*"
+             class="sr-only" aria-label="Choose a photo or video">
       <label class="sr-only" for="composerInput">Message</label>
       <input id="composerInput" type="text" autocomplete="off"
              maxlength="4000" placeholder="Message…" disabled>
       <button id="sendBtn" type="submit" class="primary" disabled>Send</button>
     </form>
+    <p class="muted small">
+      Photo/video? Tap ＋ — on iPhone/iPad/Mac it runs your
+      “PlaneChat AirDrop” Shortcut or opens the share sheet for
+      AirDrop. One-time Shortcut setup: <code>docs/AIRDROP.md</code>.
+      Android/Windows use Nearby Share / share sheet (not AirDrop).
+    </p>
   </section>
 </main>
 
@@ -762,7 +793,10 @@ const AAD = "planechat-state-v1";
 const MAX_PEERS = 50;
 const MAX_MESSAGES_PER_PEER = 500;
 const MAX_QUEUE = 500;
-const STATUSES = ["queued", "sending", "sent", "delivered"];
+// "handoff" = photo/video handed to AirDrop/Shortcut/share sheet.
+// It is never queued or sent over Bluetooth and never "delivered":
+// PlaneChat cannot confirm the other device accepted it.
+const STATUSES = ["queued", "sending", "sent", "delivered", "handoff"];
 
 function emptyState() {
   return {
@@ -797,6 +831,22 @@ function sanitizeState(raw) {
           status: STATUSES.includes(m.status) ? m.status : "delivered",
           via: typeof m.via === "string" ? m.via.slice(0, 64) : null,
           ...(m.storedAtRelay === true ? { storedAtRelay: true } : {}),
+          // Photo/video AirDrop handoff placeholder metadata. The
+          // file itself is never stored in PlaneChat state.
+          ...(m.kind === "media-handoff" ? { kind: "media-handoff" } : {}),
+          ...(m.media && typeof m.media === "object" &&
+              ["photo", "video", "file"].includes(m.media.kind)
+            ? { media: {
+                kind: m.media.kind,
+                name: typeof m.media.name === "string"
+                  ? m.media.name.slice(0, 120) : "",
+                type: typeof m.media.type === "string"
+                  ? m.media.type.slice(0, 64) : "",
+                size: Number.isFinite(m.media.size) && m.media.size >= 0
+                  ? Math.floor(m.media.size) : 0,
+                handoff: ["shortcut", "share"].includes(m.media.handoff)
+                  ? m.media.handoff : "share",
+              } } : {}),
           time: typeof m.time === "string" ? m.time.slice(0, 32) : "",
         }));
     }
@@ -1165,8 +1215,8 @@ function createStore({ storage, deviceCrypto }) {
 // Bluefy on iOS, Chrome/Edge on desktop/Android. iOS Safari has no
 // Web Bluetooth — detectBluetooth() says so and there is no fake
 // fallback transport. A web page cannot advertise, so this connects
-// to a peripheral (companion / native app); two web pages relay via
-// a companion. Spec: docs/PROTOCOL.md.
+// to a peripheral (native app); two web pages relay via
+// a native app relay. Spec: docs/PROTOCOL.md.
 //
 // Injected { bluetooth } so tests drive a mock GATT peripheral.
 
@@ -1187,8 +1237,8 @@ function detectBluetooth({ nav, isSecureContext } = {}) {
     }
     return { available: true, reason: "ok",
       message: isIOS
-        ? "Bluetooth is available (Bluefy). Pair a PlaneChat companion."
-        : "Bluetooth is available. Pair a PlaneChat companion." };
+        ? "Bluetooth is available (Bluefy). Connect to a nearby PlaneChat app."
+        : "Bluetooth is available. Connect to a nearby PlaneChat app." };
   }
   if (isIOS) {
     return { available: false, reason: "ios-no-web-bluetooth",
@@ -1719,7 +1769,7 @@ function createTransport({
       if (epoch === connectEpoch && !isReconnect) setStatus("error");
       throw new Error(
         `Bluetooth connect failed: ${err.message || err}. Check the ` +
-        "companion is on, in range, and advertising PlaneChat.");
+        "their PlaneChat app is open, in range, and advertising.");
     }
     reconnectAttempt = 0;
     setStatus("identifying");
@@ -1758,7 +1808,7 @@ function createTransport({
       setStatus("pairing");
       log(acceptAllDevices
         ? "Opening device picker (all nearby BLE devices)…"
-        : "Opening device picker (PlaneChat companions only)…");
+        : "Opening device picker (PlaneChat apps only)…");
       let dev;
       try {
         dev = await bluetooth.requestDevice(acceptAllDevices
@@ -1769,7 +1819,7 @@ function createTransport({
         setStatus(device?.gatt?.connected ? "ready" : "idle");
         if (err?.name === "NotFoundError") {
           throw new Error(
-            "No device chosen, or no PlaneChat companion is " +
+            "No device chosen, or no PlaneChat app is " +
             "advertising nearby. Check it is on and in range.");
         }
         throw new Error(`Bluetooth pairing failed: ${err.message || err}`);
@@ -1813,7 +1863,7 @@ function createTransport({
     async sendChat({ id, text, to = null, privateTarget = null }) {
       if (!isReady()) throw new Error("Bluetooth peer is not connected");
       if (to && !peer?.relay) {
-        throw new Error("Connected companion does not offer relay; " +
+        throw new Error("Connected app does not offer relay; " +
           "message kept in queue");
       }
       let auth = null;
@@ -1876,9 +1926,164 @@ function createTransport({
   };
 }
 
+// ===== js/airdrop.js =====
+// PlaneChat photo/video handoff.
+//
+// Photos and videos are far too big for BLE chat, so PlaneChat hands
+// them to the operating system instead:
+//   Apple (iPhone/iPad/Mac): the "PlaneChat AirDrop" Shortcut
+//     (shortcuts://run-shortcut) and/or the share sheet, where
+//     AirDrop is the first option. See docs/AIRDROP.md to create
+//     the Shortcut — it takes two minutes, once.
+//   Android/Windows: the system share sheet / Nearby Share.
+//     That is NOT AirDrop and is labelled as such.
+//
+// Honest limits, by design:
+// - A shortcuts:// URL cannot carry the file itself. It can only
+//   start the Shortcut (with text input). So the reliable path for
+//   the actual file is the share sheet (Web Share API with files),
+//   where AirDrop appears on Apple devices. The Shortcut button is
+//   there for people whose Shortcut picks the file itself (e.g.
+//   "Select Photos" -> AirDrop), exactly as Caspar asked.
+// - PlaneChat cannot confirm the other person accepted/received
+//   anything. The in-chat placeholder says "handed off", never
+//   "delivered".
+
+const AIRDROP_SHORTCUT_NAME = "PlaneChat AirDrop";
+
+// shortcuts://run-shortcut?name=PlaneChat%20AirDrop&input=text&text=…
+// `input` is descriptive text only (file name/kind); the file bytes
+// cannot travel through a URL. Returns null for an empty name.
+function buildShortcutUrl(inputText = "", name = AIRDROP_SHORTCUT_NAME) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) return null;
+  const params = new URLSearchParams({ name: cleanName });
+  const text = String(inputText || "").trim().slice(0, 500);
+  if (text) {
+    params.set("input", "text");
+    params.set("text", text);
+  }
+  return `shortcuts://run-shortcut?${params.toString()}`;
+}
+
+function detectPlatform(userAgent = "", maxTouchPoints = 0) {
+  const ua = String(userAgent || "");
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  // iPadOS Safari/Bluefy may report as Macintosh with touch.
+  if (/Macintosh|Mac OS X/i.test(ua)) {
+    return maxTouchPoints > 1 ? "ios" : "mac";
+  }
+  if (/Android/i.test(ua)) return "android";
+  if (/Windows/i.test(ua)) return "windows";
+  return "other";
+}
+
+const isApplePlatform = (platform) =>
+  platform === "ios" || platform === "mac";
+
+// "photo" | "video" | null from a File-like {type, name}.
+function mediaKind(file) {
+  if (!file) return null;
+  const type = String(file.type || "").toLowerCase();
+  if (type.startsWith("image/")) return "photo";
+  if (type.startsWith("video/")) return "video";
+  const name = String(file.name || "").toLowerCase();
+  if (/\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/.test(name)) {
+    return "photo";
+  }
+  if (/\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/.test(name)) return "video";
+  return null;
+}
+
+function formatBytes(size) {
+  const n = Number(size);
+  if (!Number.isFinite(n) || n < 0) return "";
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GB`;
+}
+
+// What the handoff panel should offer, in order. `canShareFiles`
+// is the result of navigator.canShare({files:[file]}) where known.
+function handoffPlan({ platform, canShareFiles = false } = {}) {
+  if (isApplePlatform(platform)) {
+    return {
+      primary: "shortcut",
+      actions: [
+        { id: "shortcut", label: "AirDrop via Shortcut",
+          note: "Runs your “PlaneChat AirDrop” Shortcut. " +
+            "A Shortcut URL can't carry the file, so your Shortcut " +
+            "picks it (setup in docs/AIRDROP.md)." },
+        { id: "share", label: "Share sheet (AirDrop)",
+          note: canShareFiles
+            ? "Sends this exact file to the share sheet — tap AirDrop, then their device."
+            : "This browser can't share files directly; use the Shortcut, or share from Photos/Files.",
+          disabled: !canShareFiles },
+      ],
+    };
+  }
+  if (platform === "android") {
+    return {
+      primary: "share",
+      actions: [
+        { id: "share", label: "Nearby Share / share sheet",
+          note: canShareFiles
+            ? "Android nearby sharing — not AirDrop. The other device needs Nearby Share (or another app in the sheet)."
+            : "This browser can't share files directly; share the file from your gallery/files app instead.",
+          disabled: !canShareFiles },
+      ],
+    };
+  }
+  if (platform === "windows") {
+    return {
+      primary: "share",
+      actions: [
+        { id: "share", label: "Windows share / Nearby sharing",
+          note: canShareFiles
+            ? "Windows nearby sharing — not AirDrop. It only reaches Windows devices with nearby sharing on."
+            : "This browser can't share files directly; right-click the file in Explorer → Share instead (Windows sharing, not AirDrop).",
+          disabled: !canShareFiles },
+      ],
+    };
+  }
+  return {
+    primary: "share",
+    actions: [
+      { id: "share", label: "Share sheet",
+        note: canShareFiles
+          ? "Hand the file to the system share sheet."
+          : "This browser can't share files directly; share it from your files app instead.",
+        disabled: !canShareFiles },
+    ],
+  };
+}
+
+// In-chat placeholder. Says handed off, never delivered: PlaneChat
+// has no way to know whether AirDrop/share was accepted.
+function placeholderText(file, via) {
+  const kind = mediaKind(file) || "file";
+  const name = String(file?.name || "").slice(0, 120);
+  const size = formatBytes(file?.size);
+  const label = kind === "photo" ? "Photo" : kind === "video" ? "Video" : "File";
+  const route = {
+    shortcut: "AirDrop Shortcut",
+    share: "share sheet",
+  }[via] || "handoff";
+  return `${label} handed off via ${route}` +
+    `${name ? `: ${name}` : ""}${size ? ` (${size})` : ""}` +
+    " — PlaneChat can't confirm receipt; check they got it.";
+}
+
+function shortcutInputText(file) {
+  const kind = mediaKind(file) || "file";
+  const name = String(file?.name || "").slice(0, 120);
+  return `PlaneChat ${kind}${name ? `: ${name}` : ""}`;
+}
+
 // ===== js/app.js =====
 // PlaneChat web app — DOM wiring.
-// Real Bluetooth only (Bluefy/Chrome central -> companion/relay).
+// Real Bluetooth only (Bluefy/Chrome central -> native app peripheral).
 // No fake peers, no fake transport: if Bluetooth is
 // unavailable the app says so and messages queue encrypted.
 
@@ -1898,6 +2103,7 @@ function receiptLabel(msg) {
     sending: "Sending…",
     sent: "Sent (Bluetooth)",
     delivered: "Delivered (Bluetooth ack)",
+    handoff: "Handed off — receipt not confirmed",
   }[msg.status] || msg.status;
 }
 
@@ -1907,7 +2113,7 @@ function renderPeers(peers, liveId, activeId) {
     const live = p.id === liveId;
     const pid = escapeHtml(p.id);
     const meta = [
-      p.relay ? "relay companion" : "peer",
+      p.relay ? "relay (native app)" : "peer",
       p.private ? "private · key required" : null,
       p.identified ? "identified" : "unidentified",
       live ? "connected" : "not connected · queues encrypted",
@@ -1929,6 +2135,10 @@ function renderMessages(messages) {
       reconnect.</p>`;
   }
   return messages.map((m) => {
+    if (m.kind === "media-handoff" || m.status === "handoff") {
+      return `<div class="msg out handoff-msg">${escapeHtml(m.text)}
+        <span class="receipt">${escapeHtml(receiptLabel(m))} · ${escapeHtml(m.time || "")}</span></div>`;
+    }
     if (m.dir === "in") {
       return `<div class="msg in">${escapeHtml(m.text)}
         <span class="via">${escapeHtml(m.via || "Bluetooth")} · ${escapeHtml(m.time || "")}</span></div>`;
@@ -1964,6 +2174,10 @@ async function init() {
     chatTitle: $("chatTitle"), chatMeta: $("chatMeta"),
     messages: $("messages"), composer: $("composer"),
     input: $("composerInput"), send: $("sendBtn"),
+    attach: $("attachBtn"), attachInput: $("attachInput"),
+    handoffPanel: $("handoffPanel"), handoffTitle: $("handoffTitle"),
+    handoffActions: $("handoffActions"), handoffNote: $("handoffNote"),
+    handoffCancel: $("handoffCancelBtn"),
   };
 
   const deviceCrypto = createDeviceCrypto();
@@ -2042,7 +2256,7 @@ async function init() {
       .includes(bleState.status);
     els.pair.disabled = !support.available || !ble || busy;
     els.pair.textContent = bleState.hasDevice
-      ? "Find a different companion" : "Find nearby companion";
+      ? "Find a different PlaneChat app" : "Find nearby PlaneChat app";
     els.disconnect.disabled =
       !(bleState.connected || bleState.status === "reconnecting");
     els.reconnect.disabled = !bleState.hasDevice || bleState.connected || busy;
@@ -2087,7 +2301,7 @@ async function init() {
     els.chatMeta.textContent = live
       ? "Bluetooth · connected · delivered = ack"
       : relayTargetFor(activeChatId)
-        ? "Via companion relay · ack = relay has it, not their phone yet"
+        ? "Via relay phone · ack = relay has it, not their phone yet"
         : "Not connected · messages queue encrypted";
     if (record.private) {
       els.chatMeta.textContent += " · private (key required)";
@@ -2356,7 +2570,122 @@ async function init() {
     ble?.refreshPrivateHello().catch(() => {});
   }
 
+  // Photo/video handoff: AirDrop Shortcut / share sheet (Apple),
+  // Nearby Share / share sheet elsewhere. Never over Bluetooth,
+  // never confirmed delivered. See js/airdrop.js + docs/AIRDROP.md.
+  let pendingFile = null;
+  const platform = detectPlatform(
+    navigator.userAgent, navigator.maxTouchPoints || 0);
+  function canShareFile(file) {
+    try {
+      return !!(navigator.canShare && navigator.share &&
+        navigator.canShare({ files: [file] }));
+    } catch { return false; }
+  }
+  function closeHandoff() {
+    pendingFile = null;
+    els.attachInput.value = "";
+    els.handoffPanel.hidden = true;
+    els.handoffActions.innerHTML = "";
+    els.handoffNote.textContent = "";
+  }
+  function addHandoffPlaceholder(file, via) {
+    if (!activeChatId) {
+      log(`Handed off ${file.name} via ${via} (no chat open, ` +
+        "no placeholder added). Receipt not confirmed.");
+      return;
+    }
+    msgsFor(activeChatId).push({
+      id: makeId("media"), dir: "out", kind: "media-handoff",
+      text: placeholderText(file, via), status: "handoff",
+      via: via === "shortcut" ? "AirDrop Shortcut" : "Share sheet",
+      media: {
+        kind: mediaKind(file) || "file",
+        name: String(file.name || "").slice(0, 120),
+        type: String(file.type || "").slice(0, 64),
+        size: Number.isFinite(file.size) ? file.size : 0,
+        handoff: via,
+      },
+      time: nowTime(),
+    });
+    renderChat(); persistSoon();
+  }
+  async function runHandoff(actionId) {
+    const file = pendingFile;
+    if (!file) return;
+    if (actionId === "shortcut") {
+      const url = buildShortcutUrl(shortcutInputText(file));
+      addHandoffPlaceholder(file, "shortcut");
+      log("Opening “PlaneChat AirDrop” Shortcut — pick the " +
+        "photo/video there and AirDrop it. If nothing opens, " +
+        "create the Shortcut first (docs/AIRDROP.md) or use the " +
+        "share sheet.");
+      closeHandoff();
+      // Navigating to shortcuts:// leaves the page in place on
+      // iOS/macOS when the Shortcut exists; Bluefy may block the
+      // scheme, hence the share-sheet fallback above.
+      window.location.href = url;
+      return;
+    }
+    // Share sheet with the exact file (AirDrop on Apple).
+    try {
+      await navigator.share({
+        files: [file],
+        title: `PlaneChat ${mediaKind(file) || "file"}`,
+        text: shortcutInputText(file),
+      });
+      addHandoffPlaceholder(file, "share");
+      log("Share sheet finished — PlaneChat can't confirm " +
+        "whether AirDrop/share was accepted.");
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        els.handoffNote.textContent =
+          "Share cancelled — nothing was handed off.";
+        return; // keep panel open so they can retry/cancel
+      }
+      els.handoffNote.textContent =
+        `Share failed (${err.message}). Try the Shortcut, or ` +
+        "share the file from Photos/Files/gallery instead.";
+      return;
+    }
+    closeHandoff();
+  }
+  function openHandoff(file) {
+    const kind = mediaKind(file);
+    if (!kind) {
+      log("That file isn't a photo or video — PlaneChat only " +
+        "hands off photos/videos this way.");
+      els.attachInput.value = "";
+      return;
+    }
+    pendingFile = file;
+    const plan = handoffPlan({
+      platform, canShareFiles: canShareFile(file) });
+    els.handoffTitle.textContent =
+      `${kind === "photo" ? "Photo" : "Video"}: ${file.name}` +
+      `${formatBytes(file.size) ? ` (${formatBytes(file.size)})` : ""}`;
+    els.handoffActions.innerHTML = plan.actions.map((a) =>
+      `<button type="button" data-handoff="${escapeHtml(a.id)}"` +
+      `${a.id === plan.primary ? ' class="primary"' : ""}` +
+      `${a.disabled ? " disabled" : ""}>${escapeHtml(a.label)}</button>`,
+    ).join("");
+    els.handoffNote.textContent =
+      plan.actions.map((a) => a.note).join(" ");
+    els.handoffPanel.hidden = false;
+    els.handoffPanel.scrollIntoView?.({ block: "nearest" });
+  }
+
   // Wiring
+  els.attach.addEventListener("click", () => els.attachInput.click());
+  els.attachInput.addEventListener("change", () => {
+    const file = els.attachInput.files?.[0];
+    if (file) openHandoff(file);
+  });
+  els.handoffActions.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-handoff]");
+    if (btn && !btn.disabled) runHandoff(btn.dataset.handoff);
+  });
+  els.handoffCancel.addEventListener("click", closeHandoff);
   els.pair.addEventListener("click", async () => {
     if (!ble) return;
     try { await ble.pair({ acceptAllDevices: els.acceptAll.checked }); }

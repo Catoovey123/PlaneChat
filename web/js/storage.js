@@ -13,7 +13,10 @@ const AAD = "planechat-state-v1";
 export const MAX_PEERS = 50;
 export const MAX_MESSAGES_PER_PEER = 500;
 export const MAX_QUEUE = 500;
-const STATUSES = ["queued", "sending", "sent", "delivered"];
+// "handoff" = photo/video handed to AirDrop/Shortcut/share sheet.
+// It is never queued or sent over Bluetooth and never "delivered":
+// PlaneChat cannot confirm the other device accepted it.
+const STATUSES = ["queued", "sending", "sent", "delivered", "handoff"];
 
 export function emptyState() {
   return {
@@ -48,6 +51,22 @@ export function sanitizeState(raw) {
           status: STATUSES.includes(m.status) ? m.status : "delivered",
           via: typeof m.via === "string" ? m.via.slice(0, 64) : null,
           ...(m.storedAtRelay === true ? { storedAtRelay: true } : {}),
+          // Photo/video AirDrop handoff placeholder metadata. The
+          // file itself is never stored in PlaneChat state.
+          ...(m.kind === "media-handoff" ? { kind: "media-handoff" } : {}),
+          ...(m.media && typeof m.media === "object" &&
+              ["photo", "video", "file"].includes(m.media.kind)
+            ? { media: {
+                kind: m.media.kind,
+                name: typeof m.media.name === "string"
+                  ? m.media.name.slice(0, 120) : "",
+                type: typeof m.media.type === "string"
+                  ? m.media.type.slice(0, 64) : "",
+                size: Number.isFinite(m.media.size) && m.media.size >= 0
+                  ? Math.floor(m.media.size) : 0,
+                handoff: ["shortcut", "share"].includes(m.media.handoff)
+                  ? m.media.handoff : "share",
+              } } : {}),
           time: typeof m.time === "string" ? m.time.slice(0, 32) : "",
         }));
     }

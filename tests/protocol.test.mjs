@@ -10,10 +10,6 @@ const vectors = JSON.parse(readFileSync(root + "shared/test_vectors.json", "utf8
 test("shared and web protocol copies are identical", () => {
   assert.equal(readFileSync(root + "shared/protocol.js", "utf8"),
                readFileSync(root + "apps/web/js/protocol.js", "utf8"));
-  assert.equal(readFileSync(root + "shared/protocol.py", "utf8"),
-               readFileSync(root + "companion/protocol.py", "utf8"));
-  assert.equal(readFileSync(root + "shared/planechat_protocol.h", "utf8"),
-               readFileSync(root + "companion/esp32/src/planechat_protocol.h", "utf8"));
   assert.equal(P.SERVICE_UUID, WebP.SERVICE_UUID);
 });
 
@@ -71,7 +67,7 @@ test("chunk + reassemble shuffled, duplicate, missing", () => {
 
 test("hello/chat validation + directory + private block", () => {
   const hello = P.makeHello({
-    kind: "welcome", peerId: "companion-pi-1", name: "Pi",
+    kind: "welcome", peerId: "relay-phone-1", name: "Pi",
     maxFrame: 182, caps: ["relay"],
     private: { required: true, salt: "a".repeat(32),
                challenge: "b".repeat(32) },
@@ -81,7 +77,7 @@ test("hello/chat validation + directory + private block", () => {
                 { peerId: "x", name: "bad" }],
   });
   const v = P.validateHello(hello);
-  assert.equal(v.peerId, "companion-pi-1");
+  assert.equal(v.peerId, "relay-phone-1");
   assert.ok(v.caps.includes("relay") && v.caps.includes("private"));
   assert.equal(v.directory.length, 1);
   assert.equal(v.directory[0].private.salt, "c".repeat(32));

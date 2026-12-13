@@ -23,7 +23,7 @@ constexpr size_t CRC_BYTES = 4;
 constexpr size_t MIN_FRAME_BYTES = 20;
 constexpr size_t MAX_FRAME_BYTES = 1024;
 constexpr size_t MAX_NEGOTIATED_FRAME = 512;
-constexpr size_t MAX_ENVELOPE_BYTES = 20 * 1024;  // ESP32 RAM bound
+constexpr size_t MAX_ENVELOPE_BYTES = 20 * 1024;  // bounded-memory bound
 constexpr uint16_t MAX_CHUNKS = 8192;
 constexpr int MAX_HOPS = 4;
 
@@ -37,7 +37,7 @@ enum AckStatus : uint8_t {
 };
 
 // Private mode constants + cooldown logic mirror JS/Python. Proof
-// verification needs PBKDF2-HMAC-SHA256 + SHA-256 (mbedTLS on ESP32)
+// verification needs PBKDF2-HMAC-SHA256 + SHA-256 (platform crypto)
 // and lives in the sketch, not this dependency-free header.
 constexpr int PRIVATE_PBKDF2_ITERATIONS = 60000;
 constexpr int PRIVATE_MAX_ATTEMPTS = 5;

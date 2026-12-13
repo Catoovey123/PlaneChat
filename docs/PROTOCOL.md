@@ -1,7 +1,8 @@
 # PlaneChat Protocol v1
 
-**This document is the contract.** Web, companion, and every native
-app (`apps/ios`, `apps/mac`, `apps/android`, `apps/windows`) must
+**This document is the contract.** Every native app
+(`apps/ios`, `apps/mac`, `apps/android`, `apps/windows` — primary,
+phone-to-phone) and the web app (secondary) must
 match it byte-for-byte. Reference codecs:
 [`../shared/protocol.js`](../shared/protocol.js),
 [`../shared/protocol.py`](../shared/protocol.py),
@@ -20,12 +21,15 @@ Bluetooth Low Energy only, no server, no accounts.
   Bluetooth cannot advertise, in any browser. iOS Safari has no Web
   Bluetooth at all.
 - A **peripheral** advertises the PlaneChat service and accepts
-  centrals: a companion (Raspberry Pi / ESP32), or a native app.
-- Two web pages therefore cannot message each other directly. They
-  chat through a **relay peripheral**:
-  `phone A ─BLE─ companion ─BLE─ phone B`, with store-and-forward
-  when B is away. Native apps may be peripheral + central at once
-  and can talk phone-to-phone where the OS allows.
+  centrals: a native PlaneChat app, or optionally one ESP32
+  relay (`hardware/esp32-relay/`, frame passthrough) for web users.
+- **Native apps are primary**: peripheral + central at once, so
+  two phones talk directly phone-to-phone where the OS allows.
+- The web app is secondary: a web page connects out to a nearby
+  native app, which may relay onward
+  (`web page ─BLE─ native app ─BLE─ phone B`) with
+  store-and-forward when B is away. Two web pages alone cannot
+  message each other.
 - Nearby discovery = the OS/browser device picker (service-filtered),
   previously granted devices where the browser exposes them, and the
   relay **directory** (below). A web page cannot scan silently.
@@ -85,7 +89,7 @@ Rules:
   payload = MTU − 3; iOS typically 182). After hello, send up to
   `min(peer maxFrame, your ATT payload, 512)`. Re-hello if MTU
   changes. Receivers accept frames ≤ 1024 bytes, assembled envelopes
-  ≤ 64 KiB (ESP32: 20 KiB), chat text ≤ 4000 chars.
+  ≤ 64 KiB, chat text ≤ 4000 chars.
 - One envelope in flight per direction per connection
   (stop-and-wait). No ACK in ~4 s → retry whole envelope, same
   messageId, ≤ 3 retries. Receivers dedupe completed messageIds
@@ -103,8 +107,8 @@ Rules:
  "app":"planechat-web","maxFrame":182,
  "caps":["chat","ack","nack","crc32","private"],
  "private":{"required":true,"salt":"<32 hex>","challenge":"<32 hex>"}}
-{"kind":"welcome","v":1,"peerId":"companion-pi-1","name":"Companion Pi",
- "app":"planechat-companion","maxFrame":182,
+{"kind":"welcome","v":1,"peerId":"relay-phone-1","name":"Relay Phone",
+ "app":"planechat-native","maxFrame":182,
  "caps":["chat","ack","nack","crc32","relay","private"],
  "directory":[{"peerId":"phone-8f3ka","name":"Caspar",
                "private":{"required":true,"salt":"<32 hex>",
@@ -113,7 +117,7 @@ Rules:
  "ts":1730000000000,
  "from":{"peerId":"phone-8f3ka","name":"Caspar"},
  "to":"phone-9xk2b","hops":1,"auth":"<64 hex proof, if required>"}
-{"kind":"auth","v":1,"for":"companion-pi-1","from":"phone-8f3ka",
+{"kind":"auth","v":1,"for":"relay-phone-1","from":"phone-8f3ka",
  "proof":"<64 hex>"}
 {"kind":"auth-result","v":1,"ok":true,"reason":null,"retryAfterMs":null}
 ```
@@ -133,7 +137,7 @@ Rules:
   that peerId. `from`/`to`/`hops` omitted for plain direct chat.
 - Relays increment `hops`, drop > 4, preserve end-to-end `id` and
   `auth`, dedupe `(from.peerId, id)`. Store-and-forward bounds
-  (reference): 100/peer (ESP32 32), 1-hour TTL, oldest dropped past
+  (reference): 100/peer, 1-hour TTL, oldest dropped past
   cap, counted in stats — never silent.
 - Caps: `chat ack nack crc32 relay private directory`. Unknown caps
   are ignored.
@@ -175,7 +179,7 @@ crypto**: captured salt+challenge+proof can be brute-forced offline
 
 Identity self-asserted; chat text plaintext on the radio and inside
 a relay unless BLE bonding/link encryption is negotiated (reference
-companions don't require it); at-rest storage on each device is
+relay apps don't require it); at-rest storage on each device is
 encrypted (web: AES-256-GCM, per-device key). Full version:
 [SECURITY.md](SECURITY.md).
 

@@ -195,6 +195,19 @@ final class AppModel: ObservableObject {
         flushQueue()
     }
 
+    /// Record a photo/video AirDrop handoff as a local placeholder in
+    /// the thread. Deliberately NOT queued or sent over Bluetooth and
+    /// never marked delivered: the share sheet / Shortcut gives us no
+    /// receipt, and the peer does not see this note.
+    func recordMediaHandoff(fileName: String, via method: MediaHandoffMethod,
+                            to peer: Peer) {
+        messages.append(ChatMessage(
+            peerID: peer.id,
+            text: MediaHandoff.placeholderText(fileName: fileName, via: method),
+            outgoing: true, state: .handedOff, handoff: method.rawValue))
+        persist()
+    }
+
     private func flushQueue() {
         for id in queue.prune() { updateState(id, .failed) }
         guard bluetooth.hasAnyLink else { persist(); return }

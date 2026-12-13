@@ -5,8 +5,8 @@ Spec: [../docs/PROTOCOL.md](../docs/PROTOCOL.md) — the contract.
 | File | What |
 |---|---|
 | `protocol.js` | Reference JS codec + private gate (copy in `apps/web/js/protocol.js`, must stay identical) |
-| `protocol.py` | Reference Python codec + `RelayCore` (copy in `companion/protocol.py`, identical) |
-| `planechat_protocol.h` | Pure C++ codec + private cooldown logic (copy in `companion/esp32/src/`, identical) |
+| `protocol.py` | Reference Python codec + `RelayCore` (native relay reference) |
+| `planechat_protocol.h` | Pure C++ codec + private cooldown logic (host-tested in `tests/cpp/`) |
 | `test_vectors.json` | CRC-32, frame, and private-mode vectors all suites must pass |
 
 Native apps (`apps/ios|mac|android|windows`) implement the same

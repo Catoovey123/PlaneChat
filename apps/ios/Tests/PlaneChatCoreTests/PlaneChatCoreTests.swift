@@ -151,6 +151,38 @@ final class PlaneChatCoreTests: XCTestCase {
         XCTAssertNil(raw.range(of: Data("secret-ish".utf8)))
     }
 
+    func testShortcutURLIsEncoded() {
+        XCTAssertEqual(MediaHandoff.shortcutURL()?.absoluteString,
+                       "shortcuts://run-shortcut?name=PlaneChat%20AirDrop")
+        XCTAssertEqual(MediaHandoff.shortcutURL(name: "A & B")?.absoluteString,
+                       "shortcuts://run-shortcut?name=A%20%26%20B")
+    }
+
+    func testMediaHandoffPlaceholderNeverClaimsReceipt() {
+        XCTAssertEqual(
+            MediaHandoff.placeholderText(fileName: "IMG_1.jpg", via: .shareSheet),
+            "Photo handed off to AirDrop via share sheet (IMG_1.jpg) — PlaneChat can't confirm receipt")
+        XCTAssertEqual(
+            MediaHandoff.placeholderText(fileName: "clip.mov", via: .shortcut),
+            "Video handed off to AirDrop via Shortcut (clip.mov) — PlaneChat can't confirm receipt")
+        XCTAssertEqual(MediaHandoff.mediaKind(fileName: "a.MP4"), "Video")
+        XCTAssertEqual(MediaHandoff.mediaKind(fileName: "a.heic"), "Photo")
+    }
+
+    func testChatMessageDecodesWithoutHandoffField() throws {
+        // Store written before media handoff existed: no handoff key.
+        let old = Data(#"{"id":"m1","peerID":"b","text":"hi","outgoing":true,"date":0,"state":"sent"}"#.utf8)
+        let decoded = try JSONDecoder().decode(ChatMessage.self, from: old)
+        XCTAssertNil(decoded.handoff)
+        XCTAssertEqual(decoded.state, .sent)
+        let note = ChatMessage(peerID: "b", text: "note", outgoing: true,
+                               state: .handedOff,
+                               handoff: MediaHandoffMethod.shareSheet.rawValue)
+        let roundTripped = try JSONDecoder().decode(
+            ChatMessage.self, from: JSONEncoder().encode(note))
+        XCTAssertEqual(roundTripped, note)
+    }
+
     func testProtocolConstants() {
         XCTAssertEqual(PlaneProtocol.serviceUUID, "706C616E-6563-4841-5400-000000000001")
         XCTAssertEqual(PlaneProtocol.inboxUUID, "706C616E-6563-4841-5400-000000000002")

@@ -1,5 +1,9 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import PlaneChatCore
+#if os(iOS)
+import PhotosUI
+#endif
 
 /// Sleek, minimal, vibrant. One accent gradient, lots of air, no mascots.
 enum Theme {
@@ -192,6 +196,14 @@ struct ChatView: View {
     @EnvironmentObject var model: AppModel
     var peer: Peer
     @State private var draft = ""
+    @State private var pendingMedia: PendingMedia?
+    @State private var handoffError: String?
+    #if os(iOS)
+    @State private var showPhotoPicker = false
+    @State private var pickedItem: PhotosPickerItem?
+    #else
+    @State private var showFileImporter = false
+    #endif
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
@@ -211,6 +223,12 @@ struct ChatView: View {
             }
             Divider()
             HStack(spacing: 10) {
+                Button(action: attachTapped) {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 22)).foregroundStyle(Theme.sky)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Attach photo or video for AirDrop")
                 TextField("Message", text: $draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
@@ -227,11 +245,140 @@ struct ChatView: View {
         .navigationTitle(peer.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItem,
+                      matching: .any(of: [.images, .videos]))
+        .onChange(of: pickedItem) { _, item in loadPicked(item) }
+        #else
+        .fileImporter(isPresented: $showFileImporter,
+                      allowedContentTypes: [.image, .movie],
+                      allowsMultipleSelection: false) { loadImported($0) }
         #endif
+        .sheet(item: $pendingMedia) { media in
+            MediaHandoffSheet(media: media,
+                              onShareSheet: { share(media) },
+                              onShortcut: { runShortcut(media) },
+                              onCancel: { removeTemp(media) })
+        }
+        .alert("Photo/video handoff",
+               isPresented: Binding(get: { handoffError != nil },
+                                    set: { if !$0 { handoffError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(handoffError ?? "")
+        }
     }
     private func send() {
         model.send(text: draft, to: peer)
         draft = ""
+    }
+
+    // MARK: Photo/video AirDrop handoff
+
+    private func attachTapped() {
+        #if os(iOS)
+        showPhotoPicker = true
+        #else
+        showFileImporter = true
+        #endif
+    }
+
+    #if os(iOS)
+    /// Copy the picked photo/video to a temp file so the share sheet
+    /// can be handed the actual file. Note: this loads it as Data, so
+    /// very large videos use a lot of memory (see README).
+    private func loadPicked(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task { @MainActor in
+            defer { pickedItem = nil }
+            let type = item.supportedContentTypes.first
+            let ext = type?.preferredFilenameExtension ?? "jpg"
+            let kind = (type?.conforms(to: .movie) ?? false) ? "video" : "photo"
+            guard let data = try? await item.loadTransferable(type: Data.self) else {
+                handoffError = "Couldn't load that photo or video."
+                return
+            }
+            do {
+                let dir = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("planechat-\(UUID().uuidString)",
+                                            isDirectory: true)
+                try FileManager.default.createDirectory(at: dir,
+                                                        withIntermediateDirectories: true)
+                let url = dir.appendingPathComponent("\(kind).\(ext)")
+                try data.write(to: url)
+                pendingMedia = PendingMedia(url: url)
+            } catch {
+                handoffError = "Couldn't prepare that photo or video for AirDrop."
+            }
+        }
+    }
+    #else
+    /// Copy the chosen file to a temp file (the original is untouched
+    /// and the share sheet keeps working after the security scope ends).
+    private func loadImported(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let source = urls.first else {
+            if case .failure = result {
+                handoffError = "Couldn't open that photo or video."
+            }
+            return
+        }
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        do {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("planechat-\(UUID().uuidString)",
+                                        isDirectory: true)
+            try FileManager.default.createDirectory(at: dir,
+                                                    withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(source.lastPathComponent)
+            try FileManager.default.copyItem(at: source, to: url)
+            pendingMedia = PendingMedia(url: url)
+        } catch {
+            handoffError = "Couldn't prepare that photo or video for AirDrop."
+        }
+    }
+    #endif
+
+    /// Reliable path: the system share sheet gets the actual file.
+    /// The placeholder is recorded only if AirDrop was the activity
+    /// chosen/completed — and still never claims receipt.
+    private func share(_ media: PendingMedia) {
+        ShareSheetPresenter.present(url: media.url) { completed, wasAirDrop in
+            if completed && wasAirDrop {
+                model.recordMediaHandoff(fileName: media.fileName,
+                                         via: .shareSheet, to: peer)
+            } else if completed {
+                handoffError = "Shared via the share sheet, but not AirDrop, so no AirDrop note was added to the chat."
+            }
+            removeTemp(media)
+        }
+    }
+
+    /// Shortcut path: launches "PlaneChat AirDrop" by URL. The file
+    /// bytes cannot travel with the URL, so the shortcut asks for the
+    /// file again; the placeholder notes the handoff, not a delivery.
+    private func runShortcut(_ media: PendingMedia) {
+        ShortcutRunner.run { opened in
+            if opened {
+                model.recordMediaHandoff(fileName: media.fileName,
+                                         via: .shortcut, to: peer)
+            } else {
+                handoffError = "Couldn't open Shortcuts. Use the share sheet instead, or set up the \u{201C}PlaneChat AirDrop\u{201D} shortcut (see README)."
+            }
+            removeTemp(media)
+        }
+    }
+
+    private func removeTemp(_ media: PendingMedia) {
+        #if os(iOS)
+        // Safe once the activity/shortcut launch is done.
+        try? FileManager.default.removeItem(
+            at: media.url.deletingLastPathComponent())
+        #else
+        // Mac: the sharing service may still be reading the temp copy
+        // after a service is chosen, so leave it for the system's
+        // temp-folder cleanup instead of deleting under AirDrop.
+        _ = media
+        #endif
     }
 }
 
@@ -262,6 +409,7 @@ struct MessageBubble: View {
         case .delivered: return "Delivered"
         case .failed: return "Couldn't deliver"
         case .received: return ""
+        case .handedOff: return "Handed off — PlaneChat can't confirm receipt"
         }
     }
 }

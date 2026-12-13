@@ -116,6 +116,25 @@ namespace PlaneChat
                 PrivateKeyGate.TryParseShareCode(gate.ShareCode("13579"),
                     out string pid, out string key) &&
                 pid == state.MyId && key == "13579");
+            // Media handoff: not AirDrop, never claims receipt.
+            Check("handoff label is not AirDrop",
+                MediaHandoff.ShareLabel ==
+                    "Windows Share / nearby sharing (not AirDrop)");
+            Check("handoff placeholder photo",
+                MediaHandoff.PlaceholderText(@"C:\pics\IMG_1.jpg") ==
+                    "Photo handed off to Windows Share / nearby sharing " +
+                    "via Explorer (not AirDrop) (IMG_1.jpg) — PlaneChat " +
+                    "can't confirm receipt");
+            Check("handoff placeholder video",
+                MediaHandoff.PlaceholderText(@"C:\pics\clip.MOV")
+                    .StartsWith("Video handed off"));
+            Check("handoff photo/video detection",
+                MediaHandoff.IsPhotoOrVideo("a.png") &&
+                MediaHandoff.IsPhotoOrVideo("a.mp4") &&
+                !MediaHandoff.IsPhotoOrVideo("a.pdf"));
+            Check("handoff explorer select args",
+                MediaHandoff.ExplorerSelectArguments(@"C:\pics\IMG_1.jpg") ==
+                    "/select,\"C:\\pics\\IMG_1.jpg\"");
             Console.WriteLine(ok ? "ALL PASS" : "FAILURES");
             return ok;
         }

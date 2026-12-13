@@ -1,10 +1,12 @@
 package com.caspar.planechat
 
+import com.caspar.planechat.media.MediaHandoff
 import com.caspar.planechat.protocol.AssemblyStatus
 import com.caspar.planechat.protocol.FrameType
 import com.caspar.planechat.protocol.PacketAssembler
 import com.caspar.planechat.protocol.PlaneChatProtocol
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -85,5 +87,22 @@ class PlaneChatProtocolTest {
             PrivateKeyGate.proofHex(verifier,
                 "ffeeddccbbaa99887766554433221100",
                 "companion-pi-1:phone-8f3ka"))
+    }
+
+    @Test fun mediaHandoffIsNotAirDropAndNeverClaimsReceipt() {
+        assertEquals("Nearby Share / share sheet (not AirDrop)",
+            MediaHandoff.CHOOSER_TITLE)
+        assertEquals(
+            "Photo handed off to Nearby Share / share sheet (not AirDrop) " +
+                "(IMG_1.jpg) — PlaneChat can't confirm receipt",
+            MediaHandoff.placeholderText("IMG_1.jpg", "image/jpeg"))
+        assertEquals(
+            "Video handed off to Nearby Share / share sheet (not AirDrop) " +
+                "(clip.mp4) — PlaneChat can't confirm receipt",
+            MediaHandoff.placeholderText("clip.mp4", "video/mp4"))
+        assertTrue(MediaHandoff.isPhotoOrVideo("image/png"))
+        assertTrue(MediaHandoff.isPhotoOrVideo("video/quicktime"))
+        assertFalse(MediaHandoff.isPhotoOrVideo("application/pdf"))
+        assertFalse(MediaHandoff.isPhotoOrVideo(null))
     }
 }

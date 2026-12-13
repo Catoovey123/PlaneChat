@@ -1,7 +1,9 @@
 # PlaneChat for Windows
 
 Native C# WinForms app for chatting with nearby passengers over
-Bluetooth LE — no internet, no account. Zero HTML/WebView, zero NuGet
+Bluetooth LE — no internet, no account. Native device-to-device BLE
+(peripheral + central) is the primary path: no ESP32, Raspberry Pi
+or any other hardware is required. Zero HTML/WebView, zero NuGet
 packages. Sleek minimal UI: nearby passengers, conversation, outbox,
 settings, private mode.
 
@@ -29,6 +31,23 @@ settings, private mode.
   in Settings, share code `PLANECHAT1:<peerId>:<key>` face-to-face.
   To message a private passenger, enter their key/share code once;
   only a verifier is cached in encrypted storage.
+
+## Photos/videos: Windows Share / nearby sharing (not AirDrop)
+
+Chat is text-only over Bluetooth; media never travels over BLE, and
+Windows has no AirDrop. Click **Attach** in a chat and pick a
+photo/video. `DataTransferManager` from WinForms needs HWND COM
+interop (`IDataTransferManagerInterop`) that is unverified in this
+uncompiled-on-Linux codebase, so instead of faking a share sheet,
+PlaneChat opens Explorer with the file selected and tells you the
+rest honestly: right-click it (Windows 11: the Share button) >
+**Share > Nearby sharing**, then pick the person. Nearby sharing
+must be enabled in Settings > System > Nearby sharing, and the
+other device must support it. A local placeholder appears in the
+thread ("Photo handed off to Windows Share / nearby sharing via
+Explorer (not AirDrop) — PlaneChat can't confirm receipt"); it is
+stored only on this PC, is not sent to the peer, and is never marked
+delivered.
 
 ## Protocol
 
@@ -74,7 +93,7 @@ then `publish\PlaneChat.exe --selftest`.
 
 ```
 PlaneChat.csproj  Program.cs (--selftest)  MainForm.cs  Models.cs
-PrivateKeyGate.cs
+PrivateKeyGate.cs  MediaHandoff.cs (photo/video share handoff, not AirDrop)
 Protocol/PlaneChatProtocol.cs   <- wire constants + codec (align here)
 Protocol/MeshRouter.cs          hello/directory / relay / store-and-forward
 Ble/NearbyBle.cs                host advertise + guest discovery (WinRT)

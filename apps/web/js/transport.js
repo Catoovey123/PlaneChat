@@ -3,8 +3,8 @@
 // Bluefy on iOS, Chrome/Edge on desktop/Android. iOS Safari has no
 // Web Bluetooth — detectBluetooth() says so and there is no fake
 // fallback transport. A web page cannot advertise, so this connects
-// to a peripheral (companion / native app); two web pages relay via
-// a companion. Spec: docs/PROTOCOL.md.
+// to a peripheral (native app); two web pages relay via
+// a native app relay. Spec: docs/PROTOCOL.md.
 //
 // Injected { bluetooth } so tests drive a mock GATT peripheral.
 
@@ -35,8 +35,8 @@ export function detectBluetooth({ nav, isSecureContext } = {}) {
     }
     return { available: true, reason: "ok",
       message: isIOS
-        ? "Bluetooth is available (Bluefy). Pair a PlaneChat companion."
-        : "Bluetooth is available. Pair a PlaneChat companion." };
+        ? "Bluetooth is available (Bluefy). Connect to a nearby PlaneChat app."
+        : "Bluetooth is available. Connect to a nearby PlaneChat app." };
   }
   if (isIOS) {
     return { available: false, reason: "ios-no-web-bluetooth",
@@ -567,7 +567,7 @@ export function createTransport({
       if (epoch === connectEpoch && !isReconnect) setStatus("error");
       throw new Error(
         `Bluetooth connect failed: ${err.message || err}. Check the ` +
-        "companion is on, in range, and advertising PlaneChat.");
+        "their PlaneChat app is open, in range, and advertising.");
     }
     reconnectAttempt = 0;
     setStatus("identifying");
@@ -606,7 +606,7 @@ export function createTransport({
       setStatus("pairing");
       log(acceptAllDevices
         ? "Opening device picker (all nearby BLE devices)…"
-        : "Opening device picker (PlaneChat companions only)…");
+        : "Opening device picker (PlaneChat apps only)…");
       let dev;
       try {
         dev = await bluetooth.requestDevice(acceptAllDevices
@@ -617,7 +617,7 @@ export function createTransport({
         setStatus(device?.gatt?.connected ? "ready" : "idle");
         if (err?.name === "NotFoundError") {
           throw new Error(
-            "No device chosen, or no PlaneChat companion is " +
+            "No device chosen, or no PlaneChat app is " +
             "advertising nearby. Check it is on and in range.");
         }
         throw new Error(`Bluetooth pairing failed: ${err.message || err}`);
@@ -661,7 +661,7 @@ export function createTransport({
     async sendChat({ id, text, to = null, privateTarget = null }) {
       if (!isReady()) throw new Error("Bluetooth peer is not connected");
       if (to && !peer?.relay) {
-        throw new Error("Connected companion does not offer relay; " +
+        throw new Error("Connected app does not offer relay; " +
           "message kept in queue");
       }
       let auth = null;

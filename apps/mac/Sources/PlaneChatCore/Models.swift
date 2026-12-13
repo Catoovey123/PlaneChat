@@ -108,6 +108,9 @@ public struct Peer: Codable, Identifiable, Equatable, Hashable {
 
 public enum MessageState: String, Codable {
     case queued, sending, sent, delivered, failed, received
+    /// Local note for a photo/video handed to AirDrop/Shortcut/share
+    /// sheet. Not sent over Bluetooth; receipt is never confirmed.
+    case handedOff
 }
 
 public struct ChatMessage: Codable, Identifiable, Equatable {
@@ -117,10 +120,15 @@ public struct ChatMessage: Codable, Identifiable, Equatable {
     public var outgoing: Bool
     public var date: Date
     public var state: MessageState
+    /// MediaHandoffMethod raw value for handedOff notes. Optional so
+    /// stores written before media handoff still decode (nil).
+    public var handoff: String?
     public init(id: String = UUID().uuidString, peerID: String, text: String,
-                outgoing: Bool, date: Date = Date(), state: MessageState) {
+                outgoing: Bool, date: Date = Date(), state: MessageState,
+                handoff: String? = nil) {
         self.id = id; self.peerID = peerID; self.text = text
         self.outgoing = outgoing; self.date = date; self.state = state
+        self.handoff = handoff
     }
 }
 

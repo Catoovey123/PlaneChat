@@ -5,9 +5,9 @@ shared/protocol.js and shared/planechat_protocol.h; shared test
 vectors pin all three to identical bytes.
 
 Roles: centrals (web page in Bluefy/Chrome, native apps) connect to
-a peripheral (companion / native app). Two web pages cannot talk
+a peripheral (native app). Two web pages cannot talk
 directly — Web Bluetooth cannot advertise — so they relay through a
-companion: phone -> companion -> phone, store-and-forward included.
+native app relay: web -> native app -> phone, store-and-forward.
 """
 
 from __future__ import annotations
@@ -302,7 +302,7 @@ def validate_hello(env):
     }
 
 
-def make_hello(peer_id, name, max_frame, caps=(), app="planechat-companion",
+def make_hello(peer_id, name, max_frame, caps=(), app="planechat-native",
                kind="welcome", private=None, directory=None):
     base = ["chat", "ack", "nack", "crc32"]
     caps_list = list(dict.fromkeys(
@@ -478,7 +478,7 @@ class RelayCore:
 
     Adapter calls connect/receive/disconnect/tick and provides
     send_frame(conn_id, bytes). on_local_message(msg) gets chat
-    addressed to the companion itself. log(str) is metadata only —
+    addressed to the relay app itself. log(str) is metadata only —
     never message text.
     """
 
@@ -486,7 +486,7 @@ class RelayCore:
                  log=lambda _line: None, now=time.monotonic,
                  ack_timeout_s=4.0, max_retries=3,
                  store_ttl_s=3600.0, max_stored_per_peer=100,
-                 app="planechat-companion", private_key=None):
+                 app="planechat-native", private_key=None):
         if not sanitize_peer_id(peer_id):
             raise ValueError("peer_id must be 4-64 chars of [A-Za-z0-9._-]")
         self.peer_id = peer_id
@@ -693,7 +693,7 @@ class RelayCore:
     def send_local(self, text, to="*", msg_id=None, auth=None):
         self._local_counter += 1
         env = make_chat(
-            msg_id or f"companion-{int(self._now() * 1000)}-{self._local_counter}",
+            msg_id or f"relay-{int(self._now() * 1000)}-{self._local_counter}",
             text[:MAX_TEXT_CHARS],
             from_={"peerId": self.peer_id, "name": self.name},
             to=to, auth=auth)

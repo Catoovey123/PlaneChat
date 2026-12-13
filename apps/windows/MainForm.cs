@@ -4,6 +4,7 @@
 // No sample people or chats: empty state until someone announces nearby.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -219,7 +220,16 @@ namespace PlaneChat
                 FlatStyle = FlatStyle.Flat, BackColor = Sky, ForeColor = Color.White };
             send.FlatAppearance.BorderSize = 0;
             send.Click += (s, e) => _ = SendAsync();
+            var attach = new Button { Text = "Attach", Dock = DockStyle.Left,
+                Width = 72, FlatStyle = FlatStyle.Flat, BackColor = Color.White,
+                ForeColor = Sky, AccessibleName =
+                    "Attach photo or video for Windows Share / nearby sharing (not AirDrop)" };
+            attach.FlatAppearance.BorderColor = Hairline;
+            attach.Click += (s, e) => AttachMedia();
+            // Docking is processed in reverse add order: attach (left)
+            // and send (right) claim their edges, composer fills.
             bar.Controls.Add(_composer); bar.Controls.Add(send);
+            bar.Controls.Add(attach);
             right.Controls.Add(_thread); right.Controls.Add(bar);
             right.Controls.Add(_threadSub); right.Controls.Add(_threadTitle);
             panel.Controls.Add(right); panel.Controls.Add(_passengerList);
@@ -451,6 +461,72 @@ namespace PlaneChat
             Save(); RefreshAll();
         }
 
+        // ---- photo/video handoff (Windows Share / nearby sharing) ----
+        // Windows has no AirDrop, and DataTransferManager from WinForms
+        // needs HWND COM interop (IDataTransferManagerInterop) that is
+        // unverified here. Honest fallback: pick the file, then open
+        // Explorer with it selected so the user can right-click >
+        // Share (Windows 11: the Share button) > Nearby sharing.
+        // The placeholder is a local note, never sent to the peer and
+        // never a delivery claim.
+        private void AttachMedia()
+        {
+            var p = Find(_selectedId);
+            if (p == null)
+            {
+                _status.Text = "Pick a passenger first";
+                return;
+            }
+            string path;
+            using (var dialog = new OpenFileDialog
+            {
+                Title = "Choose a photo or video — " + MediaHandoff.ShareLabel,
+                Filter = MediaHandoff.FileDialogFilter,
+                Multiselect = false,
+                CheckFileExists = true
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                path = dialog.FileName;
+            }
+            if (!MediaHandoff.IsPhotoOrVideo(path))
+            {
+                MessageBox.Show(this, "Pick a photo or video.", "PlaneChat");
+                return;
+            }
+            var choice = MessageBox.Show(this,
+                "PlaneChat chat is text-only over Bluetooth, and Windows " +
+                "has no AirDrop.\n\nOpen Explorer with this file selected? " +
+                "Then right-click it (Windows 11: use the Share button) " +
+                "and choose Share > Nearby sharing, and pick the person. " +
+                "Nearby sharing must be on in Settings > System > " +
+                "Nearby sharing.\n\nPlaneChat can't confirm they " +
+                "received it.",
+                MediaHandoff.ShareLabel,
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+            if (choice != DialogResult.OK) return;
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe",
+                    MediaHandoff.ExplorerSelectArguments(path))
+                    { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "Couldn't open Explorer: " + ex.Message;
+                return;
+            }
+            _state.Messages.Add(new ChatMessage
+            {
+                Mid = Identity.NewMessageId(), PassengerId = p.Id,
+                Body = MediaHandoff.PlaceholderText(path), Mine = true,
+                SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                State = MessageState.HandedOff,
+                Handoff = MediaHandoff.HandoffKind
+            });
+            Save(); RefreshAll();
+        }
+
         private void QueueIt(ChatMessage msg, string reason)
         {
             if (_state.Outbox.Any(o => o.Mid == msg.Mid)) return;
@@ -496,7 +572,7 @@ namespace PlaneChat
             foreach (var o in _state.Outbox)
                 _outboxList.Items.Add("To " + (Find(o.ToId)?.Label ?? o.ToId) +
                     "  ·  " + o.Reason + "  ·  tries " + o.Attempts);
-            _outboxList.Items.Add(Stored here for absent passengers: " + _router.StoredCount);
+            _outboxList.Items.Add("Stored here for absent passengers: " + _router.StoredCount);
             RefreshThread();
         }
 

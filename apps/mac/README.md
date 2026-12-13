@@ -17,8 +17,8 @@ JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result),
 
 - **Discovery, both roles.** Advertises the PlaneChat service and scans
   for it at the same time (central + peripheral), so two native devices
-  in range talk directly; relay directory entries from a companion also
-  appear in Nearby.
+  in range talk directly, device-to-device. That is the primary path:
+  no ESP32, Raspberry Pi or any other hardware is required.
 - **5-digit private key.** Only a PBKDF2-HMAC-SHA256 verifier (60,000
   iterations) is stored, in the Keychain; hello advertises a public
   salt+challenge and senders attach a per-message SHA-256 proof. The key
@@ -30,6 +30,52 @@ JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result),
   the wire messageId, NACK-triggered resend, 1-hour TTL, duplicate
   suppression with re-ACK. ACK status 2 (stored at relay) is shown as
   sent-not-delivered, never as delivered.
+
+## Photos/videos via AirDrop (handoff)
+
+Chat is text-only over Bluetooth; media never travels over BLE. Click
+the photo button in a chat, pick a photo/video (file importer,
+images/movies only), then:
+
+- **AirDrop via share sheet (recommended)** — the reliable path. The
+  system sharing picker (`NSSharingServicePicker`) is handed the
+  actual file; choose AirDrop and the person inside it.
+- **Run "PlaneChat AirDrop" Shortcut** — launches your shortcut via
+  `shortcuts://run-shortcut?name=PlaneChat%20AirDrop`. A URL-run
+  shortcut **cannot receive the file bytes**, so it will ask you to
+  choose the file again. It also can't tell PlaneChat whether the
+  shortcut exists or ran.
+
+Either way a local placeholder appears in the thread ("Photo handed
+off to AirDrop via share sheet/Shortcut — PlaneChat can't confirm
+receipt"). It is stored only on this Mac, is not sent to the peer,
+and is never marked delivered: AirDrop gives PlaneChat no receipt.
+On Mac the placeholder is recorded when you choose AirDrop in the
+picker (the transfer itself isn't observable); choosing another
+service, or cancelling, adds no AirDrop placeholder. The picked file
+is copied to a temp folder first (original untouched; the copy is
+left for macOS temp cleanup so AirDrop is never deleted under), and
+the sandbox entitlement allows reading only files you pick.
+
+### Set up the "PlaneChat AirDrop" shortcut (once, in Shortcuts)
+
+1. Open **Shortcuts**, create a new shortcut, and name it exactly
+   **PlaneChat AirDrop**.
+2. In the shortcut's settings/details: enable receiving input from
+   the share sheet / quick actions as available, set it to receive
+   **Files, Images and Media**, and set **If there's no input** to
+   **Ask For** — this is what makes the URL-launched shortcut ask
+   you to pick the photo/video, since PlaneChat can't pass it the
+   file.
+3. Add the **Share** action, with **Shortcut Input** as what it
+   shares. There is no direct "AirDrop" action in Shortcuts: Share
+   opens the share sheet, where you choose **AirDrop** and the
+   person.
+4. Run it once from Shortcuts to grant any prompts, then use the
+   Shortcut button in PlaneChat.
+
+Exact wording of the receive/no-input options varies by macOS
+version. The same shortcut name works on iPhone/iPad.
 
 ## Honest limits
 

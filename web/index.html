@@ -35,17 +35,18 @@
       </div>
       <p id="bleSupport" class="muted">Checking for Web Bluetooth…</p>
       <p class="muted small">
-        This page connects <em>out</em> to a PlaneChat companion
-        (BLE central). A web page cannot advertise itself, so two
-        phones chat through a companion relay — phone → companion →
-        phone. Keep this page in the foreground.
+        This page connects <em>out</em> to a nearby native
+        PlaneChat app (BLE central; web is secondary). A web page
+        cannot advertise itself, so phone-to-phone chat needs the
+        native app — this page talks via that app, which can relay.
+        Keep this page in the foreground.
       </p>
       <label class="field">
         <span>Your name</span>
         <input id="nameInput" type="text" maxlength="64" autocomplete="off">
       </label>
       <div class="row wrap">
-        <button id="pairBtn" type="button" class="primary">Find nearby companion</button>
+        <button id="pairBtn" type="button" class="primary">Find nearby PlaneChat app</button>
         <button id="reconnectBtn" type="button" disabled>Reconnect</button>
         <button id="disconnectBtn" type="button" disabled>Disconnect</button>
       </div>
@@ -104,17 +105,39 @@
       <span id="chatMeta" class="muted small"></span>
     </div>
     <div id="messages" class="messages" aria-live="polite">
-      <p class="muted empty">Pair a companion, then pick a peer —
-        the companion itself, or another phone nearby via its relay
-        directory. Messages queue encrypted while a peer is
-        unreachable and flush on reconnect.</p>
+      <p class="muted empty">Connect to a nearby PlaneChat app,
+        then pick a peer — that device, or another phone nearby
+        via its relay directory. Messages queue encrypted while a
+        peer is unreachable and flush on reconnect.</p>
+    </div>
+    <div id="handoffPanel" class="handoff" hidden>
+      <p id="handoffTitle" class="handoff-title"></p>
+      <p class="muted small">
+        Photos and videos are too big for Bluetooth chat, so
+        PlaneChat hands them to AirDrop / the share sheet instead.
+        It can't confirm the other person received it.
+      </p>
+      <div id="handoffActions" class="row wrap"></div>
+      <p id="handoffNote" class="muted small" role="status"></p>
+      <button id="handoffCancelBtn" type="button">Cancel</button>
     </div>
     <form id="composer" class="composer">
+      <button id="attachBtn" type="button"
+              aria-label="Send a photo or video via AirDrop or share sheet"
+              title="Photo/video via AirDrop (Apple) or share sheet">＋</button>
+      <input id="attachInput" type="file" accept="image/*,video/*"
+             class="sr-only" aria-label="Choose a photo or video">
       <label class="sr-only" for="composerInput">Message</label>
       <input id="composerInput" type="text" autocomplete="off"
              maxlength="4000" placeholder="Message…" disabled>
       <button id="sendBtn" type="submit" class="primary" disabled>Send</button>
     </form>
+    <p class="muted small">
+      Photo/video? Tap ＋ — on iPhone/iPad/Mac it runs your
+      “PlaneChat AirDrop” Shortcut or opens the share sheet for
+      AirDrop. One-time Shortcut setup: <code>docs/AIRDROP.md</code>.
+      Android/Windows use Nearby Share / share sheet (not AirDrop).
+    </p>
   </section>
 </main>
 

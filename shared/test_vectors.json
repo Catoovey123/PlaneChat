@@ -1,5 +1,5 @@
 {
-  "comment": "PlaneChat protocol v1 shared vectors. JS tests/, Python tests/, C++ companion/esp32/host_test.cpp must all pass on this file. Spec: docs/PROTOCOL.md.",
+  "comment": "PlaneChat protocol v1 shared vectors. JS tests/, Python tests/, C++ tests/cpp/host_test.cpp must all pass on this file. Spec: docs/PROTOCOL.md.",
   "crc32": [
     {
       "input": "",
@@ -64,9 +64,9 @@
     "key": "12345",
     "salt": "00112233445566778899aabbccddeeff",
     "challenge": "ffeeddccbbaa99887766554433221100",
-    "context": "companion-pi-1:phone-8f3ka",
+    "context": "relay-phone-1:phone-8f3ka",
     "iterations": 60000,
     "verifier": "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d",
-    "proof": "2232781180178d72df416fa87c7454cb21dd76af45f635634b9f10d43684a3ef"
+    "proof": "69edb6c7add7a74b82df5385d218fcbfef4a6c1fa25b470470203a6f08555b54"
   }
 }

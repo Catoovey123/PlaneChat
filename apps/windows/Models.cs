@@ -22,7 +22,11 @@ namespace PlaneChat
         public override string ToString() => Label;
     }
 
-    public enum MessageState { Waiting, Sending, Delivered, HeldByHost, Received, Failed }
+    // HandedOff: local note for a photo/video handed to Windows Share /
+    // nearby sharing via Explorer (not AirDrop). Not sent over
+    // Bluetooth; receipt is never confirmed. Appended last so the
+    // numeric values of existing states in stored JSON stay stable.
+    public enum MessageState { Waiting, Sending, Delivered, HeldByHost, Received, Failed, HandedOff }
 
     public sealed class ChatMessage
     {
@@ -32,6 +36,9 @@ namespace PlaneChat
         public bool Mine { get; set; }
         public long SentAt { get; set; }
         public MessageState State { get; set; }
+        // Handoff kind for HandedOff notes (e.g. "windows-share-explorer").
+        // Optional/backward compatible: absent in older stores -> null.
+        public string Handoff { get; set; }
         public string StateText => State switch
         {
             MessageState.Waiting => "Waiting for someone in range",
@@ -39,6 +46,7 @@ namespace PlaneChat
             MessageState.Delivered => "Delivered",
             MessageState.HeldByHost => "Stored at relay — not delivered yet",
             MessageState.Received => "",
+            MessageState.HandedOff => "Handed off — PlaneChat can't confirm receipt",
             _ => "Couldn't send — will retry"
         };
     }

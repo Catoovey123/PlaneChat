@@ -29,7 +29,7 @@ isn't protected:
   only if they don't know the key).
 - **No end-to-end encryption over the air.** Text is plaintext on
   the radio unless BLE bonding/link encryption is negotiated
-  (reference companions don't require it) and plaintext inside a
+  (reference relay apps don't require it) and plaintext inside a
   relay + its store (RAM only; reboot drops it). Broadcast-notify
   stacks (BlueZ) let a modified client in range read relayed text;
   clients drop others' frames without ACKing, so routing is right

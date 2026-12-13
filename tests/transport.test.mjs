@@ -72,8 +72,8 @@ function mockPeripheral({ privateKey = null, dropFirstChunk = false,
     const env = P.decodeEnvelope(result.payload);
     if (frame.type === P.TYPE.HELLO) {
       sendEnvelope(P.TYPE.WELCOME, P.makeHello({
-        kind: "welcome", peerId: "companion-test-1", name: "Test Pi",
-        app: "planechat-companion", maxFrame: 182,
+        kind: "welcome", peerId: "relay-phone-1", name: "Test Phone",
+        app: "planechat-native", maxFrame: 182,
         caps: relay ? ["relay"] : [],
         private: privateKey
           ? { required: true, salt, challenge } : null,
@@ -83,7 +83,7 @@ function mockPeripheral({ privateKey = null, dropFirstChunk = false,
     }
     if (frame.type === P.TYPE.AUTH) {
       const res = gate
-        ? await gate.attempt(env.proof, `companion-test-1:${env.from}`)
+        ? await gate.attempt(env.proof, `relay-phone-1:${env.from}`)
         : { ok: true };
       authed = res.ok;
       authAttempts.push(res);
@@ -97,7 +97,7 @@ function mockPeripheral({ privateKey = null, dropFirstChunk = false,
       const msg = P.validateChat(env);
       if (privateKey && !authed) {
         const res = await gate.attempt(msg?.auth,
-          `companion-test-1:${msg?.from?.peerId}:${msg?.id}`);
+          `relay-phone-1:${msg?.from?.peerId}:${msg?.id}`);
         if (!res.ok) {
           notify(P.encodeFrame({ type: P.TYPE.ACK,
             messageId: frame.messageId,
@@ -109,7 +109,7 @@ function mockPeripheral({ privateKey = null, dropFirstChunk = false,
       notify(P.encodeFrame({ type: P.TYPE.ACK,
         messageId: frame.messageId,
         payload: P.encodeAckPayload(
-          msg.to && msg.to !== "companion-test-1"
+          msg.to && msg.to !== "relay-phone-1"
             ? P.ACK_STATUS.STORED_AT_RELAY : P.ACK_STATUS.OK) }));
     }
   }
@@ -188,7 +188,7 @@ test("pair, hello/welcome, directory, send + ack, receive", async () => {
   const { transport, messages } = makeTransport(mock);
   const state = await transport.pair();
   assert.equal(state.ready, true);
-  assert.equal(state.peer.peerId, "companion-test-1");
+  assert.equal(state.peer.peerId, "relay-phone-1");
   assert.equal(state.peer.relay, true);
   assert.equal(state.peer.directory[0].peerId, "phone-other-1");
   assert.equal(state.frameBytes, 182);
@@ -203,7 +203,7 @@ test("pair, hello/welcome, directory, send + ack, receive", async () => {
 
   mock.sendEnvelope(P.TYPE.CHAT, P.makeChat({
     id: "in1", text: "hi back",
-    from: { peerId: "companion-test-1", name: "Test Pi" },
+    from: { peerId: "relay-phone-1", name: "Test Phone" },
     to: "phone-test-1",
   }));
   assert.equal(messages.length, 1);
@@ -222,7 +222,7 @@ test("long message chunking + NACK resend", async () => {
   await transport.disconnect();
 });
 
-test("private companion: wrong key rejected, right key accepted", async () => {
+test("private relay app: wrong key rejected, right key accepted", async () => {
   const mock = mockPeripheral({ privateKey: "12345" });
   let key = "99999";
   const events = [];
@@ -259,16 +259,16 @@ test("private self: inbound without proof dropped, with proof delivered", async 
   await transport.pair();
   mock.sendEnvelope(P.TYPE.CHAT, P.makeChat({
     id: "bad1", text: "let me in",
-    from: { peerId: "companion-test-1", name: "Test Pi" },
+    from: { peerId: "relay-phone-1", name: "Test Phone" },
     to: "phone-test-1",
   }));
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(messages.length, 0);
   const auth = await P.privateProof("54321", salt, challenge,
-    "phone-test-1:companion-test-1:good1");
+    "phone-test-1:relay-phone-1:good1");
   mock.sendEnvelope(P.TYPE.CHAT, P.makeChat({
     id: "good1", text: "with key", auth,
-    from: { peerId: "companion-test-1", name: "Test Pi" },
+    from: { peerId: "relay-phone-1", name: "Test Phone" },
     to: "phone-test-1",
   }));
   await new Promise((r) => setTimeout(r, 50));

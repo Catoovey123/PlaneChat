@@ -1,5 +1,5 @@
 // PlaneChat web app — DOM wiring.
-// Real Bluetooth only (Bluefy/Chrome central -> companion/relay).
+// Real Bluetooth only (Bluefy/Chrome central -> native app peripheral).
 // No fake peers, no fake transport: if Bluetooth is
 // unavailable the app says so and messages queue encrypted.
 
@@ -12,6 +12,10 @@ import {
   createDeviceCrypto, createStore, createQueue, emptyState,
   reconcileState, makeId, transition,
 } from "./storage.js";
+import {
+  buildShortcutUrl, detectPlatform, mediaKind, formatBytes,
+  handoffPlan, placeholderText, shortcutInputText,
+} from "./airdrop.js";
 
 export function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({
@@ -28,6 +32,7 @@ export function receiptLabel(msg) {
     sending: "Sending…",
     sent: "Sent (Bluetooth)",
     delivered: "Delivered (Bluetooth ack)",
+    handoff: "Handed off — receipt not confirmed",
   }[msg.status] || msg.status;
 }
 
@@ -37,7 +42,7 @@ export function renderPeers(peers, liveId, activeId) {
     const live = p.id === liveId;
     const pid = escapeHtml(p.id);
     const meta = [
-      p.relay ? "relay companion" : "peer",
+      p.relay ? "relay (native app)" : "peer",
       p.private ? "private · key required" : null,
       p.identified ? "identified" : "unidentified",
       live ? "connected" : "not connected · queues encrypted",
@@ -59,6 +64,10 @@ export function renderMessages(messages) {
       reconnect.</p>`;
   }
   return messages.map((m) => {
+    if (m.kind === "media-handoff" || m.status === "handoff") {
+      return `<div class="msg out handoff-msg">${escapeHtml(m.text)}
+        <span class="receipt">${escapeHtml(receiptLabel(m))} · ${escapeHtml(m.time || "")}</span></div>`;
+    }
     if (m.dir === "in") {
       return `<div class="msg in">${escapeHtml(m.text)}
         <span class="via">${escapeHtml(m.via || "Bluetooth")} · ${escapeHtml(m.time || "")}</span></div>`;
@@ -94,6 +103,10 @@ async function init() {
     chatTitle: $("chatTitle"), chatMeta: $("chatMeta"),
     messages: $("messages"), composer: $("composer"),
     input: $("composerInput"), send: $("sendBtn"),
+    attach: $("attachBtn"), attachInput: $("attachInput"),
+    handoffPanel: $("handoffPanel"), handoffTitle: $("handoffTitle"),
+    handoffActions: $("handoffActions"), handoffNote: $("handoffNote"),
+    handoffCancel: $("handoffCancelBtn"),
   };
 
   const deviceCrypto = createDeviceCrypto();
@@ -172,7 +185,7 @@ async function init() {
       .includes(bleState.status);
     els.pair.disabled = !support.available || !ble || busy;
     els.pair.textContent = bleState.hasDevice
-      ? "Find a different companion" : "Find nearby companion";
+      ? "Find a different PlaneChat app" : "Find nearby PlaneChat app";
     els.disconnect.disabled =
       !(bleState.connected || bleState.status === "reconnecting");
     els.reconnect.disabled = !bleState.hasDevice || bleState.connected || busy;
@@ -217,7 +230,7 @@ async function init() {
     els.chatMeta.textContent = live
       ? "Bluetooth · connected · delivered = ack"
       : relayTargetFor(activeChatId)
-        ? "Via companion relay · ack = relay has it, not their phone yet"
+        ? "Via relay phone · ack = relay has it, not their phone yet"
         : "Not connected · messages queue encrypted";
     if (record.private) {
       els.chatMeta.textContent += " · private (key required)";
@@ -486,7 +499,122 @@ async function init() {
     ble?.refreshPrivateHello().catch(() => {});
   }
 
+  // Photo/video handoff: AirDrop Shortcut / share sheet (Apple),
+  // Nearby Share / share sheet elsewhere. Never over Bluetooth,
+  // never confirmed delivered. See js/airdrop.js + docs/AIRDROP.md.
+  let pendingFile = null;
+  const platform = detectPlatform(
+    navigator.userAgent, navigator.maxTouchPoints || 0);
+  function canShareFile(file) {
+    try {
+      return !!(navigator.canShare && navigator.share &&
+        navigator.canShare({ files: [file] }));
+    } catch { return false; }
+  }
+  function closeHandoff() {
+    pendingFile = null;
+    els.attachInput.value = "";
+    els.handoffPanel.hidden = true;
+    els.handoffActions.innerHTML = "";
+    els.handoffNote.textContent = "";
+  }
+  function addHandoffPlaceholder(file, via) {
+    if (!activeChatId) {
+      log(`Handed off ${file.name} via ${via} (no chat open, ` +
+        "no placeholder added). Receipt not confirmed.");
+      return;
+    }
+    msgsFor(activeChatId).push({
+      id: makeId("media"), dir: "out", kind: "media-handoff",
+      text: placeholderText(file, via), status: "handoff",
+      via: via === "shortcut" ? "AirDrop Shortcut" : "Share sheet",
+      media: {
+        kind: mediaKind(file) || "file",
+        name: String(file.name || "").slice(0, 120),
+        type: String(file.type || "").slice(0, 64),
+        size: Number.isFinite(file.size) ? file.size : 0,
+        handoff: via,
+      },
+      time: nowTime(),
+    });
+    renderChat(); persistSoon();
+  }
+  async function runHandoff(actionId) {
+    const file = pendingFile;
+    if (!file) return;
+    if (actionId === "shortcut") {
+      const url = buildShortcutUrl(shortcutInputText(file));
+      addHandoffPlaceholder(file, "shortcut");
+      log("Opening “PlaneChat AirDrop” Shortcut — pick the " +
+        "photo/video there and AirDrop it. If nothing opens, " +
+        "create the Shortcut first (docs/AIRDROP.md) or use the " +
+        "share sheet.");
+      closeHandoff();
+      // Navigating to shortcuts:// leaves the page in place on
+      // iOS/macOS when the Shortcut exists; Bluefy may block the
+      // scheme, hence the share-sheet fallback above.
+      window.location.href = url;
+      return;
+    }
+    // Share sheet with the exact file (AirDrop on Apple).
+    try {
+      await navigator.share({
+        files: [file],
+        title: `PlaneChat ${mediaKind(file) || "file"}`,
+        text: shortcutInputText(file),
+      });
+      addHandoffPlaceholder(file, "share");
+      log("Share sheet finished — PlaneChat can't confirm " +
+        "whether AirDrop/share was accepted.");
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        els.handoffNote.textContent =
+          "Share cancelled — nothing was handed off.";
+        return; // keep panel open so they can retry/cancel
+      }
+      els.handoffNote.textContent =
+        `Share failed (${err.message}). Try the Shortcut, or ` +
+        "share the file from Photos/Files/gallery instead.";
+      return;
+    }
+    closeHandoff();
+  }
+  function openHandoff(file) {
+    const kind = mediaKind(file);
+    if (!kind) {
+      log("That file isn't a photo or video — PlaneChat only " +
+        "hands off photos/videos this way.");
+      els.attachInput.value = "";
+      return;
+    }
+    pendingFile = file;
+    const plan = handoffPlan({
+      platform, canShareFiles: canShareFile(file) });
+    els.handoffTitle.textContent =
+      `${kind === "photo" ? "Photo" : "Video"}: ${file.name}` +
+      `${formatBytes(file.size) ? ` (${formatBytes(file.size)})` : ""}`;
+    els.handoffActions.innerHTML = plan.actions.map((a) =>
+      `<button type="button" data-handoff="${escapeHtml(a.id)}"` +
+      `${a.id === plan.primary ? ' class="primary"' : ""}` +
+      `${a.disabled ? " disabled" : ""}>${escapeHtml(a.label)}</button>`,
+    ).join("");
+    els.handoffNote.textContent =
+      plan.actions.map((a) => a.note).join(" ");
+    els.handoffPanel.hidden = false;
+    els.handoffPanel.scrollIntoView?.({ block: "nearest" });
+  }
+
   // Wiring
+  els.attach.addEventListener("click", () => els.attachInput.click());
+  els.attachInput.addEventListener("change", () => {
+    const file = els.attachInput.files?.[0];
+    if (file) openHandoff(file);
+  });
+  els.handoffActions.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-handoff]");
+    if (btn && !btn.disabled) runHandoff(btn.dataset.handoff);
+  });
+  els.handoffCancel.addEventListener("click", closeHandoff);
   els.pair.addEventListener("click", async () => {
     if (!ble) return;
     try { await ble.pair({ acceptAllDevices: els.acceptAll.checked }); }

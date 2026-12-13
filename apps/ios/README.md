@@ -17,8 +17,8 @@ JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result),
 
 - **Discovery, both roles.** Advertises the PlaneChat service and scans
   for it at the same time (central + peripheral), so two native devices
-  in range talk directly; relay directory entries from a companion also
-  appear in Nearby.
+  in range talk directly, phone-to-phone. That is the primary path:
+  no ESP32, Raspberry Pi or any other hardware is required.
 - **5-digit private key.** Only a PBKDF2-HMAC-SHA256 verifier (60,000
   iterations) is stored, in the Keychain; hello advertises a public
   salt+challenge and senders attach a per-message SHA-256 proof. The key
@@ -30,6 +30,48 @@ JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result),
   the wire messageId, NACK-triggered resend, 1-hour TTL, duplicate
   suppression with re-ACK. ACK status 2 (stored at relay) is shown as
   sent-not-delivered, never as delivered.
+
+## Photos/videos via AirDrop (handoff)
+
+Chat is text-only over Bluetooth; media never travels over BLE. Tap
+the photo button in a chat, pick a photo/video (PhotosPicker), then:
+
+- **AirDrop via share sheet (recommended)** — the reliable path. The
+  system share sheet (`UIActivityViewController`) is handed the
+  actual file; tap AirDrop and the person inside it.
+- **Run "PlaneChat AirDrop" Shortcut** — launches your shortcut via
+  `shortcuts://run-shortcut?name=PlaneChat%20AirDrop`. A URL-run
+  shortcut **cannot receive the file bytes**, so it will ask you to
+  choose the file again. It also can't tell PlaneChat whether the
+  shortcut exists or ran.
+
+Either way a local placeholder appears in the thread ("Photo handed
+off to AirDrop via share sheet/Shortcut — PlaneChat can't confirm
+receipt"). It is stored only on this device, is not sent to the peer,
+and is never marked delivered: AirDrop gives PlaneChat no receipt.
+Cancelling the share sheet adds no placeholder; sharing to something
+other than AirDrop adds none either (you'll be told). The picked item
+is loaded as data and copied to a temp file first, so very large
+videos use a lot of memory — prefer the share sheet and keep videos
+short. The temp copy is deleted after the handoff finishes.
+
+### Set up the "PlaneChat AirDrop" shortcut (once, in Shortcuts)
+
+1. Open **Shortcuts**, tap **+**, and name it exactly
+   **PlaneChat AirDrop** (tap the title / rename).
+2. Open the shortcut's settings (ⓘ): turn on **Show in Share Sheet**,
+   set **Receive** to **Files, Images and Media** (deselect the rest
+   if you like), and set **If there's no input** to **Ask For** —
+   this is what makes the URL-launched shortcut ask you to pick the
+   photo/video, since PlaneChat can't pass it the file.
+3. Add the **Share** action (search "Share"), with **Shortcut Input**
+   as what it shares. There is no direct "AirDrop" action in
+   Shortcuts: Share opens the share sheet, where you tap **AirDrop**
+   and the person.
+4. Run it once from Shortcuts to grant any prompts, then use the
+   Shortcut button in PlaneChat.
+
+Exact wording of the receive/no-input options varies by iOS version.
 
 ## Honest limits
 

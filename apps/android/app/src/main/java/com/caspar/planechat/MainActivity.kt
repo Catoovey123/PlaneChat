@@ -7,7 +7,12 @@ package com.caspar.planechat
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
@@ -27,6 +32,7 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import com.caspar.planechat.ble.NearbyBle
+import com.caspar.planechat.media.MediaHandoff
 import com.caspar.planechat.model.AppState
 import com.caspar.planechat.model.ChatMessage
 import com.caspar.planechat.model.Identity
@@ -57,6 +63,9 @@ class MainActivity : Activity() {
     private var tab = "Chats"
     private var selectedId: String? = null
     private var inThread = false
+    private var pendingSharePassengerId: String? = null
+
+    private companion object { const val PICK_MEDIA_REQUEST = 41 }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -323,6 +332,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
+        bar.addView(Button(this).apply {
+            text = "📎"; isAllCaps = false
+            contentDescription =
+                "Attach photo or video for Nearby Share / share sheet (not AirDrop)"
+            setBackgroundColor(Color.WHITE); setTextColor(sky)
+            setOnClickListener { pickMedia(p) }
+        })
         val composer = EditText(this).apply {
             hint = "Message ${p.label}"
             filters = arrayOf(InputFilter.LengthFilter(PlaneChatProtocol.MAX_TEXT_CHARS))
@@ -552,6 +568,86 @@ class MainActivity : Activity() {
         if (state.outbox.any { it.mid == msg.mid }) return
         state.outbox.add(OutboxItem(msg.mid, msg.passengerId, msg.body,
                                     msg.sentAt, 0, reason))
+    }
+
+    // ---------- photo/video handoff (Nearby Share / share sheet) ----------
+    // Android has no AirDrop. The file goes to the system share sheet
+    // (Nearby Share / Quick Share may appear there); PlaneChat chat
+    // stays text-only over native phone-to-phone BLE. The placeholder
+    // is a local note, never sent to the peer, never a delivery claim.
+    private fun pickMedia(p: Passenger) {
+        pendingSharePassengerId = p.id
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+        }
+        try {
+            startActivityForResult(intent, PICK_MEDIA_REQUEST)
+        } catch (e: ActivityNotFoundException) {
+            statusView.text = "No file picker available on this device"
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int,
+                                  data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_MEDIA_REQUEST || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val passenger = find(pendingSharePassengerId) ?: return
+        val mime = contentResolver.getType(uri)
+        if (!MediaHandoff.isPhotoOrVideo(mime)) {
+            statusView.text = "Pick a photo or video"
+            return
+        }
+        val name = displayName(uri)
+        AlertDialog.Builder(this)
+            .setTitle(name ?: "Photo/video")
+            .setMessage("PlaneChat chat is text-only over Bluetooth, and " +
+                "Android has no AirDrop. This hands the actual file to " +
+                "Nearby Share / the share sheet (not AirDrop) — pick the " +
+                "person there. PlaneChat can't confirm they received it.")
+            .setPositiveButton(MediaHandoff.CHOOSER_TITLE) { _, _ ->
+                shareMedia(passenger, uri, mime, name)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun displayName(uri: Uri): String? {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                              null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) return cursor.getString(index)
+            }
+        }
+        return uri.lastPathSegment
+    }
+
+    private fun shareMedia(p: Passenger, uri: Uri, mime: String?,
+                           name: String?) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime ?: "*/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // ClipData helps the read grant reach the chosen app.
+            clipData = ClipData.newUri(contentResolver, name ?: "media", uri)
+        }
+        try {
+            startActivity(Intent.createChooser(send, MediaHandoff.CHOOSER_TITLE))
+        } catch (e: ActivityNotFoundException) {
+            statusView.text = "No share sheet available on this device"
+            return
+        }
+        // Recorded when the share sheet opens: handed off is all we
+        // know (cancelling the sheet still leaves this local note).
+        state.messages.add(ChatMessage(
+            Identity.newMessageId(), p.id,
+            MediaHandoff.placeholderText(name, mime), true,
+            System.currentTimeMillis(), MessageState.HANDED_OFF,
+            MediaHandoff.HANDOFF_KIND))
+        save(); refresh()
     }
 
     private fun flushOutbox() {

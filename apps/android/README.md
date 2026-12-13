@@ -1,7 +1,9 @@
 # PlaneChat for Android
 
 Native Kotlin app (`com.caspar.planechat`) for chatting with nearby
-passengers over Bluetooth LE — no internet, no account. Zero
+passengers over Bluetooth LE — no internet, no account. Native
+phone-to-phone BLE (peripheral + central) is the primary path: no
+ESP32, Raspberry Pi or any other hardware is required. Zero
 HTML/WebView, no Compose/AppCompat; views built in code. Sleek
 minimal UI: nearby passengers, conversation, outbox, settings,
 private mode.
@@ -29,6 +31,23 @@ private mode.
   in Settings, share code `PLANECHAT1:<peerId>:<key>` face-to-face.
   To message a private passenger, enter their key/share code once;
   only a verifier is cached in encrypted storage.
+
+## Photos/videos: Nearby Share / share sheet (not AirDrop)
+
+Chat is text-only over Bluetooth; media never travels over BLE, and
+Android has no AirDrop. Tap 📎 in a chat, pick a photo/video
+(`ACTION_OPEN_DOCUMENT`, images/videos only), confirm, and PlaneChat
+hands the actual file to the Android share sheet (`ACTION_SEND` with
+a read-permission grant), labelled **"Nearby Share / share sheet
+(not AirDrop)"**. Nearby Share (Quick Share) appears there only if
+the device/Android version supports it — otherwise pick another app
+in the sheet. A local placeholder appears in the thread ("Photo
+handed off to Nearby Share / share sheet (not AirDrop) — PlaneChat
+can't confirm receipt"); it is stored only on this phone, is not
+sent to the peer, and is never marked delivered. It is recorded when
+the share sheet opens, so cancelling the sheet still leaves the note
+(handed to the sheet is all PlaneChat knows). Some Android versions
+don't show the chooser title.
 
 ## Protocol
 
@@ -76,6 +95,7 @@ as Windows `PlaneChat.exe --selftest`.
 app/src/main/java/com/caspar/planechat/
   MainActivity.kt        sleek minimal native UI + private gate dialogs
   PrivateKeyGate.kt      5-digit key hash / lockout
+  media/MediaHandoff.kt  photo/video share-sheet handoff (not AirDrop)
   model/Models.kt        passengers, messages, outbox, state JSON
   protocol/PlaneChatProtocol.kt  <- wire constants + codec (align here)
   protocol/MeshRouter.kt hello/directory / relay / store-and-forward

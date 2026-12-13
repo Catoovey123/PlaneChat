@@ -23,5 +23,5 @@ jobs:
           git diff --exit-code -- apps/web/planechat.html apps/web/SHA256SUMS apps/web/deploy web
       - name: JS + Python tests
         run: npm test
-      - name: Companion Python + C++ host test
-        run: npm run test:companion
+      - name: C++ codec host test
+        run: npm run test:cpp

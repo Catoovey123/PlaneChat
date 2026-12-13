@@ -1,8 +1,8 @@
 # Building, testing, deploying, CI
 
-No dependencies to install for web/shared/companion tests (Node
+No dependencies to install for web/shared tests (Node
 built-in runner, Python stdlib, a C++17 compiler). No prebuilt
-binaries are shipped; build/flash from source.
+binaries are shipped; build from source.
 
 ## Web
 
@@ -30,24 +30,21 @@ for the PWA service worker.
 npm run check          # node --check every JS file
 npm test               # JS protocol/transport/storage/single-file
                        # + Python protocol/relay/private
-npm run test:companion # Python (companion/tests) + C++ host test
 npm run test:cpp       # C++ codec vs shared vectors
 ```
 
 Bluetooth is tested against a mock GATT peripheral speaking the
 real protocol (hello/directory, chunking, NACK resend, private
-gate, relay ack). Real Bluefy/hardware testing still needs a
-physical companion — checklists in companion READMEs.
+gate, relay ack). Real phone-to-phone testing still needs two
+devices running the native apps (peripheral + central); web/Bluefy
+connects to a native app as peripheral, or optionally to one
+ESP32 relay (hardware/esp32-relay/, untested firmware).
 
-## Companion
+## Native apps (primary)
 
-- Pi: copy `companion/` to the Pi, run
-  `raspberry-pi/planechat_companion.py` (BlueZ deps in its README).
-- ESP32: PlatformIO `pio run -t upload` in `companion/esp32/`, or
-  Arduino IDE + NimBLE-Arduino. Header host test needs no toolchain.
-
-Neither hardware path has been run on physical hardware yet;
-code-complete + protocol-tested, with first-boot/flash checklists.
+See each app's README: `apps/ios`, `apps/mac`, `apps/android`,
+`apps/windows`. They advertise + scan at once for direct
+phone-to-phone chat and can relay for web pages.
 
 ## CI templates (not active)
 

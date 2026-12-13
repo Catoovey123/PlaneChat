@@ -96,6 +96,14 @@ button:focus-visible,input:focus-visible{
 .composer input{flex:1;min-width:0;font:inherit;padding:11px 15px;
                 border:1px solid var(--border);border-radius:999px;
                 background:var(--surface-2);color:var(--text)}
+.handoff{border:1px solid var(--border);border-radius:14px;
+         background:var(--surface-2);padding:12px 14px;margin:10px 0}
+.handoff[hidden]{display:none}
+.handoff-title{margin:0 0 4px;font-weight:650;overflow-wrap:anywhere}
+.msg.handoff-msg{background:var(--surface-2);color:var(--text);
+         border:1px dashed var(--border)}
+#attachBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;
+           line-height:1;border-radius:50%}
 .empty{max-width:44ch}
 .foot{max-width:1120px;margin:0 auto;padding:0 20px 26px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;
