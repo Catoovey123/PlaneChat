@@ -16,10 +16,15 @@ final class BluetoothService: NSObject {
     var onLinkChange: ((_ connected: Bool) -> Void)?
     var onStateChange: ((String) -> Void)?
 
-    private var central: CBCentralManager!
-    private var peripheral: CBPeripheralManager!
-    private var inboxChar: CBMutableCharacteristic!
-    private var outboxChar: CBMutableCharacteristic!
+    // Created lazily in start(): merely creating a CoreBluetooth
+    // manager triggers the system Bluetooth permission prompt, and
+    // that prompt belongs in onboarding step 2 (after the user has
+    // chosen a name and tapped "Allow Bluetooth & connect"), not at
+    // first launch over the profile sheet.
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheralManager?
+    private var inboxChar: CBMutableCharacteristic?
+    private var outboxChar: CBMutableCharacteristic?
     private var centrals: [CBCentral] = []
     private var links: [UUID: CBPeripheral] = [:]
     private var remoteInbox: [UUID: CBCharacteristic] = [:]
@@ -32,17 +37,17 @@ final class BluetoothService: NSObject {
     private let inboxUUID = CBUUID(string: PlaneProtocol.inboxUUID)
     private let outboxUUID = CBUUID(string: PlaneProtocol.outboxUUID)
 
-    override init() {
-        super.init()
-        central = CBCentralManager(delegate: self, queue: .main)
-        peripheral = CBPeripheralManager(delegate: self, queue: .main)
-    }
-
     func start(displayName: String) {
         enabled = true
         self.displayName = displayName
-        if central.state == .poweredOn { scan() }
-        if peripheral.state == .poweredOn { advertise() }
+        if central == nil {
+            central = CBCentralManager(delegate: self, queue: .main)
+        }
+        if peripheral == nil {
+            peripheral = CBPeripheralManager(delegate: self, queue: .main)
+        }
+        if central?.state == .poweredOn { scan() }
+        if peripheral?.state == .poweredOn { advertise() }
     }
 
     /// Name edited in the profile sheet: re-advertise under the new
@@ -51,36 +56,38 @@ final class BluetoothService: NSObject {
     /// also re-hellos so connected peers update at once.
     func updateDisplayName(_ name: String) {
         displayName = name
-        guard peripheral.state == .poweredOn else { return }
+        guard let peripheral, peripheral.state == .poweredOn else { return }
         peripheral.stopAdvertising()
         advertise()
     }
 
     func stop() {
         enabled = false
-        central.stopScan()
-        peripheral.stopAdvertising()
-        for link in links.values { central.cancelPeripheralConnection(link) }
+        central?.stopScan()
+        peripheral?.stopAdvertising()
+        for link in links.values { central?.cancelPeripheralConnection(link) }
     }
 
     private func scan() {
-        guard enabled else { return }
+        guard enabled, let central else { return }
         central.scanForPeripherals(withServices: [serviceUUID],
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
 
     private func advertise() {
-        guard enabled else { return }
+        guard enabled, let peripheral else { return }
         // Build the service once; re-advertising for a name change must
         // not replace the characteristics centrals are subscribed to.
-        if inboxChar == nil {
-            inboxChar = CBMutableCharacteristic(type: inboxUUID,
+        if inboxChar == nil || outboxChar == nil {
+            let inbox = CBMutableCharacteristic(type: inboxUUID,
                                                 properties: [.write, .writeWithoutResponse],
                                                 value: nil, permissions: [.writeable])
-            outboxChar = CBMutableCharacteristic(type: outboxUUID, properties: [.notify],
+            let outbox = CBMutableCharacteristic(type: outboxUUID, properties: [.notify],
                                                  value: nil, permissions: [.readable])
+            inboxChar = inbox
+            outboxChar = outbox
             let service = CBMutableService(type: serviceUUID, primary: true)
-            service.characteristics = [inboxChar, outboxChar]
+            service.characteristics = [inbox, outbox]
             peripheral.removeAllServices()
             peripheral.add(service)
         }
@@ -108,7 +115,7 @@ final class BluetoothService: NSObject {
             for frame in frames { link.writeValue(frame, for: inbox, type: .withResponse) }
             sent = true
         }
-        if !centrals.isEmpty {
+        if !centrals.isEmpty, let peripheral, let outboxChar {
             for frame in frames {
                 if peripheral.updateValue(frame, for: outboxChar, onSubscribedCentrals: centrals) {
                     sent = true
@@ -123,9 +130,27 @@ final class BluetoothService: NSObject {
     }
 }
 
+extension BluetoothService {
+    /// Plain-words status for onboarding step 2, the Nearby pill and
+    /// Settings. Denied permission and Bluetooth-off need different
+    /// fixes, so they must not collapse into one "unavailable".
+    static func statusText(for state: CBManagerState) -> String {
+        switch state {
+        case .poweredOn: return "Bluetooth on"
+        case .poweredOff: return "Bluetooth is off"
+        case .unauthorized:
+            return "Bluetooth permission denied — allow it in Settings"
+        case .unsupported: return "Bluetooth LE isn't supported here"
+        case .resetting: return "Bluetooth restarting…"
+        case .unknown: return "Starting Bluetooth…"
+        @unknown default: return "Bluetooth unavailable"
+        }
+    }
+}
+
 extension BluetoothService: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ manager: CBCentralManager) {
-        onStateChange?(manager.state == .poweredOn ? "Bluetooth on" : "Bluetooth unavailable")
+        onStateChange?(Self.statusText(for: manager.state))
         if manager.state == .poweredOn { scan() }
     }
     func centralManager(_ manager: CBCentralManager, didDiscover peripheral: CBPeripheral,
@@ -175,10 +200,8 @@ extension BluetoothService: CBPeripheralDelegate {
 
 extension BluetoothService: CBPeripheralManagerDelegate {
     func peripheralManagerDidUpdateState(_ manager: CBPeripheralManager) {
-        if manager.state == .poweredOn {
-            onStateChange?("Bluetooth on")
-            advertise()
-        }
+        onStateChange?(Self.statusText(for: manager.state))
+        if manager.state == .poweredOn { advertise() }
     }
     func peripheralManager(_ manager: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
         for request in requests {

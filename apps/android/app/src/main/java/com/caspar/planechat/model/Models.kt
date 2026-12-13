@@ -127,11 +127,34 @@ object Profile {
     }
 }
 
+// First-open onboarding: step 1 username/colour/private key, step 2
+// Bluetooth permission/connect, then clean AirDrop-style Nearby
+// (profile/pairing/key controls behind Settings from then on).
+enum class OnboardingStep { PROFILE, BLUETOOTH, DONE }
+
+object Onboarding {
+    // onboardingDone is tri-state: null = state written before
+    // onboarding existed (existing profile/identity = never nag),
+    // false = started but not finished (resume at Bluetooth step),
+    // true = done.
+    fun step(profileChosen: Boolean, onboardingDone: Boolean?,
+             hasLegacyIdentity: Boolean): OnboardingStep = when {
+        onboardingDone == true -> OnboardingStep.DONE
+        onboardingDone == false ->
+            if (profileChosen) OnboardingStep.BLUETOOTH
+            else OnboardingStep.PROFILE
+        profileChosen || hasLegacyIdentity -> OnboardingStep.DONE
+        else -> OnboardingStep.PROFILE
+    }
+}
+
 class AppState {
     var myId: String = Identity.newPassengerId()
     var myLabel: String = "Passenger"
     // First-open profile sheet completed (name/avatar chosen).
     var profileChosen: Boolean = false
+    // Two-step onboarding finished; null in pre-onboarding state.
+    var onboardingDone: Boolean? = null
     var avatarColorIndex: Int = 0
     val passengers = mutableListOf<Passenger>()
     val messages = mutableListOf<ChatMessage>()
@@ -150,6 +173,7 @@ class AppState {
     fun toJson(): JSONObject {
         val o = JSONObject().put("myId", myId).put("myLabel", myLabel)
             .put("profileChosen", profileChosen)
+            .put("onboardingDone", onboardingDone ?: JSONObject.NULL)
             .put("avatarColorIndex", avatarColorIndex)
             .put("privateModeEnabled", privateModeEnabled)
             .put("myPrivateSalt", myPrivateSalt ?: JSONObject.NULL)
@@ -173,6 +197,9 @@ class AppState {
             s.myId = o.optString("myId", s.myId)
             s.myLabel = o.optString("myLabel", s.myLabel)
             s.profileChosen = o.optBoolean("profileChosen")
+            s.onboardingDone =
+                if (o.has("onboardingDone") && !o.isNull("onboardingDone"))
+                    o.optBoolean("onboardingDone") else null
             s.avatarColorIndex = o.optInt("avatarColorIndex")
             s.privateModeEnabled = o.optBoolean("privateModeEnabled")
             s.myPrivateSalt = o.optString("myPrivateSalt").ifEmpty { null }

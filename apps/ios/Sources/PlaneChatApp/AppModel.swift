@@ -11,16 +11,20 @@ import AppKit
 final class AppModel: ObservableObject {
     @Published var peers: [Peer] = []
     @Published var messages: [ChatMessage] = []
-    @Published var bluetoothStatus = "Starting Bluetooth…"
+    @Published var bluetoothStatus = "Bluetooth not started yet"
     /// Chosen identity (name, avatar colour, private mode), persisted
     /// in the encrypted store. Before the first-open sheet is saved
     /// this is a placeholder and is NOT persisted (see persist()).
     @Published var profile: UserProfile
-    /// True only on a genuine first open: no saved profile, no legacy
-    /// display name and no private key. Drives the Liquid Glass
-    /// username sheet; Bluetooth stays off until it is saved so we
-    /// never advertise a device name the user did not choose.
+    /// True until two-step first-open onboarding finishes (profile,
+    /// then Bluetooth permission/connect). Drives the Liquid Glass
+    /// onboarding sheet; Bluetooth managers are not even created
+    /// until step 2, so the system permission prompt appears in
+    /// context and we never advertise a name the user did not choose.
     @Published var needsOnboarding: Bool
+    /// Which onboarding step to show/resume at (see Onboarding.step).
+    @Published var onboardingStep: OnboardingStep
+    private var onboardingDone: Bool?
     @Published var hasPrivateKey = false
     /// Open profile: always true. Private profile: true once the key
     /// has been entered this launch (it is also the session key used
@@ -79,32 +83,37 @@ final class AppModel: ObservableObject {
         store = EncryptedStore(fileURL: dir.appendingPathComponent("store.sealed"), key: key)
 
         var savedProfile: UserProfile?
+        var savedOnboardingDone: Bool?
         if let snapshot = try? store.load() {
             peers = snapshot.peers.map { var p = $0; p.isConnected = false; return p }
             messages = snapshot.messages
             queue = OutboundQueue(items: snapshot.queue, seenMessageIDs: snapshot.seenMessageIDs)
             savedProfile = snapshot.profile
+            savedOnboardingDone = snapshot.onboardingDone
         }
+        onboardingDone = savedOnboardingDone
         if let data = KeychainStore.load(account: "gate-record") {
             gateRecord = try? JSONDecoder().decode(GateRecord.self, from: data)
             hasPrivateKey = gateRecord != nil
         }
         if let savedProfile {
             profile = savedProfile
-            needsOnboarding = false
         } else if legacyName != nil || gateRecord != nil {
             // Existing user from before profiles: keep their name and
             // private key, pick a stable avatar colour, no sheet.
             profile = UserProfile(name: legacyName ?? Self.defaultName,
                                   colorIndex: UserProfile.colorIndex(forSeed: deviceID),
                                   privateMode: gateRecord != nil)
-            needsOnboarding = false
         } else {
             profile = UserProfile(name: "",
                                   colorIndex: UserProfile.colorIndex(forSeed: deviceID),
                                   privateMode: false)
-            needsOnboarding = true
         }
+        onboardingStep = Onboarding.step(
+            profileChosen: savedProfile != nil,
+            onboardingDone: savedOnboardingDone,
+            hasLegacyIdentity: legacyName != nil || gateRecord != nil)
+        needsOnboarding = onboardingStep != .done
         // The Keychain gate record is the truth about private mode.
         if !needsOnboarding { profile.privateMode = gateRecord != nil }
         isUnlocked = gateRecord == nil
@@ -130,6 +139,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.handleFrameData(data) }
         }
         if !needsOnboarding {
+            bluetoothStatus = "Starting Bluetooth…"
             bluetooth.start(displayName: displayName)
             bluetoothStarted = true
             persist() // writes a migrated profile back into the store
@@ -189,7 +199,14 @@ final class AppModel: ObservableObject {
         let wasOnboarding = needsOnboarding
         profile = UserProfile(name: cleanName, colorIndex: colorIndex,
                               privateMode: privateMode)
-        needsOnboarding = false
+        if wasOnboarding {
+            // Step 1 done; step 2 (Bluetooth permission/connect) is
+            // still ahead, so the sheet stays up and Bluetooth stays
+            // unstarted until the user taps connect there. Persisted
+            // as onboardingDone=false so a kill resumes at step 2.
+            onboardingDone = false
+            onboardingStep = .bluetooth
+        }
         // Legacy key kept in sync so a downgrade keeps the name.
         UserDefaults.standard.set(cleanName, forKey: "planechat.name")
         if privateMode {
@@ -199,14 +216,47 @@ final class AppModel: ObservableObject {
             removePrivateKey()
         }
         persist()
-        if wasOnboarding || !bluetoothStarted {
-            bluetooth.start(displayName: displayName)
-            bluetoothStarted = true
-        } else {
+        if wasOnboarding {
+            // Nothing to re-hello yet: no Bluetooth until step 2.
+        } else if bluetoothStarted {
+            // Broadcast the updated username: re-advertise under the
+            // new name and re-hello (below) so nearby peers update
+            // straight away. If Bluetooth was never started (onboarding
+            // skipped), don't trigger the permission prompt from a
+            // profile edit — Settings > Connect starts it, and the
+            // saved name is in the first hello after that.
             bluetooth.updateDisplayName(displayName)
         }
         sendHello(kind: "hello") // name/colour/private info may differ
         return true
+    }
+
+    /// Onboarding step 2 / Settings > Bluetooth & pairing: create the
+    /// CoreBluetooth managers (first time = system permission prompt)
+    /// and start scanning + advertising under the chosen name. There
+    /// is no pairing code: nearby PlaneChat devices connect
+    /// automatically; private mode's 5-digit code is separate.
+    func connectBluetooth() {
+        if bluetoothStarted {
+            bluetooth.updateDisplayName(displayName)
+        } else {
+            bluetoothStatus = "Starting Bluetooth…"
+            bluetooth.start(displayName: displayName)
+            bluetoothStarted = true
+        }
+        sendHello(kind: "hello")
+    }
+
+    /// Finish onboarding and land on the clean Nearby screen. Called
+    /// after connecting, or via "Not now" — in which case Bluetooth
+    /// stays off for this session and can be started later from
+    /// Settings (or automatically next launch, like any returning
+    /// user, which is when the permission prompt would then appear).
+    func finishOnboarding() {
+        onboardingDone = true
+        onboardingStep = .done
+        needsOnboarding = false
+        persist()
     }
 
     // MARK: Private key gate
@@ -645,7 +695,10 @@ final class AppModel: ObservableObject {
         profile = UserProfile(name: "",
                               colorIndex: UserProfile.colorIndex(forSeed: deviceID),
                               privateMode: false)
+        onboardingDone = false
+        onboardingStep = .profile
         needsOnboarding = true
+        bluetoothStatus = "Bluetooth not started yet"
         isUnlocked = true
         rejectedPeerIDs = []
         bluetooth.updateDisplayName("PlaneChat")
@@ -657,9 +710,12 @@ final class AppModel: ObservableObject {
 
     private func persist() {
         var snapshot = StoreSnapshot()
-        // Never persist the pre-onboarding placeholder, or the next
-        // launch would think a profile was already chosen.
-        snapshot.profile = needsOnboarding ? nil : profile
+        // Never persist the empty pre-onboarding placeholder, or the
+        // next launch would think a profile was already chosen. A
+        // chosen profile IS persisted during onboarding step 2 (with
+        // onboardingDone=false) so an interruption resumes there.
+        snapshot.profile = profile.name.isEmpty ? nil : profile
+        snapshot.onboardingDone = onboardingDone
         snapshot.peers = peers
         snapshot.messages = messages
         snapshot.queue = queue.items

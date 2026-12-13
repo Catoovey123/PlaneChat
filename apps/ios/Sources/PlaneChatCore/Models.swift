@@ -196,11 +196,43 @@ public struct ChatMessage: Codable, Identifiable, Equatable {
     }
 }
 
+/// First-open onboarding: step 1 chooses username/colour/private
+/// key, step 2 asks for Bluetooth permission and connects, then the
+/// clean AirDrop-style Nearby is the whole main screen (profile,
+/// pairing and key controls live behind Settings from then on).
+public enum OnboardingStep: Equatable {
+    case profile
+    case bluetooth
+    case done
+}
+
+public enum Onboarding {
+    /// `onboardingDone` is tri-state on purpose: nil = store written
+    /// before onboarding existed (an existing profile/identity means
+    /// never nag), false = onboarding started but not finished (so a
+    /// kill between steps resumes at the Bluetooth step), true = done.
+    public static func step(profileChosen: Bool,
+                            onboardingDone: Bool?,
+                            hasLegacyIdentity: Bool) -> OnboardingStep {
+        switch onboardingDone {
+        case .some(true):
+            return .done
+        case .some(false):
+            return profileChosen ? .bluetooth : .profile
+        case .none:
+            return (profileChosen || hasLegacyIdentity) ? .done : .profile
+        }
+    }
+}
+
 /// Everything persisted on disk, sealed as one AES-GCM blob (EncryptedStore).
 public struct StoreSnapshot: Codable, Equatable {
     /// Nil until the first-open profile sheet is saved (and in stores
     /// written before profiles existed).
     public var profile: UserProfile?
+    /// Nil in stores written before two-step onboarding; see
+    /// Onboarding.step for the tri-state meaning.
+    public var onboardingDone: Bool?
     public var peers: [Peer] = []
     public var messages: [ChatMessage] = []
     public var queue: [QueuedFrame] = []

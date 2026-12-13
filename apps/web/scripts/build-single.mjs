@@ -186,7 +186,8 @@ export function buildSingleFile() {
     .replace(/<link rel="icon"[^>]*>\n/, "")
     .replace(/<link rel="apple-touch-icon"[^>]*>\n/, "")
     .replace(/<!--[^]*?-->/g, "").replace(/>\s+</g, "><")
-    .replace(/\s{2,}/g, " ");
+    .replace(/\s{2,}/g, " ")
+    .replace(/ (class|id|role|lang|for|maxlength|placeholder|pattern|inputmode|autocomplete|accept|aria-label|aria-modal|aria-labelledby|aria-expanded|aria-live|aria-pressed)="([A-Za-z0-9_./:#-]+)"/g, " $1=$2");
   const cssLinks = CSS_ORDER
     .map((rel) => `<link rel="stylesheet" href="${rel}">`).join("\n");
   if (!html.includes(cssLinks)) throw new Error("css links not found");
@@ -198,12 +199,14 @@ export function buildSingleFile() {
 
 
   const banner = `<!-- PlaneChat v${version} single-file. ` +
-    `Generated, do not edit. No external requests. ` +
+    `Generated, do not edit. No external requests on load. ` +
     `Bluefy/Chrome; Safari has no Web Bluetooth. -->
 `;
   html = html.replace("<!DOCTYPE html>", `<!DOCTYPE html>\n${banner}`);
-  if (/https?:\/\//.test(html)) {
-    throw new Error("single file must contain no external URLs");
+  const urls = html.match(/https?:\/\/[^"'\s]+/g) || [];
+  if (urls.some((u) => !u.startsWith(
+      "https://apps.apple.com/au/app/bluefy-web-ble-browser/"))) {
+    throw new Error("single file: only the Bluefy App Store link allowed");
   }
   if (/<(?:script|link|img)[^>]+(?:src|href)=/.test(html)) {
     throw new Error("single file still references an external resource");

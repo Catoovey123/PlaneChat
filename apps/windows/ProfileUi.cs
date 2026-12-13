@@ -247,6 +247,17 @@ namespace PlaneChat
             };
             Controls.Add(card);
 
+            if (firstOpen)
+            {
+                var step = new Label
+                {
+                    Text = "● ○   Step 1 of 2",
+                    ForeColor = UiDraw.Muted,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Location = new Point(24, 2), Size = new Size(340, 18)
+                };
+                card.Controls.Add(step);
+            }
             var title = new Label
             {
                 Text = firstOpen ? "Welcome to PlaneChat" : "Your profile",
@@ -354,7 +365,7 @@ namespace PlaneChat
 
             var save = new Button
             {
-                Text = firstOpen ? "Start chatting" : "Save profile",
+                Text = firstOpen ? "Continue" : "Save profile",
                 FlatStyle = FlatStyle.Flat, BackColor = UiDraw.Blue,
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI", 12f, FontStyle.Bold),
@@ -409,6 +420,170 @@ namespace PlaneChat
             DialogResult = DialogResult.OK;
             Close();
             _onSaved?.Invoke(generated);
+        }
+    }
+
+    // Onboarding step 2: pairing/Bluetooth connect. No pairing code
+    // to type — nearby PlaneChat devices find and connect to each
+    // other automatically over BLE. Windows has no per-app Bluetooth
+    // permission prompt; if Bluetooth is off, the settings button
+    // opens Windows Bluetooth settings. Private key (step 1) is a
+    // separate message gate, not pairing.
+    internal sealed class BluetoothDialog : Form
+    {
+        private readonly Action _onConnect;
+        private readonly Action _onFinish;
+        private readonly Label _status = new Label();
+        private bool _finished;
+
+        public BluetoothDialog(AppState state, PrivateKeyGate gate,
+            string generatedKey, Action onConnect, Action onFinish)
+        {
+            _onConnect = onConnect; _onFinish = onFinish;
+            Text = "PlaneChat";
+            ClientSize = new Size(420, 640);
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = UiDraw.Grouped;
+            Font = new Font("Segoe UI", 10f);
+
+            var card = new RoundedPanel
+            {
+                Location = new Point(16, 16),
+                Size = new Size(388, 608), Radius = 28,
+                Fill = Color.FromArgb(247, 255, 255, 255)
+            };
+            Controls.Add(card);
+            var step = new Label
+            {
+                Text = "○ ●   Step 2 of 2", ForeColor = UiDraw.Muted,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(24, 14), Size = new Size(340, 20)
+            };
+            var title = new Label
+            {
+                Text = "Connect over Bluetooth",
+                Font = new Font("Segoe UI", 18f, FontStyle.Bold),
+                ForeColor = UiDraw.Ink,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(24, 38), Size = new Size(340, 32)
+            };
+            var preview = new Panel
+            {
+                Location = new Point(152, 82), Size = new Size(84, 84)
+            };
+            preview.Paint += (s, e) => UiDraw.Avatar(e.Graphics,
+                new Rectangle(0, 0, 84, 84), state.MyLabel,
+                state.AvatarColorIndex, 28f);
+            var body = new Label
+            {
+                Text = "You appear as " + state.MyLabel + ". PlaneChat " +
+                    "finds people nearby and connects automatically — " +
+                    "no pairing code, no account, no internet. " +
+                    (gate.Enabled
+                        ? "Private mode is on: people need your " +
+                          "5-digit key before they can message you."
+                        : "Anyone nearby can click your name and " +
+                          "message you, no code needed."),
+                ForeColor = UiDraw.Muted,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(34, 180), Size = new Size(320, 84)
+            };
+            card.Controls.AddRange(new Control[]
+                { step, title, preview, body });
+            int y = 272;
+            if (generatedKey != null)
+            {
+                var keyNote = new Label
+                {
+                    Text = "Your private key is:  " + generatedKey +
+                        "\nShare code:  " + gate.ShareCode(generatedKey) +
+                        "\nGive it face-to-face to people who may " +
+                        "message you. Shown only this once; only a " +
+                        "verifier is stored.",
+                    ForeColor = UiDraw.Ink,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    BackColor = UiDraw.Grouped,
+                    Location = new Point(34, y), Size = new Size(320, 76)
+                };
+                card.Controls.Add(keyNote);
+                y += 88;
+            }
+            _status.Text = "Bluetooth hasn't started yet.";
+            _status.ForeColor = UiDraw.Muted;
+            _status.TextAlign = ContentAlignment.MiddleCenter;
+            _status.Location = new Point(34, y);
+            _status.Size = new Size(320, 40);
+            card.Controls.Add(_status);
+            y += 48;
+
+            var finish = new Button
+            {
+                Text = "Not now", FlatStyle = FlatStyle.Flat,
+                ForeColor = UiDraw.Blue,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                Location = new Point(44, y + 96), Size = new Size(300, 42)
+            };
+            finish.FlatAppearance.BorderSize = 0;
+            finish.Click += (s, e) =>
+            {
+                _finished = true;
+                DialogResult = DialogResult.OK;
+                Close();
+                _onFinish?.Invoke();
+            };
+            var connect = new Button
+            {
+                Text = "Turn on Bluetooth & connect",
+                FlatStyle = FlatStyle.Flat, BackColor = UiDraw.Blue,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                Location = new Point(44, y), Size = new Size(300, 46)
+            };
+            connect.FlatAppearance.BorderSize = 0;
+            connect.Click += (s, e) =>
+            {
+                connect.Text = "Try connecting again";
+                finish.Text = "See who's nearby";
+                _status.Text = "Starting Bluetooth… people nearby " +
+                    "will pop into Nearby. If nobody appears, check " +
+                    "Bluetooth is on (button below) and PlaneChat is " +
+                    "open on the other device.";
+                _onConnect?.Invoke();
+            };
+            var settings = new Button
+            {
+                Text = "Open Windows Bluetooth settings",
+                FlatStyle = FlatStyle.Flat, ForeColor = UiDraw.Blue,
+                Location = new Point(44, y + 52), Size = new Size(300, 36)
+            };
+            settings.FlatAppearance.BorderSize = 0;
+            settings.Click += (s, e) =>
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(
+                        new System.Diagnostics.ProcessStartInfo(
+                            "ms-settings:bluetooth")
+                        { UseShellExecute = true });
+                }
+                catch
+                {
+                    _status.Text = "Open Windows Settings > Bluetooth " +
+                        "& devices to turn Bluetooth on.";
+                }
+            };
+            card.Controls.AddRange(new Control[]
+                { connect, settings, finish });
+            AcceptButton = connect;
+            FormClosing += (s, e) =>
+            {
+                // Must finish (connect or Not now) to reach Nearby.
+                if (!_finished) e.Cancel = true;
+            };
         }
     }
 }

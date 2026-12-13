@@ -88,8 +88,8 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
             "picks it (setup in docs/AIRDROP.md)." },
         { id: "share", label: "Share sheet (AirDrop)",
           note: canShareFiles
-            ? "Sends this exact file to the share sheet — tap AirDrop, then their device."
-            : "This browser can't share files directly; use the Shortcut, or share from Photos/Files.",
+            ? "Share sheet — tap AirDrop, then their device."
+            : "Can't share here; use Shortcut or Photos/Files.",
           disabled: !canShareFiles },
       ],
     };
@@ -100,8 +100,8 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
       actions: [
         { id: "share", label: "Nearby Share / share sheet",
           note: canShareFiles
-            ? "Android nearby sharing — not AirDrop. The other device needs Nearby Share (or another app in the sheet)."
-            : "This browser can't share files directly; share the file from your gallery/files app instead.",
+            ? "Android Nearby Share — not AirDrop."
+            : "Can't share here; use your gallery/files app.",
           disabled: !canShareFiles },
       ],
     };
@@ -112,8 +112,8 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
       actions: [
         { id: "share", label: "Windows share / Nearby sharing",
           note: canShareFiles
-            ? "Windows nearby sharing — not AirDrop. It only reaches Windows devices with nearby sharing on."
-            : "This browser can't share files directly; right-click the file in Explorer → Share instead (Windows sharing, not AirDrop).",
+            ? "Windows nearby sharing — not AirDrop."
+            : "Can't share here; right-click file in Explorer → Share (not AirDrop).",
           disabled: !canShareFiles },
       ],
     };
@@ -124,7 +124,7 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
       { id: "share", label: "Share sheet",
         note: canShareFiles
           ? "Hand the file to the system share sheet."
-          : "This browser can't share files directly; share it from your files app instead.",
+          : "Can't share here; use your files app.",
         disabled: !canShareFiles },
     ],
   };

@@ -4,12 +4,18 @@ iOS Safari has **no Web Bluetooth** (Chrome/Firefox on iOS are
 Safari underneath). **Bluefy** is a browser with Web Bluetooth and
 is how PlaneChat runs on iPhone/iPad. Desktop/Android: Chrome/Edge.
 
+Opened without Bluefy (Safari/no Web Bluetooth), PlaneChat shows a
+Liquid Glass popup: **Get Bluefy — App Store**, **Copy PlaneChat
+link** to paste into Bluefy, or **Continue anyway** (demo/queue;
+dismissed for 7 days).
+
 ## Requirements
 
 - **https** (or localhost on desktop): Web Bluetooth + WebCrypto
   need a secure context. Host `apps/web/planechat.html`, the
   `apps/web/` folder, or deploy `apps/web/deploy/` (Vercel-ready).
-  The single file makes no external requests.
+  The single file makes no external requests on load (the App Store
+  button is the only external link, tapped by you).
 - A **native PlaneChat app** in range acting as peripheral
   (phone-to-phone native is primary; web/Bluefy is secondary).
   Two phones running only the web app cannot see each other — a

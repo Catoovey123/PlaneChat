@@ -35,16 +35,16 @@ export function detectBluetooth({ nav, isSecureContext } = {}) {
     }
     return { available: true, reason: "ok",
       message: isIOS
-        ? "Bluetooth is available (Bluefy). Connect to a nearby PlaneChat app."
-        : "Bluetooth is available. Connect to a nearby PlaneChat app." };
+        ? "Bluetooth available (Bluefy)."
+        : "Bluetooth available." };
   }
   if (isIOS) {
     return { available: false, reason: "ios-no-web-bluetooth",
-      message: "This iOS browser has no Web Bluetooth. Open PlaneChat " +
-        "in Bluefy to chat over Bluetooth." };
+      message: "No Web Bluetooth. Open PlaneChat " +
+        "in Bluefy." };
   }
   return { available: false, reason: "no-web-bluetooth",
-    message: "This browser has no Web Bluetooth. Use Chrome/Edge, " +
+    message: "No Web Bluetooth. Use Chrome/Edge, " +
       "or Bluefy on iOS." };
 }
 
@@ -588,7 +588,7 @@ export function createTransport({
     const identified = await helloDone;
     if (epoch !== connectEpoch) return state();
     if (!identified && !peer?.identified) {
-      log("No hello back — continuing unidentified at 20-byte frames.");
+      log("No hello back — unidentified, 20-byte frames.");
     }
     if (device?.gatt?.connected) setStatus("ready");
     return state();

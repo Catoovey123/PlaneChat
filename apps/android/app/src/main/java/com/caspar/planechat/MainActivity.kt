@@ -16,6 +16,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.bluetooth.BluetoothManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -49,6 +51,8 @@ import com.caspar.planechat.model.AppState
 import com.caspar.planechat.model.ChatMessage
 import com.caspar.planechat.model.Identity
 import com.caspar.planechat.model.MessageState
+import com.caspar.planechat.model.Onboarding
+import com.caspar.planechat.model.OnboardingStep
 import com.caspar.planechat.model.OutboxItem
 import com.caspar.planechat.model.Passenger
 import com.caspar.planechat.model.Profile
@@ -77,14 +81,15 @@ class MainActivity : Activity() {
 
     private lateinit var statusView: TextView
     private lateinit var content: LinearLayout
-    private var tab = "Chats"
+    private var tab = "Nearby"
     private var selectedId: String? = null
     private var inThread = false
     private var pendingSharePassengerId: String? = null
     private val tabButtons = mutableListOf<Button>()
-    private var keySwitch: Switch? = null
-    private var syncingKeySwitch = false
     private var bleStarted = false
+    // Onboarding step 2 dialog state (permission result updates it).
+    private var bluetoothStepStatus: TextView? = null
+    private var bluetoothStepAttempted = false
     // Avatar pop-in plays once per newly-nearby peer, not per refresh.
     private val seenNearbyIds = mutableSetOf<String>()
 
@@ -100,14 +105,22 @@ class MainActivity : Activity() {
         ble = NearbyBle(this, router)
         wireRouter()
         buildShell()
-        requestBlePermissions()
         save()
         refresh()
-        // First open: choose username/avatar/private before we start
-        // advertising, so the first hello already carries the profile.
-        // Existing users with a custom name are not nagged.
-        if (needsProfile()) showProfileSheet(firstOpen = true)
-        else startBleOnce()
+        // First open: two-step onboarding — (1) username/colour/
+        // private key, (2) Bluetooth permission/connect — before we
+        // start advertising, so the first hello already carries the
+        // saved profile and the permission prompt appears in context.
+        // Existing users are not nagged; an interruption between
+        // steps resumes at step 2. Username/profile persist in the
+        // encrypted on-device store and survive restart.
+        when (onboardingStep()) {
+            OnboardingStep.PROFILE -> showProfileSheet(firstOpen = true)
+            OnboardingStep.BLUETOOTH -> showBluetoothStep(generatedKey = null)
+            OnboardingStep.DONE -> {
+                requestBlePermissions(); startBleOnce()
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -159,7 +172,7 @@ class MainActivity : Activity() {
                 p.signalDbm = dbm
                 // Only re-render when the closeness bucket changes, so
                 // live RSSI doesn't flicker the grid/radar.
-                if (bucketChanged && tab == "Chats" && !inThread) refresh()
+                if (bucketChanged && tab == "Nearby" && !inThread) refresh()
             }
         }
         router.onTextReceived = { incoming ->
@@ -179,8 +192,30 @@ class MainActivity : Activity() {
         ble.onLog = { msg -> runOnUiThread { statusView.text = msg } }
     }
 
-    private fun needsProfile(): Boolean = !state.profileChosen &&
-        state.myLabel == "Passenger" && state.messages.isEmpty()
+    private fun onboardingStep(): OnboardingStep = Onboarding.step(
+        profileChosen = state.profileChosen,
+        onboardingDone = state.onboardingDone,
+        hasLegacyIdentity = state.myLabel != "Passenger" ||
+            state.messages.isNotEmpty())
+    private fun bluetoothEnabled(): Boolean = try {
+        (getSystemService(BluetoothManager::class.java))?.adapter
+            ?.isEnabled == true
+    } catch (e: Exception) { false }
+    private fun missingBlePermissions(): List<String> {
+        val wanted = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 31) {
+            wanted += Manifest.permission.BLUETOOTH_SCAN
+            wanted += Manifest.permission.BLUETOOTH_ADVERTISE
+            wanted += Manifest.permission.BLUETOOTH_CONNECT
+        } else {
+            wanted += Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        if (Build.VERSION.SDK_INT >= 33)
+            wanted += Manifest.permission.POST_NOTIFICATIONS
+        return wanted.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+    }
     private fun startBleOnce() {
         if (bleStarted) return
         bleStarted = true
@@ -193,19 +228,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestBlePermissions() {
-        val wanted = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= 31) {
-            wanted += Manifest.permission.BLUETOOTH_SCAN
-            wanted += Manifest.permission.BLUETOOTH_ADVERTISE
-            wanted += Manifest.permission.BLUETOOTH_CONNECT
-        } else {
-            wanted += Manifest.permission.ACCESS_FINE_LOCATION
-        }
-        if (Build.VERSION.SDK_INT >= 33)
-            wanted += Manifest.permission.POST_NOTIFICATIONS
-        val missing = wanted.filter {
-            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-        }
+        val missing = missingBlePermissions()
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 7)
     }
 
@@ -213,7 +236,15 @@ class MainActivity : Activity() {
                                             permissions: Array<out String>,
                                             grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        startBle(); refresh()
+        // Only (re)start Bluetooth if onboarding is done or the user
+        // tapped connect in step 2 — never behind the profile sheet.
+        if (onboardingStep() == OnboardingStep.DONE ||
+            bluetoothStepAttempted) {
+            bleStarted = true
+            startBle()
+            bluetoothStepStatus?.text = bluetoothStepStatusText()
+        }
+        refresh()
     }
 
     // ---------- shell ----------
@@ -274,7 +305,7 @@ class MainActivity : Activity() {
         })
         statusView = TextView(this).apply {
             textSize = 12f; setTextColor(muted)
-            // Flexible middle: truncates instead of pushing the switch
+            // Flexible middle: truncates instead of pushing the gear
             // off a narrow phone.
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0,
@@ -282,18 +313,17 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, dp(8), 0)
         }
         header.addView(statusView)
-        header.addView(Switch(this).apply {
-            // Short label so title + status + switch fit ~360dp wide;
-            // full meaning kept for accessibility.
-            text = "Key"; contentDescription = "Require my key"
-            isChecked = gate.enabled; touchTarget()
-            keySwitch = this
-            setOnCheckedChangeListener { _, on ->
-                if (syncingKeySwitch) return@setOnCheckedChangeListener
-                if (on && state.myPrivateVerifier == null) setMyKeyDialog()
-                else if (!on) { gate.disable(); router.reHelloAll() }
-                save(); refresh()
-            }
+        // Main stays clean AirDrop-style Nearby: profile, pairing/
+        // Bluetooth and private-key controls live behind this gear
+        // (Settings), not cluttering the header.
+        header.addView(Button(this).apply {
+            text = "⚙"; textSize = 20f; isAllCaps = false
+            contentDescription =
+                "Settings: profile, Bluetooth and private key"
+            setTextColor(muted)
+            background = rounded(groupedBg, 20, hairline)
+            touchTarget()
+            setOnClickListener { tab = "Settings"; inThread = false; refresh() }
         })
         root.addView(header)
 
@@ -310,7 +340,7 @@ class MainActivity : Activity() {
             layoutParams = lp
         }
         tabButtons.clear()
-        for (name in listOf("Chats", "Outbox", "Settings")) {
+        for (name in listOf("Nearby", "Outbox")) {
             val b = Button(this).apply {
                 text = name; isAllCaps = false; touchTarget(); textSize = 14f
                 setTextColor(ink)
@@ -725,6 +755,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(24))
         }
+        flow.addView(Button(this).apply {
+            text = "‹ Nearby"; isAllCaps = false; touchTarget()
+            textSize = 16f; setTextColor(sky)
+            background = ColorDrawable(Color.TRANSPARENT)
+            gravity = Gravity.START
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(8), dp(4), 0, 0); layoutParams = lp
+            setOnClickListener { tab = "Nearby"; refresh() }
+        })
+        flow.addView(heading("Settings"))
         flow.addView(heading("You"))
         flow.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -759,10 +801,24 @@ class MainActivity : Activity() {
             setTextColor(sky)
             setOnClickListener { showProfileSheet(firstOpen = false) }
         })
-        flow.addView(note("Your id is ${state.myId}. Your name is what " +
-            "people nearby see; your avatar colour is saved on this " +
-            "phone (other phones show a colour from your id)."))
-        flow.addView(heading("Nearby"))
+        flow.addView(note("Your id is ${state.myId}. Your username is " +
+            "saved in the encrypted cache on this phone, survives " +
+            "restart, and is what people nearby see — edit it any " +
+            "time above and the new name is broadcast to nearby " +
+            "devices straight away. Your avatar colour is saved on " +
+            "this phone (other phones show a colour from your id)."))
+        flow.addView(heading("Bluetooth & pairing"))
+        flow.addView(note("No pairing code: nearby PlaneChat devices " +
+            "find and connect to each other automatically over " +
+            "Bluetooth LE. Status: ${ble.hostStatus} · ${ble.guestStatus}"))
+        flow.addView(Button(this).apply {
+            text = "Connect / restart Bluetooth"; isAllCaps = false
+            settingsRow()
+            setOnClickListener {
+                requestBlePermissions(); bleStarted = true; startBle()
+                refresh()
+            }
+        })
         flow.addView(CheckBox(this).apply {
             text = "Be visible + pass messages on (host)"; settingsRow()
             isChecked = state.hostForOthers
@@ -785,6 +841,21 @@ class MainActivity : Activity() {
             "this phone (AES-256-GCM, Android Keystore). Bluetooth " +
             "traffic itself is not encrypted."))
         flow.addView(heading("Private mode"))
+        flow.addView(Switch(this).apply {
+            text = "Require my key"; settingsRow()
+            contentDescription = "Require my key"
+            isChecked = gate.enabled
+            setOnCheckedChangeListener { _, on ->
+                when {
+                    on && state.myPrivateVerifier == null ->
+                        setMyKeyDialog()
+                    !on && gate.enabled -> {
+                        gate.disable(); router.reHelloAll()
+                    }
+                }
+                save(); refresh()
+            }
+        })
         flow.addView(note("Require my key: others need your 5-digit key " +
             "to message you. They prove it without sending the key; " +
             "only a verifier is stored. Share face-to-face, rotate any " +
@@ -858,6 +929,11 @@ class MainActivity : Activity() {
                 hairline)
             setPadding(dp(24), dp(20), dp(24), dp(16))
         }
+        if (firstOpen) sheet.addView(TextView(this).apply {
+            text = "● ○   Step 1 of 2"; textSize = 12f
+            setTextColor(muted); gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        })
         sheet.addView(TextView(this).apply {
             text = if (firstOpen) "Welcome to PlaneChat" else "Your profile"
             textSize = 22f; setTextColor(ink)
@@ -976,7 +1052,7 @@ class MainActivity : Activity() {
         dialog.setCancelable(!firstOpen)
         dialog.setCanceledOnTouchOutside(!firstOpen)
         val saveButton = Button(this).apply {
-            text = if (firstOpen) "Start chatting" else "Save profile"
+            text = if (firstOpen) "Continue" else "Save profile"
             isAllCaps = false; touchTarget(); textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(sky, 14); setTextColor(Color.WHITE)
@@ -1007,15 +1083,21 @@ class MainActivity : Activity() {
                                 }
                             }
                         } else if (gate.enabled) gate.disable()
-                        syncingKeySwitch = true
-                        keySwitch?.isChecked = gate.enabled
-                        syncingKeySwitch = false
+                        // Username/colour/key persist in the encrypted
+                        // on-device cache (survives restart); the new
+                        // name is broadcast via re-hello below (and in
+                        // every later hello) after a Settings edit.
+                        if (firstOpen) state.onboardingDone = false
                         save(); dialog.dismiss()
-                        if (firstOpen) startBleOnce()
                         router.reHelloAll(); refresh()
                         statusView.text = "You are now $name"
-                        // Generated key is shown once (share code too).
-                        generated?.let { showGeneratedKey(it) }
+                        if (firstOpen) {
+                            // Step 2 next; a generated key is shown
+                            // there once (share code too).
+                            showBluetoothStep(generated)
+                        } else {
+                            generated?.let { showGeneratedKey(it) }
+                        }
                     }
                 }
             }
@@ -1030,6 +1112,140 @@ class MainActivity : Activity() {
             ColorDrawable(Color.TRANSPARENT))
         dialog.show()
         // Sheet springs up like a Liquid Glass card.
+        sheet.alpha = 0f; sheet.translationY = dp(40).toFloat()
+        sheet.animate().alpha(1f).translationY(0f).setDuration(320)
+            .setInterpolator(
+                android.view.animation.DecelerateInterpolator())
+            .start()
+    }
+
+    private fun bluetoothStepStatusText(): String = when {
+        missingBlePermissions().isNotEmpty() ->
+            "Bluetooth permission not allowed yet — tap connect and " +
+                "allow it, or allow it later in Settings."
+        !bluetoothEnabled() ->
+            "Bluetooth is off — turn it on, then tap connect again."
+        else -> "${ble.hostStatus}  ·  ${ble.guestStatus}"
+    }
+
+    // Onboarding step 2: pairing/Bluetooth permission/connect. No
+    // pairing code to type — nearby devices connect automatically
+    // over BLE once permission is allowed. Private key (step 1) is a
+    // separate message gate, not pairing.
+    private fun showBluetoothStep(generatedKey: String?) {
+        bluetoothStepAttempted = false
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = rounded(Color.argb(242, 255, 255, 255), 28,
+                hairline)
+            setPadding(dp(24), dp(20), dp(24), dp(16))
+        }
+        sheet.addView(TextView(this).apply {
+            text = "○ ●   Step 2 of 2"; textSize = 12f
+            setTextColor(muted); gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        })
+        sheet.addView(TextView(this).apply {
+            text = "Connect over Bluetooth"; textSize = 22f
+            setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        })
+        sheet.addView(radarBlock(132))
+        sheet.addView(TextView(this).apply {
+            text = "You appear as ${state.myLabel}. PlaneChat finds " +
+                "people nearby and connects automatically — no " +
+                "pairing code, no account, no internet. " +
+                if (gate.enabled)
+                    "Private mode is on: people need your 5-digit " +
+                        "key before they can message you."
+                else "Anyone nearby can tap your name and message " +
+                    "you, no code needed."
+            textSize = 13f; setTextColor(muted)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        if (generatedKey != null) sheet.addView(TextView(this).apply {
+            text = "Your private key is:  $generatedKey\nShare code:  " +
+                "${gate.shareCode(generatedKey)}\nGive it face-to-face " +
+                "to people who may message you. Shown only this once; " +
+                "only a verifier is stored."
+            textSize = 13f; setTextColor(ink); gravity = Gravity.CENTER
+            background = rounded(groupedBg, 16)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(4), 0, dp(8)); layoutParams = lp
+        })
+        val status = TextView(this).apply {
+            text = bluetoothStepStatusText()
+            textSize = 13f; setTextColor(muted)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(groupedBg, 16)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(4), 0, dp(8)); layoutParams = lp
+        }
+        bluetoothStepStatus = status
+        sheet.addView(status)
+        val dialog = AlertDialog.Builder(this).setView(sheet).create()
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        lateinit var finishButton: Button
+        sheet.addView(Button(this).apply {
+            text = "Allow Bluetooth & connect"; isAllCaps = false
+            touchTarget(); textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(sky, 14); setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+            lp.setMargins(0, dp(8), 0, 0); layoutParams = lp
+            setOnClickListener {
+                bluetoothStepAttempted = true
+                text = "Try connecting again"
+                finishButton.text = "See who's nearby"
+                requestBlePermissions()
+                bleStarted = true
+                startBle()
+                status.text = bluetoothStepStatusText()
+            }
+        })
+        sheet.addView(Button(this).apply {
+            text = "Open Bluetooth settings"; isAllCaps = false
+            touchTarget(); setTextColor(sky)
+            background = ColorDrawable(Color.TRANSPARENT)
+            setOnClickListener {
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_BLUETOOTH_SETTINGS))
+                } catch (e: ActivityNotFoundException) {
+                    status.text = "Open Android Settings > Bluetooth " +
+                        "to turn Bluetooth on."
+                }
+            }
+        })
+        finishButton = Button(this).apply {
+            text = "Not now"; isAllCaps = false; touchTarget()
+            textSize = 16f; setTextColor(sky)
+            background = ColorDrawable(Color.TRANSPARENT)
+            setOnClickListener {
+                // Land on clean Nearby. If they skipped connecting,
+                // Bluetooth stays off this session; Settings (gear)
+                // or the next launch can start it.
+                state.onboardingDone = true
+                save()
+                bluetoothStepStatus = null
+                dialog.dismiss()
+                tab = "Nearby"; inThread = false; refresh()
+            }
+        }
+        sheet.addView(finishButton)
+        dialog.window?.setBackgroundDrawable(
+            ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
         sheet.alpha = 0f; sheet.translationY = dp(40).toFloat()
         sheet.animate().alpha(1f).translationY(0f).setDuration(320)
             .setInterpolator(

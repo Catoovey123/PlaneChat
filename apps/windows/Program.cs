@@ -139,6 +139,25 @@ namespace PlaneChat
             Check("handoff explorer select args",
                 MediaHandoff.ExplorerSelectArguments(@"C:\pics\IMG_1.jpg") ==
                     "/select,\"C:\\pics\\IMG_1.jpg\"");
+            // Onboarding steps + username cache defaults.
+            Check("onboarding first open is profile",
+                Onboarding.Step(false, null, false) ==
+                    OnboardingStep.Profile);
+            Check("onboarding resumes at bluetooth",
+                Onboarding.Step(true, false, false) ==
+                    OnboardingStep.Bluetooth);
+            Check("onboarding done not nagged",
+                Onboarding.Step(true, true, false) ==
+                    OnboardingStep.Done);
+            Check("onboarding legacy not nagged",
+                Onboarding.Step(true, null, false) ==
+                    OnboardingStep.Done &&
+                Onboarding.Step(false, null, true) ==
+                    OnboardingStep.Done);
+            var cacheState = new AppState { MyLabel = "Caspar" };
+            Check("username in persisted state, onboarding unset",
+                cacheState.MyLabel == "Caspar" &&
+                cacheState.OnboardingDone == null);
             Console.WriteLine(ok ? "ALL PASS" : "FAILURES");
             return ok;
         }

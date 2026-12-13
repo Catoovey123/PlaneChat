@@ -15,11 +15,21 @@ private mode.
   `BluetoothLeScanner` filtered on the PlaneChat service UUID +
   `connectGatt`. Both run at once (toggleable), hosts pass messages
   on and hold them for absent passengers.
-- **First-open profile:** a Liquid Glass-style sheet on first open
-  asks for your username, avatar initials/colour, and optional
-  private mode (type a 5-digit key or leave blank to generate one).
-  Saved in encrypted state; edit later via Settings → Edit profile…
-  Existing users with a custom name are not nagged. Only the name is
+- **First-open onboarding (2 steps):** a Liquid Glass-style sheet
+  first asks for your username, avatar initials/colour, and optional
+  private mode (type a 5-digit key or leave blank to generate one —
+  a generated key/share code is shown once in step 2), then a
+  pairing/Bluetooth step: there is no pairing code, nearby devices
+  connect automatically, and **Allow Bluetooth & connect** is what
+  requests the Android Bluetooth permissions (not requested at
+  launch over step 1) and starts scanning/advertising. Finishing
+  lands on clean AirDrop-style Nearby (Nearby/Outbox tabs only);
+  profile, Bluetooth/pairing and private-key controls live behind
+  the ⚙ gear (Settings) from then on. Username/profile are saved in
+  the encrypted on-device cache, survive restart, and editing them
+  in Settings → Edit profile… re-hellos so nearby devices see the
+  new name straight away. Existing users are not nagged; an
+  interruption between steps resumes at step 2. Only the name is
   broadcast — your chosen colour stays on this device, and peers'
   circle colours are derived deterministically from their peer id
   (same palette/initials/hash on Android and Windows).
@@ -40,13 +50,14 @@ private mode.
 - **Discovery:** passengers appear only when they announce nearby.
   No sample people or chats; first run is an empty state. Runtime
   permissions (scan/advertise/connect on Android 12+, location on
-  older) are requested at launch.
+  older) are requested in onboarding step 2, or at launch for
+  returning users.
 - **Outbox:** messages with nobody in range wait and flush when
   someone appears. "Held by host" = stored by a nearby device, not
   delivered yet.
 - **Encrypted storage:** state JSON in `filesDir/state.enc`,
   AES-256-GCM with an Android Keystore key. `allowBackup=false`.
-- **Private mode:** "Require my key" toggle — others need your
+- **Private mode:** "Require my key" toggle in Settings — others need your
   5-digit key to message you, proven without sending it
   (PBKDF2 verifier + SHA-256 proof per docs/PROTOCOL.md; ACK 3 /
   auth-result on failure, 5 failures → 60 s cooldown). Set/rotate

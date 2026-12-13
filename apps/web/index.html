@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>PlaneChat</title>
-<meta name="description" content="Offline Bluetooth chat. No server, no accounts.">
 <meta name="theme-color" content="#0b1220">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -15,16 +14,16 @@
 <body>
 <header class="topbar glass">
   <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
+    <span class="mark"></span>
     <div>
       <h1>PlaneChat</h1>
-      <p class="muted small">Offline Bluetooth chat</p>
+      
     </div>
   </div>
-  <button id="profileBtn" type="button" class="profile-btn glass"
-          aria-label="Profile and settings">
-    <span id="profileBtnAvatar" class="avatar" aria-hidden="true">P</span>
-    <span>Profile</span>
+  <button id="profileBtn" class="profile-btn glass"
+          aria-label="Settings" aria-expanded="false">
+    <span id="profileBtnAvatar" class="avatar">P</span>
+    Settings
   </button>
 </header>
 
@@ -32,71 +31,64 @@
   <aside class="panel side">
     <section>
       <h2>Nearby</h2>
-      <p id="bleSupport" class="muted">Checking for Web Bluetooth…</p>
-      <p class="muted small">
-        Tap a person to message — no code needed, unless private.
-        Web is Bluetooth central only and cannot advertise itself:
-        people appear once a nearby native app (or its relay)
-        reports them. Keep this page in the foreground.
-      </p>
+      <p id="bleSupport" class="muted"></p>
+      <p class="muted small">Tap a person — no code, unless private.
+        Web cannot advertise itself; keep foreground.</p>
       <div id="radar" class="radar searching">
-        <span class="ring r1" aria-hidden="true"></span>
-        <span class="ring r2" aria-hidden="true"></span>
-        <span class="ring r3" aria-hidden="true"></span>
+        <span class="ring r1"></span>
+        <span class="ring r2"></span>
+        <span class="ring r3"></span>
         <div id="peerList" class="nearby-grid"></div>
-        <p id="radarHint" class="muted small" role="status">
-          Searching for nearby people…</p>
+        <p id="radarHint" class="muted small">Searching nearby…</p>
       </div>
+      <div class="settings-only">
+      <button id="editProfileBtn">Edit profile</button>
       <div class="row wrap">
-        <button id="pairBtn" type="button" class="primary">Find nearby people</button>
-        <button id="reconnectBtn" type="button" disabled>Reconnect</button>
-        <button id="disconnectBtn" type="button" disabled>Disconnect</button>
+        <button id="pairBtn" class="primary">Find nearby people</button>
+        <button id="reconnectBtn" disabled>Reconnect</button>
+        <button id="disconnectBtn" disabled>Disconnect</button>
       </div>
-      <label class="check">
-        <input id="acceptAllToggle" type="checkbox">
-        <span>Show all BLE devices (testing)</span>
-      </label>
-      <p id="bleStatus" class="muted" role="status">Not paired yet.</p>
+      <label class="check"><input id="acceptAllToggle" type="checkbox"> Show all BLE (testing)</label>
+      <p id="bleStatus" class="muted"></p>
       <div id="grantedList" class="nearby-grid"></div>
       <ul id="bleLog" class="log" aria-label="Log"></ul>
     </section>
 
     <section class="divider">
-      <h2>Private mode</h2>
+      <h2>Private</h2>
       <label class="check">
         <input id="privateToggle" type="checkbox">
         <span><strong>Require my 5-digit key</strong> to message me</span>
       </label>
       <p class="muted">Your key
         <strong id="privateKeyDisplay" class="key">—</strong>
-        <button id="privateRotateBtn" type="button" disabled>Rotate</button>
+        <button id="privateRotateBtn" disabled>Rotate</button>
       </p>
       <label class="field">
-        <span>Share code</span>
+        Share code
         <input id="privateShareCode" type="text" readonly
-               placeholder="Turn private mode on for a share code">
+               placeholder="Turn private mode on">
       </label>
-      <button id="privateCopyBtn" type="button" disabled>Copy share code</button>
+      <button id="privateCopyBtn" disabled>Copy share code</button>
       <label class="field">
-        <span>Their share code or 5-digit key</span>
+        <span>Their code / key</span>
         <input id="peerCodeInput" type="text" autocomplete="off"
-               placeholder="PLANECHAT1:peer-id:12345">
+               placeholder="PLANECHAT1:…">
       </label>
-      <button id="peerCodeSaveBtn" type="button">Save their key</button>
-      <p id="privateStatus" class="muted" role="status">Private mode off.</p>
-      <p class="muted small">5 digits is a convenience gate, not
-        strong crypto — wrong keys are rate-limited, and you can
-        rotate, but someone in range could guess it.</p>
+      <button id="peerCodeSaveBtn">Save their key</button>
+      <p id="privateStatus" class="muted">Private mode off.</p>
+      <p class="muted small">Convenience gate, not strong crypto.</p>
     </section>
 
     <section class="divider">
       <p id="queueStatus" class="muted">Queue: 0 waiting</p>
       <div class="row wrap">
-        <button id="retryBtn" type="button" disabled>Retry queue</button>
-        <button id="clearBtn" type="button" class="danger">Clear device data</button>
+        <button id="retryBtn" disabled>Retry queue</button>
+        <button id="clearBtn" class="danger">Clear data</button>
       </div>
-      <p id="cryptoStatus" class="muted small">Encryption: starting…</p>
+      <p id="cryptoStatus" class="muted small"></p>
     </section>
+      </div>
   </aside>
 
   <section class="panel chat">
@@ -105,22 +97,19 @@
       <span id="chatMeta" class="muted small"></span>
     </div>
     <div id="messages" class="messages" aria-live="polite">
-      <p class="muted empty">Tap a nearby person to message
-        them. Messages queue encrypted while they're unreachable.</p>
+      <p class="muted empty">Tap a nearby person to message them.</p>
     </div>
     <div id="handoffPanel" class="handoff" hidden>
       <p id="handoffTitle" class="handoff-title"></p>
-      <p class="muted small">
-        Too big for Bluetooth — handed to AirDrop / share sheet.
-        Receipt can't be confirmed.
-      </p>
+      <p class="muted small">Too big for Bluetooth — AirDrop /
+        share sheet. Receipt can't be confirmed.</p>
       <div id="handoffActions" class="row wrap"></div>
       <p id="handoffNote" class="muted small" role="status"></p>
-      <button id="handoffCancelBtn" type="button">Cancel</button>
+      <button id="handoffCancelBtn">Cancel</button>
     </div>
     <form id="composer" class="composer glass">
       <button id="attachBtn" type="button"
-              aria-label="Send photo/video via PlaneChat AirDrop">＋</button>
+              aria-label="PlaneChat AirDrop photo/video">＋</button>
       <input id="attachInput" type="file" accept="image/*,video/*"
              class="sr-only" aria-label="Choose a photo or video">
       <label class="sr-only" for="composerInput">Message</label>
@@ -131,22 +120,16 @@
   </section>
 </main>
 
-<footer class="muted small foot">
-  <code>docs/BLUEFY.md</code> · <code>docs/SECURITY.md</code>.
-  Data is AES-256-GCM encrypted on this device. Identity is
-  self-asserted; not end-to-end encrypted. Safari has no Web
-  Bluetooth — use Bluefy on iPhone.
-</footer>
 
 <div id="profileSheet" class="sheet-backdrop" hidden>
   <section class="sheet glass" role="dialog" aria-modal="true"
            aria-labelledby="profileTitle">
-    <div class="grabber" aria-hidden="true"></div>
-    <div id="profileAvatar" class="avatar big" aria-hidden="true">P</div>
+    <div class="grabber"></div>
+    <div id="profileAvatar" class="avatar big">P</div>
     <h2 id="profileTitle">Choose your username</h2>
-    <p class="muted sub">How nearby people see you. No account.</p>
+    <p class="muted sub" id="profileSub">Step 1 of 2 · How nearby people see you.</p><div id="profileStep">
     <label class="field">
-      <span>Username</span>
+      Username
       <input id="profileName" type="text" maxlength="64"
              placeholder="Your name">
     </label>
@@ -161,13 +144,40 @@
       <span>5-digit key (optional)</span>
       <input id="profileKey" type="text" inputmode="numeric"
              autocomplete="off" maxlength="5" pattern="[0-9]{5}"
-             placeholder="Leave blank to generate one">
+             placeholder="Blank = generate">
     </label>
     <p id="profileHint" class="muted small" role="status"></p>
-    <div class="row">
-      <button id="profileCancel" type="button">Cancel</button>
-      <button id="profileSave" type="button" class="primary">Save</button>
     </div>
+    <div id="pairStep" hidden>
+      <p class="muted sub">Step 2 of 2 · Allow Bluetooth and pair
+        with a nearby PlaneChat app. People then appear like
+        AirDrop — tap to message.</p>
+      <p id="pairStatus" class="muted" role="status"></p>
+      <div class="stack">
+        <button id="onboardPairBtn" class="primary">Pair nearby</button>
+        <button id="onboardDoneBtn">Skip for now</button>
+      </div>
+    </div>
+    <div class="row" id="profileActions">
+      <button id="profileCancel">Cancel</button>
+      <button id="profileSave" class="primary">Continue</button>
+    </div>
+  </section>
+</div>
+
+<div id="bluefySheet" class="sheet-backdrop" hidden>
+  <section class="sheet glass bluefy" role="dialog" aria-modal="true"
+           aria-labelledby="bluefyTitle">
+    <h2 id="bluefyTitle">Use Bluefy on iPhone</h2>
+    <p id="bluefyText" class="muted sub"></p>
+    <div class="stack">
+      <a id="bluefyStore" class="primary btn"
+         href="https://apps.apple.com/au/app/bluefy-web-ble-browser/id1492822055"
+         target="_blank" rel="noopener">Get Bluefy — App Store</a>
+      <button id="bluefyCopy">Copy PlaneChat link</button>
+      <button id="bluefyContinue">Continue anyway</button>
+    </div>
+    <p id="bluefyNote" class="muted small" role="status"></p>
   </section>
 </div>
 

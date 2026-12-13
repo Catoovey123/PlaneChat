@@ -6,16 +6,28 @@ AirDrop-style nearby discovery. Devices find each other over Bluetooth
 Low Energy and exchange messages directly: no server, no account, no
 internet.
 
-On first open a Liquid Glass sheet asks for your name and avatar colour,
-with private mode off by default: people nearby pop in as avatar circles
-under a searching radar and anyone can tap your name and message you, no
-code. Turn private mode on (in that sheet, or later in Settings > your
-profile) and people need your 5-digit code first — they enter it in the
-chat, it is proved over Bluetooth (AUTH) and never sent or stored; share
-it in person (share code `PLANECHAT1:<peerId>:<5 digits>`). Your profile
-is kept in the encrypted local store; the avatar colour travels as an
-optional `avatarColor` field in hello/chat envelopes, so older senders
-without one just get a stable colour derived from their peer id.
+First open is a two-step Liquid Glass onboarding sheet: (1) username,
+avatar colour and optional private key (off by default), then (2)
+pairing/Bluetooth — there is no pairing code, so this step explains
+that nearby devices connect automatically and its **Allow Bluetooth &
+connect** button is what triggers the system Bluetooth permission
+prompt (Bluetooth managers aren't created before that, so no prompt
+over step 1). Finishing lands on the clean AirDrop-style Nearby:
+people pop in as avatar circles under a searching radar and anyone
+can tap your name and message you, no code. Profile, Bluetooth/
+pairing and private-key controls live behind your avatar (Settings)
+from then on, not on the main screen. Turn private mode on (in step
+1, or later in Settings > your profile) and people need your 5-digit
+code first — they enter it in the chat, it is proved over Bluetooth
+(AUTH) and never sent or stored; share it in person (share code
+`PLANECHAT1:<peerId>:<5 digits>`). Your username/profile is kept in
+the encrypted on-device cache and survives restart; editing it in
+Settings re-advertises and re-hellos so nearby devices see the new
+name straight away. The avatar colour travels as an optional
+`avatarColor` field in hello/chat envelopes, so older senders without
+one just get a stable colour derived from their peer id. If the app
+is killed between steps, onboarding resumes at step 2; existing
+users are not re-onboarded.
 
 Bundle ID: `com.caspar.planechat.mac` · SwiftUI + CoreBluetooth + CryptoKit · no web views.
 

@@ -223,6 +223,39 @@ final class PlaneChatCoreTests: XCTestCase {
         XCTAssertEqual(roundTripped.profile, withProfile.profile)
     }
 
+    func testOnboardingSteps() throws {
+        // Genuine first open: profile first, then Bluetooth.
+        XCTAssertEqual(Onboarding.step(profileChosen: false,
+                                       onboardingDone: nil,
+                                       hasLegacyIdentity: false), .profile)
+        // Killed between steps: resume at Bluetooth, don't re-ask name.
+        XCTAssertEqual(Onboarding.step(profileChosen: true,
+                                       onboardingDone: false,
+                                       hasLegacyIdentity: false), .bluetooth)
+        XCTAssertEqual(Onboarding.step(profileChosen: false,
+                                       onboardingDone: false,
+                                       hasLegacyIdentity: false), .profile)
+        // Finished, and pre-onboarding stores: never nag again.
+        XCTAssertEqual(Onboarding.step(profileChosen: true,
+                                       onboardingDone: true,
+                                       hasLegacyIdentity: false), .done)
+        XCTAssertEqual(Onboarding.step(profileChosen: true,
+                                       onboardingDone: nil,
+                                       hasLegacyIdentity: false), .done)
+        XCTAssertEqual(Onboarding.step(profileChosen: false,
+                                       onboardingDone: nil,
+                                       hasLegacyIdentity: true), .done)
+        // Tri-state survives the store round-trip; old stores decode nil.
+        var snapshot = StoreSnapshot()
+        snapshot.onboardingDone = false
+        let roundTripped = try JSONDecoder().decode(
+            StoreSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(roundTripped.onboardingDone, false)
+        let old = Data(#"{"peers":[],"messages":[],"queue":[],"seenMessageIDs":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(
+            StoreSnapshot.self, from: old).onboardingDone)
+    }
+
     func testProtocolConstants() {
         XCTAssertEqual(PlaneProtocol.serviceUUID, "706C616E-6563-4841-5400-000000000001")
         XCTAssertEqual(PlaneProtocol.inboxUUID, "706C616E-6563-4841-5400-000000000002")

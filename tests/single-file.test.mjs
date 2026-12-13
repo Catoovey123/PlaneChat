@@ -20,7 +20,9 @@ test("single file in sync + checksum", () => {
 });
 
 test("single file self-contained, honest limits, private mode", () => {
-  assert.ok(!/https?:\/\//.test(html), "no external URLs");
+  const urls = html.match(/https?:\/\/[^"'\s]+/g) || [];
+  assert.ok(urls.length === 1 && urls[0].includes("apps.apple.com"),
+    "only Bluefy App Store link, no external requests");
   assert.ok(!/<(?:script|link|img|iframe)[^>]+(?:src|href)=/.test(html));
   assert.equal((html.match(/<script>/g) || []).length, 1);
   assert.ok(html.includes(SERVICE_UUID));
@@ -63,7 +65,7 @@ test("PWA + deploy drop (no duplicates)", () => {
   assert.ok(!existsSync(webRoot + "deploy/planechat.html"),
     "no duplicate single file in deploy drop");
   assert.ok(!existsSync(repoRoot + "web"), "no duplicate web/ mirror");
-  assert.ok(Buffer.byteLength(html) < 91000,
+  assert.ok(Buffer.byteLength(html) < 93500,
     `single file size budget: ${Buffer.byteLength(html)} bytes`);
   assert.match(html, /safe-area-inset-top/);
   assert.match(html, /100dvh/);
@@ -74,13 +76,17 @@ test("PWA + deploy drop (no duplicates)", () => {
 test("index ids match app.js lookups; no external resources", async () => {
   const index = readFileSync(webRoot + "index.html", "utf8");
   const app = readFileSync(webRoot + "js/app.js", "utf8");
-  const ids = [...app.matchAll(/\$\("([A-Za-z]+)"\)/g)].map((m) => m[1]);
+  const block = app.slice(app.indexOf("Object.entries({"),
+    app.indexOf("})) e[k]"));
+  const ids = [...block.matchAll(/: "([A-Za-z]+)"/g)].map((m) => m[1]);
   assert.ok(ids.length >= 15);
   for (const id of new Set(ids)) {
     assert.ok(index.includes(`id="${id}"`), `index has #${id}`);
   }
-  assert.ok(!/https?:\/\//.test(index));
-  const { renderPeers, renderMessages, escapeHtml, receiptLabel } =
+  assert.ok((index.match(/https?:\/\//g) || []).length === 1,
+    "index: only App Store link");
+  const { renderPeers, renderMessages, escapeHtml, receiptLabel,
+    shouldShowBluefy, bluefyCopy, BLUEFY_DISMISS_MS } =
     await import("../apps/web/js/app.js");
   const peers = renderPeers(
     [{ id: "pc:phone-1", name: "<Friend>", relay: false,
@@ -98,4 +104,38 @@ test("index ids match app.js lookups; no external resources", async () => {
   assert.match(msgs, /Stored at relay/);
   assert.equal(escapeHtml(`a&<b>"'`), "a&amp;&lt;b&gt;&quot;&#39;");
   assert.match(receiptLabel({ status: "queued" }), /Queued/);
+});
+
+test("Bluefy popup gating + copy", async () => {
+  const { shouldShowBluefy, bluefyCopy, BLUEFY_DISMISS_MS } =
+    await import("../apps/web/js/app.js");
+  const now = 10 * BLUEFY_DISMISS_MS;
+  assert.equal(shouldShowBluefy({ available: true }, 0, now), false);
+  assert.equal(shouldShowBluefy({ available: false }, 0, now), true);
+  assert.equal(shouldShowBluefy({ available: false }, now - 1000, now),
+    false, "dismissed recently: no nag");
+  assert.equal(shouldShowBluefy({ available: false },
+    now - BLUEFY_DISMISS_MS - 1, now), true, "shows again after a week");
+  assert.match(bluefyCopy({ reason: "ios-no-web-bluetooth" }).text,
+    /Safari can't use Bluetooth/);
+  assert.match(bluefyCopy({ reason: "insecure-context" }).title, /https/);
+  for (const id of ["bluefySheet", "bluefyStore", "bluefyCopy",
+                    "bluefyContinue"]) {
+    assert.ok(html.includes(`id=${id}`), `popup #${id}`);
+  }
+  assert.match(html, /Get Bluefy — App Store/);
+  assert.match(html, /Copy PlaneChat link/);
+  assert.match(html, /Continue anyway/);
+});
+
+test("onboarding pairing + settings-hidden controls", () => {
+  for (const id of ["pairStep", "onboardPairBtn", "onboardDoneBtn",
+                    "editProfileBtn"]) {
+    assert.ok(html.includes(`id=${id}`), `onboarding #${id}`);
+  }
+  assert.match(html, /Step 1 of 2/);
+  assert.match(html, /Step 2 of 2/);
+  assert.match(html, /Pair nearby/);
+  assert.match(html, /settings-only/);
+  assert.match(html, /Settings/);
 });

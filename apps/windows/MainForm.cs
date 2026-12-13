@@ -48,7 +48,7 @@ namespace PlaneChat
         private bool _syncingToggle;
         private string _selectedId;
         private int _lastThreadWidth;
-        private string _tab = "Chats";
+        private string _tab = "Nearby";
 
         public MainForm()
         {
@@ -73,13 +73,24 @@ namespace PlaneChat
             };
             LoadState();
             BuildUi();
-            // First open: choose username/avatar/private before BLE
-            // starts, so the first hello carries the profile. Existing
-            // users with a custom name are not nagged.
-            if (!_state.ProfileChosen && _state.MyLabel == "Passenger" &&
-                _state.Messages.Count == 0)
-                ShowProfileSheet(firstOpen: true);
-            StartBle();
+            // First open: two-step onboarding — (1) username/colour/
+            // private key, (2) Bluetooth connect — before BLE starts,
+            // so the first hello carries the saved profile. Existing
+            // users are not nagged; an interruption between steps
+            // resumes at step 2. Username/profile persist in the
+            // encrypted on-device cache and survive restart.
+            switch (OnboardingStepNow())
+            {
+                case OnboardingStep.Profile:
+                    ShowProfileSheet(firstOpen: true);
+                    break;
+                case OnboardingStep.Bluetooth:
+                    ShowBluetoothStep(generatedKey: null);
+                    break;
+                default:
+                    StartBle();
+                    break;
+            }
             RefreshAll();
         }
 
@@ -139,7 +150,7 @@ namespace PlaneChat
                                      Profile.SignalBucket(dbm);
                 p.SignalDbm = dbm;
                 // Re-render only on closeness-bucket change (no flicker).
-                if (bucketChanged && _tab == "Chats") RefreshAll();
+                if (bucketChanged && _tab == "Nearby") RefreshAll();
             });
             _router.TextReceived += incoming => Ui(() =>
             {
@@ -172,6 +183,9 @@ namespace PlaneChat
         }
         private Passenger Find(string id) =>
             _state.Passengers.FirstOrDefault(p => p.Id == id);
+        private OnboardingStep OnboardingStepNow() => Onboarding.Step(
+            _state.ProfileChosen, _state.OnboardingDone,
+            _state.MyLabel != "Passenger" || _state.Messages.Count > 0);
 
         private async void StartBle()
         {
@@ -193,40 +207,33 @@ namespace PlaneChat
                 AutoSize = true, Anchor = AnchorStyles.Left,
                 Margin = new Padding(0, 14, 0, 0) };
             // Flexible middle column: ellipsises at narrow widths
-            // instead of running under the toggle.
+            // instead of running under the gear button.
             _status = new Label { ForeColor = Muted, AutoSize = false,
                 AutoEllipsis = true, Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Margin = new Padding(16, 0, 12, 0) };
-            _privateToggle = new CheckBox { Text = "Require my key", AutoSize = true,
-                Checked = _state.PrivateModeEnabled, ForeColor = Ink,
-                Anchor = AnchorStyles.Right, MinimumSize = new Size(0, 32),
-                Margin = new Padding(0, 13, 0, 0) };
-            _privateToggle.CheckedChanged += (s, e) =>
-            {
-                if (_syncingToggle) return;
-                if (_privateToggle.Checked && _state.MyPrivateVerifier == null)
-                {
-                    SetMyKeyDialog();
-                    _privateToggle.Checked = _gate.Enabled;
-                }
-                else if (!_privateToggle.Checked)
-                {
-                    _gate.Disable();
-                    _router.ReHelloAll();
-                }
-                Save(); RefreshAll();
-            };
+            // Main stays clean AirDrop-style Nearby: profile, pairing/
+            // Bluetooth and private-key controls live behind this
+            // gear (Settings), not cluttering the header.
+            var gear = new Button { Text = "⚙  Settings", AutoSize = true,
+                FlatStyle = FlatStyle.Flat, ForeColor = Muted,
+                BackColor = UiDraw.Grouped, Anchor = AnchorStyles.Right,
+                MinimumSize = new Size(0, 34),
+                Margin = new Padding(0, 12, 0, 0),
+                AccessibleName =
+                    "Settings: profile, Bluetooth and private key" };
+            gear.FlatAppearance.BorderColor = Hairline;
+            gear.Click += (s, e) => { _tab = "Settings"; RefreshAll(); };
             header.Controls.Add(title, 0, 0);
             header.Controls.Add(_status, 1, 0);
-            header.Controls.Add(_privateToggle, 2, 0);
+            header.Controls.Add(gear, 2, 0);
 
             // Liquid Glass segmented control: grouped-grey track,
             // white selected pill (restyled in RefreshAll).
             var tabs = new Panel { Dock = DockStyle.Top, Height = 44,
                 BackColor = UiDraw.Grouped };
             int x = 16;
-            foreach (string name in new[] { "Chats", "Outbox", "Settings" })
+            foreach (string name in new[] { "Nearby", "Outbox" })
             {
                 var b = new Button { Text = name, FlatStyle = FlatStyle.Flat,
                     Location = new Point(x, 6), Size = new Size(96, 32),
@@ -375,6 +382,10 @@ namespace PlaneChat
                 Padding = new Padding(24), AutoScroll = true };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            var back = FlatButton("‹ Nearby");
+            back.Click += (s, e) => { _tab = "Nearby"; RefreshAll(); };
+            flow.Controls.Add(back);
+            flow.Controls.Add(Heading("Settings"));
             flow.Controls.Add(Heading("You"));
             var card = new RoundedPanel { Size = new Size(420, 84),
                 Radius = 16, Fill = UiDraw.Grouped,
@@ -397,11 +408,36 @@ namespace PlaneChat
             editProfile.Click += (s, e) => ShowProfileSheet(firstOpen: false);
             flow.Controls.Add(editProfile);
             flow.Controls.Add(Note("Your id is " + _state.MyId + ". Your " +
-                "name is what people nearby see; your avatar colour is " +
-                "saved on this PC (other devices show a colour from " +
-                "your id)."));
+                "username is saved in the encrypted cache on this PC, " +
+                "survives restart, and is what people nearby see — " +
+                "edit it any time above and the new name is broadcast " +
+                "to nearby devices straight away. Your avatar colour " +
+                "is saved on this PC (other devices show a colour " +
+                "from your id)."));
 
-            flow.Controls.Add(Heading("Nearby"));
+            flow.Controls.Add(Heading("Bluetooth & pairing"));
+            flow.Controls.Add(Note("No pairing code: nearby PlaneChat " +
+                "devices find and connect to each other automatically " +
+                "over Bluetooth LE."));
+            var connect = FlatButton("Connect / restart Bluetooth");
+            connect.Click += (s, e) => StartBle();
+            var btSettings = FlatButton("Open Windows Bluetooth settings");
+            btSettings.Click += (s, e) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(
+                        "ms-settings:bluetooth") { UseShellExecute = true });
+                }
+                catch
+                {
+                    _status.Text = "Open Windows Settings > Bluetooth " +
+                        "& devices to turn Bluetooth on.";
+                }
+            };
+            var btRow = new FlowLayoutPanel { AutoSize = true };
+            btRow.Controls.AddRange(new Control[] { connect, btSettings });
+            flow.Controls.Add(btRow);
             var host = new CheckBox { Text = "Be visible + pass messages on (host)",
                 Checked = _state.HostForOthers, AutoSize = true };
             host.CheckedChanged += async (s, e) =>
@@ -424,6 +460,28 @@ namespace PlaneChat
                 "traffic itself is not encrypted."));
 
             flow.Controls.Add(Heading("Private mode"));
+            _privateToggle = new CheckBox { Text = "Require my key",
+                AutoSize = true, Checked = _gate.Enabled, ForeColor = Ink,
+                MinimumSize = new Size(0, 32) };
+            _privateToggle.CheckedChanged += (s, e) =>
+            {
+                if (_syncingToggle) return;
+                if (_privateToggle.Checked &&
+                    _state.MyPrivateVerifier == null)
+                {
+                    SetMyKeyDialog();
+                    _syncingToggle = true;
+                    _privateToggle.Checked = _gate.Enabled;
+                    _syncingToggle = false;
+                }
+                else if (!_privateToggle.Checked && _gate.Enabled)
+                {
+                    _gate.Disable();
+                    _router.ReHelloAll();
+                }
+                Save(); RefreshAll();
+            };
+            flow.Controls.Add(_privateToggle);
             flow.Controls.Add(Note("Require my key: other passengers need " +
                 "your 5-digit key to message you. They prove it without " +
                 "sending the key; only a verifier is stored here. Share " +
@@ -578,9 +636,12 @@ namespace PlaneChat
         private void ApplyMyKey(string key)
         {
             if (!_gate.SetMyKey(key)) return;
-            _syncingToggle = true;
-            _privateToggle.Checked = true;
-            _syncingToggle = false;
+            if (_privateToggle != null)
+            {
+                _syncingToggle = true;
+                _privateToggle.Checked = true;
+                _syncingToggle = false;
+            }
             Save(); _router.ReHelloAll(); RefreshAll();
             MessageBox.Show(this,
                 "Your key is now:  " + key + "\nShare code:  " +
@@ -590,27 +651,62 @@ namespace PlaneChat
                 "PlaneChat — share this key");
         }
 
-        // ---- profile sheet (first open + Settings edit) ----
+        // ---- onboarding / profile sheet (step 1 + Settings edit) ----
         private void ShowProfileSheet(bool firstOpen)
         {
+            string generatedKey = null;
             using (var dlg = new ProfileDialog(_state, _gate, firstOpen,
                        generated =>
             {
+                generatedKey = generated;
+                // Username/colour/key persist in the encrypted
+                // on-device cache (survives restart); broadcasting
+                // the updated name is the re-hello below (and every
+                // later hello carries router.MyLabel).
                 _router.MyLabel = _state.MyLabel;
-                _syncingToggle = true;
-                _privateToggle.Checked = _gate.Enabled;
-                _syncingToggle = false;
+                if (_privateToggle != null)
+                {
+                    _syncingToggle = true;
+                    _privateToggle.Checked = _gate.Enabled;
+                    _syncingToggle = false;
+                }
+                if (firstOpen) _state.OnboardingDone = false;
                 Save(); _router.ReHelloAll(); RefreshAll();
                 _status.Text = "You are now " + _state.MyLabel;
-                if (generated != null)
-                    MessageBox.Show(this,
-                        "Your key is:  " + generated + "\nShare code:  " +
-                        _gate.ShareCode(generated) +
-                        "\n\nGive it face-to-face to people who may " +
-                        "message you. Shown only this once; only a " +
-                        "verifier is stored.",
-                        "PlaneChat — your private key");
             }))
+                dlg.ShowDialog(this);
+            if (firstOpen)
+            {
+                // Step 2 next; a generated key is shown there once.
+                ShowBluetoothStep(generatedKey);
+            }
+            else if (generatedKey != null)
+            {
+                MessageBox.Show(this,
+                    "Your key is:  " + generatedKey + "\nShare code:  " +
+                    _gate.ShareCode(generatedKey) +
+                    "\n\nGive it face-to-face to people who may " +
+                    "message you. Shown only this once; only a " +
+                    "verifier is stored.",
+                    "PlaneChat — your private key");
+            }
+        }
+
+        // Onboarding step 2 (see BluetoothDialog). Finishing lands on
+        // clean Nearby; skipping leaves Bluetooth off this session
+        // (Settings gear or next launch can start it).
+        private void ShowBluetoothStep(string generatedKey)
+        {
+            using (var dlg = new BluetoothDialog(_state, _gate,
+                       generatedKey,
+                       onConnect: () => StartBle(),
+                       onFinish: () =>
+                       {
+                           _state.OnboardingDone = true;
+                           Save();
+                           _tab = "Nearby";
+                           RefreshAll();
+                       }))
                 dlg.ShowDialog(this);
         }
 
@@ -748,7 +844,7 @@ namespace PlaneChat
 
         private void RefreshAll()
         {
-            _chatPanel.Visible = _tab == "Chats";
+            _chatPanel.Visible = _tab == "Nearby";
             _outboxPanel.Visible = _tab == "Outbox";
             _settingsPanel.Visible = _tab == "Settings";
             foreach (var b in _tabButtons)

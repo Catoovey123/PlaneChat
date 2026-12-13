@@ -116,12 +116,39 @@ namespace PlaneChat
             : dbm >= -78 ? 1 : 0;
     }
 
+    // First-open onboarding: step 1 username/colour/private key,
+    // step 2 Bluetooth connect, then clean AirDrop-style Nearby
+    // (profile/pairing/key controls behind Settings from then on).
+    public enum OnboardingStep { Profile, Bluetooth, Done }
+
+    public static class Onboarding
+    {
+        // onboardingDone is tri-state: null = state written before
+        // onboarding existed (existing profile/identity = never nag),
+        // false = started but not finished (resume at Bluetooth
+        // step), true = done.
+        public static OnboardingStep Step(bool profileChosen,
+            bool? onboardingDone, bool hasLegacyIdentity)
+        {
+            if (onboardingDone == true) return OnboardingStep.Done;
+            if (onboardingDone == false)
+                return profileChosen ? OnboardingStep.Bluetooth
+                                     : OnboardingStep.Profile;
+            return (profileChosen || hasLegacyIdentity)
+                ? OnboardingStep.Done : OnboardingStep.Profile;
+        }
+    }
+
     public sealed class AppState
     {
         public string MyId { get; set; } = Identity.NewPassengerId();
         public string MyLabel { get; set; } = "Passenger";
         // First-open profile sheet completed (name/avatar chosen).
+        // Username/profile persist in the encrypted on-device cache
+        // and survive restart; edit in Settings.
         public bool ProfileChosen { get; set; }
+        // Two-step onboarding finished; null in pre-onboarding state.
+        public bool? OnboardingDone { get; set; }
         public int AvatarColorIndex { get; set; }
         public List<Passenger> Passengers { get; set; } = new List<Passenger>();
         public List<ChatMessage> Messages { get; set; } = new List<ChatMessage>();

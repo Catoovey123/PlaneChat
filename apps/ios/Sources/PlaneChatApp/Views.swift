@@ -141,25 +141,256 @@ struct RootView: View {
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #endif
-        // First open: choose a username in a Liquid Glass sheet over
-        // Nearby. Not dismissible until saved; saving flips
-        // needsOnboarding, which is what actually closes it.
+        // First open: two-step Liquid Glass onboarding over Nearby —
+        // (1) username/colour/private key, (2) Bluetooth permission
+        // and connect. Not dismissible; finishing step 2 flips
+        // needsOnboarding, which is what actually closes it, landing
+        // on the clean AirDrop-style Nearby.
         .sheet(isPresented: Binding(get: { model.needsOnboarding },
                                     set: { _ in })) {
-            ProfileEditorView(initial: model.profile, isOnboarding: true,
-                              hasPrivateKey: model.hasPrivateKey)
+            OnboardingView(initialStep: model.onboardingStep)
         }
     }
 }
 
-/// Username choosing / profile editing. Same sheet first open and
-/// from Settings: name, avatar initials + colour, private mode with
-/// an optional 5-digit key.
+/// First-open onboarding, two steps in one Liquid Glass sheet.
+/// Resumes at the Bluetooth step if the app was killed after the
+/// profile was saved (model.onboardingStep).
+struct OnboardingView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var step: OnboardingStep
+    init(initialStep: OnboardingStep) {
+        _step = State(initialValue: initialStep)
+    }
+    var body: some View {
+        Group {
+            if step == .bluetooth {
+                BluetoothOnboardingView()
+                    .transition(.move(edge: .trailing)
+                        .combined(with: .opacity))
+            } else {
+                ProfileEditorView(initial: model.profile,
+                                  isOnboarding: true,
+                                  hasPrivateKey: model.hasPrivateKey) {
+                    withAnimation(.spring(response: 0.5,
+                                          dampingFraction: 0.85)) {
+                        step = .bluetooth
+                    }
+                }
+                .transition(.move(edge: .leading)
+                    .combined(with: .opacity))
+            }
+        }
+    }
+}
+
+/// Step dots + "Step n of 2", Apple setup-screen style.
+struct OnboardingStepHeader: View {
+    var step: Int
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 7) {
+                ForEach(1...2, id: \.self) { i in
+                    Capsule()
+                        .fill(i == step ? Theme.blue
+                                        : Color.secondary.opacity(0.30))
+                        .frame(width: i == step ? 26 : 8, height: 8)
+                }
+            }
+            Text("Step \(step) of 2")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(step) of 2")
+    }
+}
+
+/// Onboarding step 2: pairing/Bluetooth permission/connect. There is
+/// no pairing code to type — nearby PlaneChat devices find and
+/// connect to each other automatically over Bluetooth LE once
+/// permission is allowed. The private 5-digit code (if chosen in
+/// step 1) is a separate message gate, not pairing.
+struct BluetoothOnboardingView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var attempted = false
+    private var denied: Bool {
+        model.bluetoothStatus.contains("permission denied")
+    }
+    var body: some View {
+        ZStack {
+            Theme.groupedBackground.ignoresSafeArea()
+            Circle().fill(Theme.blue.opacity(0.30))
+                .frame(width: 280, height: 280).blur(radius: 70)
+                .offset(x: 120, y: -260)
+            Circle().fill(Color(red: 0.20, green: 0.78, blue: 0.35)
+                            .opacity(0.24))
+                .frame(width: 260, height: 260).blur(radius: 70)
+                .offset(x: -130, y: 280)
+            ScrollView {
+                VStack(spacing: 22) {
+                    OnboardingStepHeader(step: 2)
+                        .frame(height: Theme.tap)
+                    ZStack {
+                        Circle()
+                            .strokeBorder(Color.secondary.opacity(0.18),
+                                          lineWidth: 1)
+                            .frame(width: 150, height: 150)
+                        Circle()
+                            .strokeBorder(Color.secondary.opacity(0.18),
+                                          lineWidth: 1)
+                            .frame(width: 104, height: 104)
+                        AvatarView(name: model.profile.name,
+                                   colorIndex: model.profile.colorIndex,
+                                   size: 76,
+                                   isPrivate: model.profile.privateMode)
+                            .shadow(color: Color.black.opacity(0.18),
+                                    radius: 16, y: 8)
+                    }
+                    .frame(height: 160)
+                    VStack(spacing: 6) {
+                        Text("Connect over Bluetooth")
+                            .font(.title.bold())
+                            .multilineTextAlignment(.center)
+                        Text("PlaneChat finds people nearby and connects automatically — no pairing code, no account, no internet.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 12)
+                    VStack(alignment: .leading, spacing: 14) {
+                        onboardingRow(
+                            icon: "antenna.radiowaves.left.and.right",
+                            title: "You appear as \(model.profile.name)",
+                            detail: model.profile.privateMode
+                                ? "Private mode is on: people need your 5-digit code before they can message you."
+                                : "Anyone nearby with PlaneChat can tap your name and message you, no code needed.")
+                        onboardingRow(
+                            icon: "person.2.wave.2",
+                            title: "No pairing step",
+                            detail: "Keep PlaneChat open on both devices in Bluetooth range and you'll pop into each other's Nearby, AirDrop-style.")
+                        onboardingRow(
+                            icon: "lock.shield",
+                            title: "Nothing leaves the room",
+                            detail: "Messages travel device-to-device over Bluetooth. There is no server to sign in to.")
+                    }
+                    .padding(18)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .background(GlassBackground(cornerRadius: 22))
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(model.bluetoothStatus == "Bluetooth on"
+                                  ? Color.green : Theme.blue)
+                            .frame(width: 8, height: 8)
+                        Text(model.bluetoothStatus)
+                            .font(.footnote.weight(.medium))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 34)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(
+                        Color.white.opacity(0.35), lineWidth: 1))
+                    VStack(spacing: 10) {
+                        Button {
+                            attempted = true
+                            model.connectBluetooth()
+                        } label: {
+                            Text(attempted
+                                 ? "Try connecting again"
+                                 : "Allow Bluetooth & connect")
+                                .font(.headline).foregroundStyle(.white)
+                                .frame(maxWidth: 420, minHeight: 52)
+                                .background(Theme.blue, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        if denied {
+                            Button("Open Settings to allow Bluetooth") {
+                                openBluetoothSettings()
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.blue)
+                            .frame(minHeight: Theme.tap)
+                        }
+                        Button {
+                            model.finishOnboarding()
+                        } label: {
+                            Text(attempted
+                                 ? "See who's nearby" : "Not now")
+                                .font(.headline)
+                                .foregroundStyle(attempted
+                                                 ? Theme.blue : .secondary)
+                                .frame(maxWidth: 420, minHeight: 48)
+                        }
+                        .buttonStyle(.plain)
+                        if !attempted {
+                            Text("You can connect later from Settings — or next time you open PlaneChat.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .interactiveDismissDisabled(true)
+        #if os(iOS)
+        .presentationDetents([.large])
+        .presentationCornerRadius(32)
+        .presentationDragIndicator(.hidden)
+        .presentationBackground(.ultraThinMaterial)
+        #else
+        .frame(minWidth: 460, idealWidth: 540,
+               minHeight: 600, idealHeight: 680)
+        #endif
+    }
+
+    private func onboardingRow(icon: String, title: String,
+                               detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.blue)
+                .frame(width: 34, height: 34)
+                .background(Theme.blue.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func openBluetoothSettings() {
+        #if os(iOS)
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+        #else
+        if let url = URL(string:
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+            NSWorkspace.shared.open(url)
+        }
+        #endif
+    }
+}
+
+/// Username choosing / profile editing. Same sheet for onboarding
+/// step 1 and from Settings: name, avatar initials + colour, private
+/// mode with an optional 5-digit key.
 struct ProfileEditorView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
     var isOnboarding: Bool
     var hasPrivateKey: Bool
+    /// Onboarding only: called after saving step 1 so the sheet can
+    /// advance to the Bluetooth step instead of dismissing.
+    var onSaved: (() -> Void)?
     @State private var name: String
     @State private var colorIndex: Int
     @State private var privateMode: Bool
@@ -167,9 +398,11 @@ struct ProfileEditorView: View {
     @State private var error: String?
     @FocusState private var nameFocused: Bool
 
-    init(initial: UserProfile, isOnboarding: Bool, hasPrivateKey: Bool) {
+    init(initial: UserProfile, isOnboarding: Bool, hasPrivateKey: Bool,
+         onSaved: (() -> Void)? = nil) {
         self.isOnboarding = isOnboarding
         self.hasPrivateKey = hasPrivateKey
+        self.onSaved = onSaved
         _name = State(initialValue: initial.name)
         _colorIndex = State(initialValue: initial.colorIndex)
         _privateMode = State(initialValue: initial.privateMode)
@@ -221,6 +454,9 @@ struct ProfileEditorView: View {
                         .animation(.spring(response: 0.45, dampingFraction: 0.65),
                                    value: privateMode)
 
+                    if isOnboarding {
+                        OnboardingStepHeader(step: 1)
+                    }
                     VStack(spacing: 6) {
                         Text(isOnboarding ? "Choose your name" : "Your profile")
                             .font(.title.bold())
@@ -353,7 +589,7 @@ struct ProfileEditorView: View {
                     }
 
                     Button(action: save) {
-                        Text(isOnboarding ? "Start chatting" : "Save")
+                        Text(isOnboarding ? "Continue" : "Save")
                             .font(.headline)
                             .foregroundStyle(.white)
                             .frame(maxWidth: 420, minHeight: 52)
@@ -392,7 +628,11 @@ struct ProfileEditorView: View {
                                    privateMode: privateMode,
                                    newKey: key.isEmpty ? nil : key)
         if ok {
-            dismiss()
+            if isOnboarding, let onSaved {
+                onSaved()
+            } else {
+                dismiss()
+            }
         } else {
             error = privateMode && key.count != 5 && !hasPrivateKey
                 ? "Choose a 5-digit code, or turn private mode off."
@@ -632,16 +872,10 @@ struct NearbyView: View {
                 }
             }
             .toolbar {
-                if model.profile.privateMode {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { model.lock() } label: {
-                            Image(systemName: "lock")
-                                .frame(width: Theme.tap, height: Theme.tap)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Lock")
-                    }
-                }
+                // Main stays clean AirDrop-style Nearby: the only
+                // control is your avatar (profile/settings menu).
+                // Profile, pairing/Bluetooth and private-key controls
+                // all live behind it in Settings.
                 ToolbarItem(placement: .primaryAction) {
                     // Own avatar, like the profile picture in Messages.
                     Button { showSettings = true } label: {
@@ -651,7 +885,8 @@ struct NearbyView: View {
                             .frame(width: Theme.tap, height: Theme.tap)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Your profile and settings")
+                    .accessibilityLabel(
+                        "Settings: your profile, Bluetooth and private key")
                 }
             }
             .sheet(isPresented: $showSettings) {
@@ -1293,7 +1528,15 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                }
+                Section("Bluetooth & pairing") {
                     LabeledContent("Bluetooth", value: model.bluetoothStatus)
+                    Button("Connect / restart Bluetooth") {
+                        model.connectBluetooth()
+                    }
+                    .frame(minHeight: Theme.tap)
+                    Text("No pairing code: nearby PlaneChat devices find and connect to each other automatically over Bluetooth LE. Keep the app open on both devices — a locked phone may disappear from Nearby.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Private mode") {
                     LabeledContent("Status",

@@ -1,6 +1,9 @@
 package com.caspar.planechat
 
 import com.caspar.planechat.media.MediaHandoff
+import com.caspar.planechat.model.AppState
+import com.caspar.planechat.model.Onboarding
+import com.caspar.planechat.model.OnboardingStep
 import com.caspar.planechat.protocol.AssemblyStatus
 import com.caspar.planechat.protocol.FrameType
 import com.caspar.planechat.protocol.PacketAssembler
@@ -104,5 +107,29 @@ class PlaneChatProtocolTest {
         assertTrue(MediaHandoff.isPhotoOrVideo("video/quicktime"))
         assertFalse(MediaHandoff.isPhotoOrVideo("application/pdf"))
         assertFalse(MediaHandoff.isPhotoOrVideo(null))
+    }
+
+    @Test fun onboardingStepsAndUsernameCacheDefaults() {
+        // Genuine first open: profile first, then Bluetooth.
+        assertEquals(OnboardingStep.PROFILE,
+            Onboarding.step(false, null, false))
+        // Killed between steps: resume at Bluetooth.
+        assertEquals(OnboardingStep.BLUETOOTH,
+            Onboarding.step(true, false, false))
+        assertEquals(OnboardingStep.PROFILE,
+            Onboarding.step(false, false, false))
+        // Finished / pre-onboarding state: never nag again.
+        assertEquals(OnboardingStep.DONE,
+            Onboarding.step(true, true, false))
+        assertEquals(OnboardingStep.DONE,
+            Onboarding.step(true, null, false))
+        assertEquals(OnboardingStep.DONE,
+            Onboarding.step(false, null, true))
+        // Username lives in persisted AppState (encrypted cache);
+        // onboardingDone starts unset (tri-state null).
+        val state = AppState()
+        state.myLabel = "Caspar"
+        assertEquals("Caspar", state.myLabel)
+        assertEquals(null, state.onboardingDone)
     }
 }

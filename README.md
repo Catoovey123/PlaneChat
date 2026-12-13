@@ -19,9 +19,10 @@ is also provided for browsers that support Web Bluetooth.
 - Native applications for iOS, macOS, Android, and Windows
 - Web application for Bluefy on iPhone/iPad and Chrome or Edge on
   desktop and Android
-- First-open profile: choose your username and avatar (initials +
-  colour) in a Liquid Glass-style sheet, with optional private mode;
-  edit it later in Settings. The profile is saved on the device
+- First-open onboarding in a Liquid Glass sheet: step 1 username,
+  avatar colour and optional private 5-digit key; step 2 Bluetooth
+  pairing. Afterwards the main screen is clean AirDrop-style Nearby —
+  pairing, profile and key controls live behind Settings
 - AirDrop-style nearby discovery: people pop in as avatar circles
   over a searching radar, with name and rough signal/distance; tap
   (or click) a person to message them — no code needed unless they

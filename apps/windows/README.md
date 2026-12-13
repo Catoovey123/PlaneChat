@@ -15,14 +15,25 @@ settings, private mode.
   at once (toggleable in Settings), so two laptops/phones find each
   other either way, and hosts pass messages on / hold them for absent
   passengers.
-- **First-open profile:** a Liquid Glass-style sheet on first open
-  asks for your username, avatar initials/colour, and optional
-  private mode (type a 5-digit key or leave blank to generate one).
-  Saved in encrypted state; edit later via Settings → Edit profile…
-  Existing users with a custom name are not nagged. Only the name is
-  broadcast — your chosen colour stays on this PC, and peers' circle
-  colours are derived deterministically from their peer id (same
-  palette/initials/hash on Android and Windows).
+- **First-open onboarding (2 steps):** a Liquid Glass-style sheet
+  first asks for your username, avatar initials/colour, and optional
+  private mode (type a 5-digit key or leave blank to generate one —
+  a generated key/share code is shown once in step 2), then a
+  pairing/Bluetooth step: there is no pairing code (and no Windows
+  per-app Bluetooth permission prompt), nearby devices connect
+  automatically, and **Turn on Bluetooth & connect** starts
+  scanning/advertising, with a button to Windows Bluetooth settings
+  if Bluetooth is off. Finishing lands on clean AirDrop-style
+  Nearby (Nearby/Outbox tabs only); profile, Bluetooth/pairing and
+  private-key controls live behind the ⚙ Settings button from then
+  on. Username/profile are saved in the encrypted on-device cache,
+  survive restart, and editing them in Settings → Edit profile…
+  re-hellos so nearby devices see the new name straight away.
+  Existing users are not nagged; an interruption between steps
+  resumes at step 2. Only the name is broadcast — your chosen colour
+  stays on this PC, and peers' circle colours are derived
+  deterministically from their peer id (same palette/initials/hash
+  on Android and Windows).
 - **Nearby (AirDrop-style):** searching radar with your avatar in
   the middle; people pop in as avatar circles with name and rough
   signal/distance from BLE RSSI (`●●●○ Close · ~2 m`, always `~` —
@@ -46,7 +57,7 @@ settings, private mode.
   `%LocalAppData%\PlaneChat\state.enc`, AES-256-GCM with a random data
   key wrapped by Windows DPAPI (current user). Copying the folder to
   another user/PC won't decrypt it.
-- **Private mode:** "Require my key" toggle — others need your
+- **Private mode:** "Require my key" toggle in Settings — others need your
   5-digit key to message you, proven without sending it
   (PBKDF2 verifier + SHA-256 proof per docs/PROTOCOL.md; ACK 3 /
   auth-result on failure, 5 failures → 60 s cooldown). Set/rotate
