@@ -1,5 +1,8 @@
 # PlaneChat
 
+
+**Web app:** https://planechat-catoovey123-6468s-projects.vercel.app
+
 PlaneChat is an offline Bluetooth chat application for planes and other
 places without internet access. Nearby devices exchange text messages
 directly over Bluetooth Low Energy (BLE). PlaneChat requires no server,
