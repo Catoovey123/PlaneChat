@@ -62,6 +62,14 @@ public struct OutboundQueue: Equatable {
         items.first { $0.wireMessageId == wireMessageId }
     }
 
+    /// Forget queued frames (conversation deleted by the user).
+    public mutating func remove(peerID: String) {
+        items.removeAll { $0.peerID == peerID }
+    }
+    public mutating func remove(id: String) {
+        items.removeAll { $0.id == id }
+    }
+
     /// Drop expired / retry-exhausted items; returns ids to mark failed.
     public mutating func prune(now: Date = Date()) -> [String] {
         let dead = items.filter {

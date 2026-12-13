@@ -112,6 +112,30 @@ public struct ChatEnvelope: Codable, Equatable {
     }
 }
 
+/// Typing indicator envelope (frame type 11, no ACK, never stored).
+/// `auth` carries the same private-key proof as chat when the
+/// recipient is private, with chatId "typing:<30s window>" so a
+/// captured proof goes stale within a minute.
+public struct TypingEnvelope: Codable, Equatable {
+    public var kind: String = "typing"
+    public var v: Int = 1
+    public var ts: Int64
+    public var from: ChatFrom?
+    public var to: String?
+    public var typing: Bool
+    public var auth: String?
+    public init(ts: Int64, from: ChatFrom? = nil, to: String? = nil,
+                typing: Bool, auth: String? = nil) {
+        self.ts = ts; self.from = from; self.to = to
+        self.typing = typing; self.auth = auth
+    }
+    /// 30-second proof window for a millisecond timestamp.
+    public static func proofWindow(ts: Int64) -> Int64 { ts / 30_000 }
+    public static func proofChatID(ts: Int64) -> String {
+        "typing:\(proofWindow(ts: ts))"
+    }
+}
+
 public struct AuthEnvelope: Codable, Equatable {
     public var kind: String = "auth"
     public var v: Int = 1
@@ -237,5 +261,9 @@ public struct StoreSnapshot: Codable, Equatable {
     public var messages: [ChatMessage] = []
     public var queue: [QueuedFrame] = []
     public var seenMessageIDs: [String] = []
+    /// Conversations with an unread incoming message (blue dot in
+    /// the list). Optional so stores written before unread tracking
+    /// still decode (nil = nothing unread).
+    public var unreadPeerIDs: [String]?
     public init() {}
 }

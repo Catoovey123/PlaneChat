@@ -261,4 +261,61 @@ final class PlaneChatCoreTests: XCTestCase {
         XCTAssertEqual(PlaneProtocol.inboxUUID, "706C616E-6563-4841-5400-000000000002")
         XCTAssertEqual(PlaneProtocol.outboxUUID, "706C616E-6563-4841-5400-000000000003")
     }
+
+    func testMessagesPresentation() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let locale = Locale(identifier: "en_US_POSIX")
+        let now = cal.date(from: DateComponents(
+            year: 2026, month: 12, day: 13, hour: 12))!
+        let earlier = now.addingTimeInterval(-3_600)
+        XCTAssertTrue(MessagesPresentation.showsTimestamp(
+            previous: nil, current: now, calendar: cal))
+        XCTAssertFalse(MessagesPresentation.showsTimestamp(
+            previous: now.addingTimeInterval(-60), current: now,
+            calendar: cal))
+        XCTAssertTrue(MessagesPresentation.showsTimestamp(
+            previous: earlier, current: now, calendar: cal))
+        XCTAssertEqual(MessagesPresentation.timestampLabel(
+            for: now, now: now, calendar: cal, locale: locale),
+            "Today 12:00 PM")
+        XCTAssertEqual(MessagesPresentation.listTimeLabel(
+            for: now.addingTimeInterval(-86_400), now: now,
+            calendar: cal, locale: locale), "Yesterday")
+        let a = ChatMessage(peerID: "p", text: "hi", outgoing: true,
+                            date: now, state: .delivered)
+        let b = ChatMessage(peerID: "p", text: "there", outgoing: true,
+                            date: now.addingTimeInterval(30),
+                            state: .delivered)
+        let c = ChatMessage(peerID: "p", text: "yo", outgoing: false,
+                            date: now.addingTimeInterval(40),
+                            state: .received)
+        XCTAssertTrue(MessagesPresentation.sameGroup(
+            previous: a, current: b, calendar: cal))
+        XCTAssertFalse(MessagesPresentation.sameGroup(
+            previous: b, current: c, calendar: cal))
+        XCTAssertEqual(MessagesPresentation.emojiOnlyCount("🎉"), 1)
+        XCTAssertEqual(MessagesPresentation.emojiOnlyCount("👍🏽👍🏽"), 2)
+        XCTAssertNil(MessagesPresentation.emojiOnlyCount("hi 🎉"))
+        XCTAssertNil(MessagesPresentation.emojiOnlyCount("123"))
+        XCTAssertTrue(MessagesPresentation.matches(
+            query: "sam", name: "Sam", preview: ""))
+        XCTAssertTrue(MessagesPresentation.matches(
+            query: "plane", name: "Sam", preview: "on the plane"))
+        XCTAssertFalse(MessagesPresentation.matches(
+            query: "zzz", name: "Sam", preview: "hi"))
+        // Typing envelope + proof window round-trip.
+        let typing = TypingEnvelope(ts: 90_000, typing: true)
+        XCTAssertEqual(TypingEnvelope.proofChatID(ts: 90_000), "typing:3")
+        let decoded = try! JSONDecoder().decode(
+            TypingEnvelope.self, from: JSONEncoder().encode(typing))
+        XCTAssertEqual(decoded, typing)
+        XCTAssertEqual(FrameType.typing.rawValue, 11)
+        // Unread list: old stores decode nil, new ones round-trip.
+        var snapshot = StoreSnapshot()
+        snapshot.unreadPeerIDs = ["ios-abc123"]
+        let roundTripped = try! JSONDecoder().decode(
+            StoreSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(roundTripped.unreadPeerIDs, ["ios-abc123"])
+    }
 }

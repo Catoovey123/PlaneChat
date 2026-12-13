@@ -36,7 +36,7 @@ object PlaneChatProtocol {
     const val MAX_TEXT_CHARS = 4000
     const val MAX_HOPS = 4
     const val APP_TAG = "planechat-android"
-    val CAPS = listOf("chat", "ack", "nack", "crc32", "relay", "private", "directory")
+    val CAPS = listOf("chat", "ack", "nack", "crc32", "relay", "private", "directory", "typing")
 
     fun clampFrameBytes(n: Int): Int =
         maxOf(MIN_FRAME_BYTES, minOf(MAX_NEGOTIATED_FRAME, n))
@@ -248,6 +248,34 @@ object PlaneChatProtocol {
     fun makeAuth(forPeerId: String, fromPeerId: String, proof: String): JSONObject =
         JSONObject().put("kind", "auth").put("v", VERSION)
             .put("for", forPeerId).put("from", fromPeerId).put("proof", proof)
+    // Typing indicator (frame 11, no ACK, never stored). Proof uses
+    // chatId "typing:<30s window>" so a captured proof goes stale.
+    fun typingProofChatId(ts: Long): String = "typing:${ts / 30_000}"
+    class TypingInfo(val ts: Long, val fromId: String?,
+                     val to: String?, val typing: Boolean,
+                     val auth: String?)
+    fun readTyping(env: JSONObject): TypingInfo? {
+        if (str(env, "kind", 16) != "typing") return null
+        var fromId: String? = null
+        env.optJSONObject("from")?.let { from ->
+            fromId = cleanPeerId(str(from, "peerId", 128))
+        }
+        return TypingInfo(env.optLong("ts"), fromId,
+            cleanPeerId(str(env, "to", 128)),
+            env.optBoolean("typing"), str(env, "auth", 128))
+    }
+    fun makeTyping(ts: Long, fromId: String, fromName: String,
+                   to: String, typing: Boolean,
+                   auth: String? = null): JSONObject {
+        val env = JSONObject().put("kind", "typing").put("v", VERSION)
+            .put("ts", ts).put("typing", typing)
+            .put("from", JSONObject().put("peerId", fromId)
+                .put("name", fromName.take(64)))
+        cleanPeerId(to)?.let { env.put("to", it) }
+        if (!auth.isNullOrEmpty()) env.put("auth", auth)
+        return env
+    }
+
     fun makeAuthResult(ok: Boolean, reason: String?,
                        retryAfterMs: Long?): JSONObject =
         JSONObject().put("kind", "auth-result").put("v", VERSION)
@@ -271,7 +299,7 @@ object PlaneChatProtocol {
 
 enum class FrameType(val code: Int) {
     HELLO(1), WELCOME(2), CHAT(3), ACK(4), NACK(5),
-    PING(6), PONG(7), BYE(8), AUTH(9), AUTH_RESULT(10);
+    PING(6), PONG(7), BYE(8), AUTH(9), AUTH_RESULT(10), TYPING(11);
     companion object {
         fun fromCode(c: Int): FrameType? = values().firstOrNull { it.code == c }
     }

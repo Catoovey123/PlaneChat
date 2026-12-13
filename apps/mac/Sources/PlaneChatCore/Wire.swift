@@ -3,6 +3,9 @@ import Foundation
 public enum FrameType: UInt8 {
     case hello = 1, welcome = 2, chat = 3, ack = 4, nack = 5
     case ping = 6, pong = 7, bye = 8, auth = 9, authResult = 10
+    /// Typing indicator (envelope, no ACK). Older peers drop the
+    /// unknown type whole, so this is safe to send to any peer.
+    case typing = 11
 }
 
 public enum AckStatus: UInt8 {

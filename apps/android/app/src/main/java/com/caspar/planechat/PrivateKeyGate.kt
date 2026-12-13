@@ -109,6 +109,20 @@ class PrivateKeyGate(private val state: AppState) {
         return proofHex(verifier, challenge, "${peer.id}:${state.myId}")
     }
 
+    /** Proof check with no rate-limit penalty (typing indicators:
+     *  unauthenticated noise must not lock out real messages). */
+    fun verifyProofNoPenalty(senderId: String, chatId: String,
+                             proof: String?): Boolean {
+        if (!enabled) return true
+        val verifier = state.myPrivateVerifier ?: return false
+        val challenge = state.myPrivateChallenge ?: return false
+        val expected = proofHex(verifier, challenge,
+            "${state.myId}:$senderId:$chatId")
+        return proof != null && try {
+            MessageDigest.isEqual(hexToBytes(expected), hexToBytes(proof))
+        } catch (e: Exception) { false }
+    }
+
     enum class VerifyOutcome { OK, REJECTED, COOLDOWN }
 
     fun verifyIncoming(senderId: String, chatId: String?, proof: String?,

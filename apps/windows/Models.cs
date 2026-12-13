@@ -165,6 +165,8 @@ namespace PlaneChat
         // so I can make proofs without storing their plain key.
         public Dictionary<string, string> PeerVerifiers { get; set; } =
             new Dictionary<string, string>();
+        // Conversations with unread incoming messages (blue dot).
+        public List<string> UnreadIds { get; set; } = new List<string>();
         public bool HostForOthers { get; set; } = true;   // advertise + pass on
         public bool LookForPassengers { get; set; } = true; // scan + connect
     }

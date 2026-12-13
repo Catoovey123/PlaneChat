@@ -5,7 +5,7 @@
 // still works, don't count on install. iOS Safari: install exists
 // but no Web Bluetooth. file://: no service worker.
 // Bump CACHE when shell files change.
-const CACHE = "planechat-shell-v1";
+const CACHE = "planechat-shell-v2";
 const SHELL = [
   "./", "./index.html", "./planechat.html",
   "./css/app.css",

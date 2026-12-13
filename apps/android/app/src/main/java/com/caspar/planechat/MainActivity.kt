@@ -61,16 +61,38 @@ import com.caspar.planechat.protocol.PlaneChatProtocol
 import com.caspar.planechat.protocol.AckStatus
 import com.caspar.planechat.storage.EncryptedStore
 import java.util.concurrent.Executors
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 
 class MainActivity : Activity() {
-    // Apple system palette: iMessage blue, grey bubble, grouped bg,
-    // secondary label, separator hairline.
-    private val sky = Color.rgb(0, 122, 255)
-    private val ink = Color.BLACK
-    private val muted = Color.rgb(142, 142, 147)
-    private val bubbleIn = Color.rgb(233, 233, 235)
-    private val groupedBg = Color.rgb(242, 242, 247)
-    private val hairline = Color.rgb(198, 198, 200)
+    // Messages palette, light + dark (system night mode decides):
+    // blue #007AFF/#0A84FF, incoming grey #E9E9EB/#26262A.
+    private var dark = false
+    private var sky = Color.rgb(0, 122, 255)
+    private var ink = Color.BLACK
+    private var muted = Color.rgb(142, 142, 147)
+    private var bubbleIn = Color.rgb(233, 233, 235)
+    private var groupedBg = Color.rgb(242, 242, 247)
+    private var hairline = Color.rgb(198, 198, 200)
+    private var bg = Color.WHITE
+    private var card = Color.WHITE
+    private fun applyPalette() {
+        dark = (resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        if (dark) {
+            sky = Color.rgb(10, 132, 255); ink = Color.WHITE
+            muted = Color.rgb(152, 152, 159)
+            bubbleIn = Color.rgb(38, 38, 42)
+            groupedBg = Color.rgb(28, 28, 30)
+            hairline = Color.rgb(56, 56, 58)
+            bg = Color.BLACK; card = Color.rgb(28, 28, 30)
+        }
+    }
 
     private lateinit var store: EncryptedStore
     private lateinit var state: AppState
@@ -81,11 +103,20 @@ class MainActivity : Activity() {
 
     private lateinit var statusView: TextView
     private lateinit var content: LinearLayout
-    private var tab = "Nearby"
+    private lateinit var headerView: LinearLayout
+    // Main UI is pure Messages (list + thread). Nearby, Outbox,
+    // Settings and New Message are screens behind the avatar /
+    // compose buttons, never tabs on the main screen.
+    private var tab = "Messages"
+    private var threadReturnTab = "Messages"
     private var selectedId: String? = null
     private var inThread = false
+    private var searchQuery = ""
+    private var newMessageQuery = ""
+    private val typingIds = mutableSetOf<String>()
+    private val typingHandler = Handler(Looper.getMainLooper())
+    private var lastTypingSentAt = 0L
     private var pendingSharePassengerId: String? = null
-    private val tabButtons = mutableListOf<Button>()
     private var bleStarted = false
     // Onboarding step 2 dialog state (permission result updates it).
     private var bluetoothStepStatus: TextView? = null
@@ -97,6 +128,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyPalette()
         store = EncryptedStore(this)
         state = try { store.load() } catch (e: Exception) { null } ?: AppState()
         state.passengers.forEach { it.nearby = false }
@@ -172,7 +204,7 @@ class MainActivity : Activity() {
                 p.signalDbm = dbm
                 // Only re-render when the closeness bucket changes, so
                 // live RSSI doesn't flicker the grid/radar.
-                if (bucketChanged && tab == "Nearby" && !inThread) refresh()
+                if (bucketChanged && (tab == "Nearby" || tab == "NewMessage") && !inThread) refresh()
             }
         }
         router.onTextReceived = { incoming ->
@@ -184,8 +216,23 @@ class MainActivity : Activity() {
                     state.messages.add(ChatMessage(incoming.mid, p.id, incoming.body,
                         false, incoming.sentAt ?: System.currentTimeMillis(),
                         MessageState.RECEIVED))
+                    typingIds.remove(p.id)
+                    if (!inThread || selectedId != p.id)
+                        state.unreadIds.add(p.id)
                     save(); refresh()
                 }
+            }
+        }
+        router.onTyping = { fromId, isTyping ->
+            runOnUiThread {
+                if (isTyping) {
+                    typingIds.add(fromId)
+                    typingHandler.postDelayed({
+                        if (typingIds.remove(fromId) && inThread &&
+                            selectedId == fromId) refresh()
+                    }, 6_000)
+                } else typingIds.remove(fromId)
+                if (inThread && selectedId == fromId) refresh()
             }
         }
         router.onLog = { msg -> runOnUiThread { statusView.text = msg } }
@@ -271,7 +318,7 @@ class MainActivity : Activity() {
     private fun buildShell() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(bg)
         }
         // Keep clear of status/navigation bars if the window ever goes
         // edge-to-edge (targetSdk 35+ enforces it); zero insets today.
@@ -293,66 +340,44 @@ class MainActivity : Activity() {
             v.setPadding(0, top, 0, bottom)
             insets
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(4))
-        }
-        header.addView(TextView(this).apply {
-            text = "✈  PlaneChat"; textSize = 20f
-            setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-        })
+        // Pure Messages chrome: your avatar (account/pairing/privacy
+        // menu) on the left, compose on the right. No app title, no
+        // tabs, no status line on the main screen — status lives in
+        // Nearby/Settings behind the avatar.
         statusView = TextView(this).apply {
             textSize = 12f; setTextColor(muted)
-            // Flexible middle: truncates instead of pushing the gear
-            // off a narrow phone.
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(20), dp(4), dp(20), dp(4))
+        }
+        headerView = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(0))
+        }
+        val avatarButton = avatarView(state.myLabel,
+            state.avatarColorIndex, 34, 14f).apply {
+            isClickable = true; isFocusable = true
+            contentDescription =
+                "Account menu: Nearby, pairing, profile, private key and settings"
+            touchTarget()
+            setOnClickListener { showAccountMenu() }
+        }
+        headerView.addView(avatarButton)
+        headerView.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(dp(12), 0, dp(8), 0)
-        }
-        header.addView(statusView)
-        // Main stays clean AirDrop-style Nearby: profile, pairing/
-        // Bluetooth and private-key controls live behind this gear
-        // (Settings), not cluttering the header.
-        header.addView(Button(this).apply {
-            text = "⚙"; textSize = 20f; isAllCaps = false
-            contentDescription =
-                "Settings: profile, Bluetooth and private key"
-            setTextColor(muted)
-            background = rounded(groupedBg, 20, hairline)
-            touchTarget()
-            setOnClickListener { tab = "Settings"; inThread = false; refresh() }
         })
-        root.addView(header)
-
-        val tabs = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            // Liquid Glass segmented control: translucent grey track,
-            // white selected pill (see refresh()).
-            background = rounded(groupedBg, 10, hairline)
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.setMargins(dp(16), dp(6), dp(16), dp(6))
-            layoutParams = lp
-        }
-        tabButtons.clear()
-        for (name in listOf("Nearby", "Outbox")) {
-            val b = Button(this).apply {
-                text = name; isAllCaps = false; touchTarget(); textSize = 14f
-                setTextColor(ink)
-                background = rounded(Color.WHITE, 8)
-                // Equal thirds at any width; never overflow the row.
-                layoutParams = LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { tab = name; inThread = false; refresh() }
+        headerView.addView(Button(this).apply {
+            text = "✎"; textSize = 20f; isAllCaps = false
+            contentDescription = "New message"
+            setTextColor(sky)
+            background = ColorDrawable(Color.TRANSPARENT)
+            touchTarget()
+            setOnClickListener {
+                tab = "NewMessage"; inThread = false; refresh()
             }
-            tabButtons.add(b); tabs.addView(b)
-        }
-        root.addView(tabs)
+        })
+        root.addView(headerView)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -362,38 +387,115 @@ class MainActivity : Activity() {
         setContentView(root)
         // Responsive column: on tablet/landscape (>720dp) centre the
         // content at 720dp instead of stretching bubbles edge-to-edge.
-        // Padding-only, so rotation/fold changes need no rebuild and
-        // an in-progress draft survives.
         var appliedSide = -1
         root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val side = maxOf(0, (right - left - dp(720)) / 2)
             if (side != appliedSide) {
                 appliedSide = side
-                header.setPadding(side + dp(16), dp(12), side + dp(16), dp(4))
-                (tabs.layoutParams as LinearLayout.LayoutParams)
-                    .setMargins(side + dp(16), dp(6), side + dp(16), dp(6))
-                tabs.requestLayout()
+                headerView.setPadding(side + dp(16), dp(8),
+                    side + dp(16), 0)
                 content.setPadding(side, 0, side, 0)
             }
         }
     }
 
-    private fun refresh() {
-        for (b in tabButtons) {
-            val selected = b.text.toString() == tab
-            b.background = if (selected) rounded(Color.WHITE, 8)
-                else ColorDrawable(Color.TRANSPARENT)
-            b.typeface = if (selected) Typeface.DEFAULT_BOLD
-                else Typeface.DEFAULT
-            b.setTextColor(ink)
+    /** Everything that is not the chat list/thread, behind the
+     *  avatar: Nearby discovery, pairing/Bluetooth, account,
+     *  private key and privacy (in Settings), plus the outbox. */
+    private fun showAccountMenu() {
+        val items = arrayOf("Nearby people", "Settings", "Outbox")
+        AlertDialog.Builder(this)
+            .setTitle(state.myLabel)
+            .setItems(items) { _, which ->
+                tab = when (which) {
+                    0 -> "Nearby"
+                    1 -> "Settings"
+                    else -> "Outbox"
+                }
+                inThread = false; refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun backRow(label: String, toTab: String): Button =
+        Button(this).apply {
+            text = "‹ $label"; isAllCaps = false; touchTarget()
+            textSize = 16f; setTextColor(sky)
+            background = ColorDrawable(Color.TRANSPARENT)
+            gravity = Gravity.START
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(8), dp(4), 0, 0); layoutParams = lp
+            setOnClickListener { tab = toTab; inThread = false; refresh() }
         }
+
+    private fun refresh() {
+        if (::headerView.isInitialized)
+            headerView.visibility =
+                if (!inThread && tab == "Messages") View.VISIBLE
+                else View.GONE
         content.removeAllViews()
         when {
             inThread && selectedId != null -> buildThread()
+            tab == "Nearby" -> buildPassengerList()
+            tab == "NewMessage" -> buildNewMessage()
             tab == "Outbox" -> buildOutbox()
             tab == "Settings" -> buildSettings()
-            else -> buildPassengerList()
+            else -> buildMessagesList()
         }
+    }
+
+    // ---- Messages time labels (list row + centred separator) ----
+    private fun isSameDay(a: Long, b: Long): Boolean {
+        val ca = Calendar.getInstance().apply { timeInMillis = a }
+        val cb = Calendar.getInstance().apply { timeInMillis = b }
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+            ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+    }
+    private fun listTimeLabel(ms: Long): String {
+        val now = System.currentTimeMillis()
+        return when {
+            isSameDay(ms, now) ->
+                SimpleDateFormat("h:mm a", Locale.getDefault())
+                    .format(ms)
+            isSameDay(ms, now - 86_400_000) -> "Yesterday"
+            now - ms < 7 * 86_400_000L ->
+                SimpleDateFormat("EEEE", Locale.getDefault()).format(ms)
+            else -> SimpleDateFormat("M/d/yy", Locale.getDefault())
+                .format(ms)
+        }
+    }
+    private fun timestampLabel(ms: Long): String {
+        val now = System.currentTimeMillis()
+        val time = SimpleDateFormat("h:mm a", Locale.getDefault())
+            .format(ms)
+        return when {
+            isSameDay(ms, now) -> "Today $time"
+            isSameDay(ms, now - 86_400_000) -> "Yesterday $time"
+            now - ms < 7 * 86_400_000L ->
+                SimpleDateFormat("EEEE", Locale.getDefault())
+                    .format(ms) + " " + time
+            else -> SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+                .format(ms) + ", " + time
+        }
+    }
+    private fun emojiOnlyCount(text: String): Int? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val count = trimmed.codePointCount(0, trimmed.length)
+        // Rough grapheme check: 1-3 code points, all pictographic.
+        if (count > 3) return null
+        var i = 0
+        while (i < trimmed.length) {
+            val cp = trimmed.codePointAt(i)
+            val type = Character.getType(cp)
+            if (cp < 0x2190 || type == Character.DECIMAL_DIGIT_NUMBER
+                    .toInt()) return null
+            i += Character.charCount(cp)
+        }
+        return count
     }
 
     private fun note(text: String): TextView = TextView(this).apply {
@@ -485,7 +587,300 @@ class MainActivity : Activity() {
         }
     }
 
-    // AirDrop-style nearby: radar while searching, avatar circles pop
+    // Pure Messages conversation list: large title, search, rows
+    // with unread dot / avatar / preview / time + chevron.
+    // Conversations only — nearby-but-never-messaged people are in
+    // New Message (compose), not cluttering the list.
+    private fun buildMessagesList() {
+        content.addView(TextView(this).apply {
+            text = "Messages"; textSize = 34f; setTextColor(ink)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        })
+        val rowsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        fun renderRows() {
+            rowsBox.removeAllViews()
+            val conversations = state.passengers.mapNotNull { p ->
+                state.messages.filter { it.passengerId == p.id }
+                    .maxByOrNull { it.sentAt }?.let { p to it }
+            }.sortedByDescending { it.second.sentAt }
+                .filter { (p, last) ->
+                    searchQuery.isBlank() ||
+                        p.label.contains(searchQuery, ignoreCase = true) ||
+                        last.body.contains(searchQuery, ignoreCase = true)
+                }
+            if (conversations.isEmpty()) {
+                rowsBox.addView(TextView(this@MainActivity).apply {
+                    text = if (searchQuery.isBlank()) "No Messages"
+                        else "No Results for “$searchQuery”"
+                    textSize = 17f; setTextColor(ink)
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setPadding(dp(32), dp(48), dp(32), dp(4))
+                })
+                if (searchQuery.isBlank())
+                    rowsBox.addView(TextView(this@MainActivity).apply {
+                        text = "Tap the compose button to message " +
+                            "someone nearby."
+                        textSize = 14f; setTextColor(muted)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(32), 0, dp(32), dp(24))
+                    })
+                return
+            }
+            for ((p, last) in conversations) {
+                rowsBox.addView(conversationRow(p, last))
+                rowsBox.addView(View(this@MainActivity).apply {
+                    setBackgroundColor(hairline)
+                    val lp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                    lp.setMargins(dp(102), 0, 0, 0); layoutParams = lp
+                })
+            }
+        }
+        content.addView(EditText(this).apply {
+            hint = "Search"; textSize = 16f; setTextColor(ink)
+            setHintTextColor(muted)
+            background = rounded(groupedBg, 10)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            minimumHeight = dp(48)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(16), dp(2), dp(16), dp(8))
+            layoutParams = lp
+            setText(searchQuery)
+            setSelection(text.length)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?,
+                    a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?,
+                    a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    searchQuery = s?.toString() ?: ""
+                    renderRows()
+                }
+            })
+        })
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        scroll.addView(rowsBox)
+        content.addView(scroll)
+        renderRows()
+    }
+
+    private fun conversationRow(p: Passenger, last: ChatMessage):
+            LinearLayout {
+        val unread = state.unreadIds.contains(p.id)
+        val preview = (if (last.mine &&
+            last.state != MessageState.HANDED_OFF) "You: " else "") +
+            last.body
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            minimumHeight = dp(72)
+            isClickable = true; isFocusable = true
+            contentDescription = "${p.label}" +
+                (if (unread) ", unread" else "") + ", $preview"
+            addView(View(this@MainActivity).apply {
+                background = if (unread) circle(sky)
+                    else ColorDrawable(Color.TRANSPARENT)
+                layoutParams = LinearLayout.LayoutParams(dp(12), dp(12))
+                    .apply { setMargins(0, 0, dp(12), 0) }
+            })
+            addView(avatarView(p.label, Profile.derivedIndex(p.id),
+                50, 19f))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@MainActivity).apply {
+                    text = p.label; textSize = 17f; setTextColor(ink)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = preview; textSize = 15f
+                    setTextColor(muted); maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = listTimeLabel(last.sentAt); textSize = 15f
+                    setTextColor(muted); maxLines = 1
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "  ›"; textSize = 15f; setTextColor(muted)
+                })
+            })
+            setOnClickListener { openThread(p) }
+            setOnLongClickListener {
+                val items = arrayOf(
+                    if (unread) "Mark as Read" else "Mark as Unread",
+                    "Delete Conversation")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(p.label)
+                    .setItems(items) { _, which ->
+                        if (which == 0) {
+                            if (unread) state.unreadIds.remove(p.id)
+                            else state.unreadIds.add(p.id)
+                        } else {
+                            state.messages.removeAll {
+                                it.passengerId == p.id }
+                            state.outbox.removeAll { it.toId == p.id }
+                            state.unreadIds.remove(p.id)
+                        }
+                        save(); refresh()
+                    }
+                    .setNegativeButton("Cancel", null).show()
+                true
+            }
+        }
+    }
+
+    // Compose: Messages' New Message screen — "To:" filter, nearby
+    // people below. Radar/pairing detail stays behind the avatar.
+    private fun buildNewMessage() {
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(16), dp(4))
+        }
+        top.addView(Button(this).apply {
+            text = "Cancel"; isAllCaps = false; touchTarget()
+            textSize = 16f; setTextColor(sky)
+            background = ColorDrawable(Color.TRANSPARENT)
+            setOnClickListener { tab = "Messages"; refresh() }
+        })
+        top.addView(TextView(this).apply {
+            text = "New Message"; textSize = 17f; setTextColor(ink)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        top.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(72),
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+        })
+        content.addView(top)
+        val rowsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        fun renderRows() {
+            rowsBox.removeAllViews()
+            val people = state.passengers
+                .sortedWith(compareByDescending<Passenger> { it.nearby }
+                    .thenByDescending { it.lastSeenMs })
+                .filter {
+                    newMessageQuery.isBlank() || it.label.contains(
+                        newMessageQuery, ignoreCase = true)
+                }
+            if (people.isEmpty()) {
+                rowsBox.addView(note(
+                    if (newMessageQuery.isBlank())
+                        "Searching for people nearby… open PlaneChat " +
+                            "on another device in Bluetooth range."
+                    else "No one nearby matches “$newMessageQuery”."))
+                return
+            }
+            for (p in people) {
+                rowsBox.addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                    minimumHeight = dp(60)
+                    isClickable = true; isFocusable = true
+                    contentDescription = "Message ${p.label}"
+                    addView(avatarView(p.label,
+                        Profile.derivedIndex(p.id), 40, 16f))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, 0, 0)
+                        layoutParams = LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        addView(TextView(this@MainActivity).apply {
+                            text = p.label; textSize = 16f
+                            setTextColor(ink)
+                            typeface = Typeface.DEFAULT_BOLD
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            text = when {
+                                p.privateRequired ->
+                                    "Private · code needed"
+                                p.nearby -> "Nearby"
+                                else -> "Last seen " +
+                                    listTimeLabel(p.lastSeenMs)
+                            }
+                            textSize = 13f; setTextColor(muted)
+                            maxLines = 1
+                        })
+                    })
+                    if (p.nearby) addView(View(this@MainActivity).apply {
+                        background = circle(Color.rgb(52, 199, 89))
+                        layoutParams =
+                            LinearLayout.LayoutParams(dp(9), dp(9))
+                    })
+                    setOnClickListener { openThread(p) }
+                })
+            }
+        }
+        val toRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(2), dp(16), dp(2))
+        }
+        toRow.addView(TextView(this).apply {
+            text = "To:"; textSize = 16f; setTextColor(muted)
+        })
+        toRow.addView(EditText(this).apply {
+            textSize = 16f; setTextColor(ink)
+            background = ColorDrawable(Color.TRANSPARENT)
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setText(newMessageQuery)
+            setSelection(text.length)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?,
+                    a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?,
+                    a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    newMessageQuery = s?.toString() ?: ""
+                    renderRows()
+                }
+            })
+        })
+        content.addView(toRow)
+        content.addView(View(this).apply {
+            setBackgroundColor(hairline)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        scroll.addView(rowsBox)
+        content.addView(scroll)
+        renderRows()
+    }
+
+    // AirDrop-style nearby (behind the avatar menu only): radar
+    // while searching, avatar circles pop
     // in, tap to message. No code needed unless they show a lock.
     private fun buildPassengerList() {
         val nearby = state.passengers.filter { it.nearby }
@@ -500,6 +895,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(24))
         }
+        flow.addView(backRow("Messages", "Messages"))
+        (statusView.parent as? LinearLayout)?.removeView(statusView)
+        flow.addView(statusView)
         flow.addView(TextView(this).apply {
             text = "Nearby"; textSize = 28f; setTextColor(ink)
             typeface = Typeface.DEFAULT_BOLD
@@ -541,7 +939,7 @@ class MainActivity : Activity() {
                     isClickable = true; isFocusable = true
                     contentDescription = "Message ${p.label}"
                     addView(avatarView(p.label,
-                        Profile.derivedIndex(p.id), 44, 16f))
+                        Profile.derivedIndex(p.id), 50, 19f))
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(12), 0, 0, 0)
@@ -607,46 +1005,95 @@ class MainActivity : Activity() {
     }
 
     private fun openThread(p: Passenger) {
-        selectedId = p.id; inThread = true; refresh()
+        threadReturnTab = tab
+        selectedId = p.id; inThread = true
+        if (state.unreadIds.remove(p.id)) save()
+        refresh()
         // Private people stay gated: ask for their key up front (the
         // thread still opens if cancelled; sending re-checks).
         if (p.privateRequired && !gate.hasPeerVerifier(p.id))
             ensureProof(p) { }
     }
 
+    private fun sendTypingSignal(p: Passenger, isTyping: Boolean) {
+        val now = System.currentTimeMillis()
+        if (isTyping && now - lastTypingSentAt < 3_000) return
+        lastTypingSentAt = if (isTyping) now else 0L
+        val proof = if (p.privateRequired)
+            gate.proofForChat(p,
+                PlaneChatProtocol.typingProofChatId(now)) else null
+        if (p.privateRequired && proof == null) return
+        router.sendTyping(p.id, isTyping, proof)
+    }
+
+    // Pure Messages thread: back chevron, centred avatar + name,
+    // grouped bubbles with centred timestamps, Delivered under
+    // your newest message, typing dots, capsule composer.
+    // Status/signal/privacy live behind tapping the header.
     private fun buildThread() {
         val p = find(selectedId) ?: run { inThread = false; refresh(); return }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(4), dp(16), dp(4))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
         }
         top.addView(Button(this).apply {
-            text = "‹"; textSize = 20f; setBackgroundColor(Color.WHITE)
+            text = "‹"; textSize = 28f
+            background = ColorDrawable(Color.TRANSPARENT)
             setTextColor(sky); touchTarget()
-            contentDescription = "Back to chats"
-            setOnClickListener { inThread = false; refresh() }
+            contentDescription = "Back"
+            setOnClickListener {
+                sendTypingSignal(p, false)
+                inThread = false; tab = threadReturnTab; refresh()
+            }
         })
-        top.addView(avatarView(p.label, Profile.derivedIndex(p.id),
-            36, 14f))
         top.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, 0, 0)
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(TextView(this@MainActivity).apply {
-                text = p.label; textSize = 17f; setTextColor(ink)
-                typeface = Typeface.DEFAULT_BOLD
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            isClickable = true; isFocusable = true
+            contentDescription = "${p.label}, conversation details"
+            addView(avatarView(p.label, Profile.derivedIndex(p.id),
+                40, 16f).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    .apply { gravity = Gravity.CENTER_HORIZONTAL }
             })
             addView(TextView(this@MainActivity).apply {
-                text = Profile.signalLabel(p.signalDbm, p.nearby) +
-                    if (p.privateRequired) "  ·  🔒 needs their key" else ""
-                textSize = 12f; setTextColor(muted)
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                text = p.label + "  ›"; textSize = 12f
+                setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER; maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             })
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(p.label)
+                    .setMessage(
+                        Profile.signalLabel(p.signalDbm, p.nearby) +
+                        "\n" + if (p.privateRequired)
+                            "Private · code needed to message"
+                        else "Open · no code needed")
+                    .setPositiveButton("Done", null)
+                    .setNeutralButton(
+                        if (state.unreadIds.contains(p.id))
+                            "Mark as Read" else "Mark as Unread") { _, _ ->
+                        if (!state.unreadIds.remove(p.id))
+                            state.unreadIds.add(p.id)
+                        save()
+                    }
+                    .show()
+            }
+        })
+        top.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48),
+                LinearLayout.LayoutParams.WRAP_CONTENT)
         })
         content.addView(top)
+        content.addView(View(this).apply {
+            setBackgroundColor(hairline)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -656,69 +1103,184 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        for (m in state.messages.filter { it.passengerId == p.id }
-                                .sortedBy { it.sentAt }) {
+        val thread = state.messages.filter { it.passengerId == p.id }
+            .sortedBy { it.sentAt }
+        if (thread.isEmpty()) {
+            bubbles.addView(avatarView(p.label,
+                Profile.derivedIndex(p.id), 72, 28f).apply {
+                val lp = LinearLayout.LayoutParams(dp(72), dp(72))
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                lp.setMargins(0, dp(36), 0, dp(10)); layoutParams = lp
+            })
+            bubbles.addView(TextView(this).apply {
+                text = p.label; textSize = 17f; setTextColor(ink)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            })
+            bubbles.addView(TextView(this).apply {
+                text = if (p.privateRequired)
+                    "Private mode is on. Their code is needed to chat."
+                else "Say hello — messages travel straight over Bluetooth."
+                textSize = 14f; setTextColor(muted)
+                gravity = Gravity.CENTER
+                setPadding(dp(32), dp(4), dp(32), dp(24))
+            })
+        }
+        val lastOutgoing = thread.lastOrNull { it.mine }
+        var previous: ChatMessage? = null
+        for (m in thread) {
+            val prev = previous
+            if (prev == null || !isSameDay(prev.sentAt, m.sentAt) ||
+                m.sentAt - prev.sentAt >= 3_600_000) {
+                bubbles.addView(TextView(this).apply {
+                    text = timestampLabel(m.sentAt); textSize = 12f
+                    setTextColor(muted); typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(if (prev == null) 4 else 18),
+                        0, dp(8))
+                })
+            }
+            val sameGroup = prev != null && prev.mine == m.mine &&
+                isSameDay(prev.sentAt, m.sentAt) &&
+                m.sentAt - prev.sentAt in 0 until 120_000
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = if (m.mine) Gravity.END else Gravity.START
+            }
+            val emojiCount = emojiOnlyCount(m.body)
             val bubble = TextView(this).apply {
-                text = m.body + if (m.mine && m.stateText.isNotEmpty())
-                    "\n${m.stateText}" else ""
-                textSize = 15f
-                setTextColor(if (m.mine) Color.WHITE else ink)
-                // iMessage bubble: blue mine, grey theirs, 18dp round.
-                background = rounded(if (m.mine) sky else bubbleIn, 18)
-                setPadding(dp(14), dp(8), dp(14), dp(8))
+                text = m.body
+                textSize = when (emojiCount) {
+                    1 -> 56f; 2 -> 48f; 3 -> 40f; else -> 17f
+                }
+                setTextColor(if (m.mine && emojiCount == null)
+                    Color.WHITE else ink)
+                if (emojiCount == null) {
+                    background = rounded(
+                        if (m.mine) sky else bubbleIn, 18)
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                }
+                setOnLongClickListener {
+                    val cm = getSystemService(
+                        android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText(
+                        "message", m.body))
+                    true
+                }
             }
             bubble.maxWidth = minOf(dp(560),
                 (resources.displayMetrics.widthPixels * 0.78f).toInt())
+            column.addView(bubble)
+            if (m.mine && m === lastOutgoing &&
+                m.stateText.isNotEmpty()) {
+                column.addView(TextView(this).apply {
+                    text = if (m.state == MessageState.FAILED)
+                        "Not Delivered" else m.stateText
+                    textSize = 11f
+                    setTextColor(if (m.state == MessageState.FAILED)
+                        Color.rgb(255, 59, 48) else muted)
+                    setPadding(0, dp(2), dp(4), 0)
+                })
+            }
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.gravity = if (m.mine) Gravity.END else Gravity.START
-            lp.setMargins(0, dp(4), 0, dp(4))
-            bubble.layoutParams = lp
-            bubbles.addView(bubble)
+            lp.setMargins(0, dp(if (sameGroup) 2 else 10), 0, 0)
+            column.layoutParams = lp
+            bubbles.addView(column)
+            previous = m
+        }
+        if (typingIds.contains(p.id)) {
+            val dots = TextView(this).apply {
+                text = "● ● ●"; textSize = 10f; setTextColor(muted)
+                background = rounded(bubbleIn, 18)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                contentDescription = "${p.label} is typing"
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.gravity = Gravity.START
+            lp.setMargins(0, dp(10), 0, 0)
+            dots.layoutParams = lp
+            bubbles.addView(dots)
+            // Pulse the dots while the bubble is on screen.
+            dots.animate().alpha(0.35f).setDuration(550)
+                .withEndAction {
+                    if (dots.isAttachedToWindow)
+                        dots.animate().alpha(1f).setDuration(550)
+                            .start()
+                }.start()
         }
         scroll.addView(bubbles)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         content.addView(scroll)
 
+        content.addView(View(this).apply {
+            setBackgroundColor(hairline)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
         }
         bar.addView(Button(this).apply {
-            text = "📎"; isAllCaps = false; touchTarget()
+            text = "+"; textSize = 20f; isAllCaps = false
             contentDescription =
                 "Attach photo or video for Nearby Share / share sheet (not AirDrop)"
-            setBackgroundColor(Color.WHITE); setTextColor(sky)
+            setTextColor(muted)
+            background = circle(groupedBg)
+            touchTarget()
+            val lp = LinearLayout.LayoutParams(dp(48), dp(48))
+            lp.setMargins(0, 0, dp(8), 0); layoutParams = lp
             setOnClickListener { pickMedia(p) }
         })
         val composer = EditText(this).apply {
-            hint = "Message ${p.label}"
-            filters = arrayOf(InputFilter.LengthFilter(PlaneChatProtocol.MAX_TEXT_CHARS))
-            // Grow to 4 lines, then scroll internally — never push
-            // the thread off-screen or under the keyboard.
-            maxLines = 4; minimumHeight = dp(48)
+            hint = "Text Message"; textSize = 17f; setTextColor(ink)
+            setHintTextColor(muted)
+            filters = arrayOf(InputFilter.LengthFilter(
+                PlaneChatProtocol.MAX_TEXT_CHARS))
+            maxLines = 5; minimumHeight = dp(48)
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
-            background = rounded(Color.WHITE, 20, hairline)
+            background = rounded(bg, 20, hairline)
             setPadding(dp(14), dp(8), dp(14), dp(8))
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         bar.addView(composer)
         val sendButton = Button(this).apply {
-            text = "Send"; isAllCaps = false; touchTarget()
-            minimumWidth = dp(72)
-            background = rounded(sky, 20); setTextColor(Color.WHITE)
+            text = "↑"; textSize = 17f; isAllCaps = false
+            contentDescription = "Send message"
+            background = circle(sky); setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
+            touchTarget()
+            val lp = LinearLayout.LayoutParams(dp(48), dp(48))
+            lp.setMargins(dp(8), 0, 0, 0); layoutParams = lp
             setOnClickListener {
                 val body = composer.text.toString().trim()
-                if (body.isNotEmpty()) { composer.text.clear(); send(p, body) }
+                if (body.isNotEmpty()) {
+                    composer.text.clear()
+                    sendTypingSignal(p, false)
+                    send(p, body)
+                }
             }
         }
+        composer.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?,
+                a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?,
+                a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                sendTypingSignal(p,
+                    !s.isNullOrBlank())
+            }
+        })
         composer.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 sendButton.performClick(); true
@@ -729,6 +1291,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildOutbox() {
+        content.addView(backRow("Messages", "Messages"))
         content.addView(heading("Outbox"))
         if (state.outbox.isEmpty())
             content.addView(note("Empty — everything has been carried."))
@@ -756,7 +1319,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(24))
         }
         flow.addView(Button(this).apply {
-            text = "‹ Nearby"; isAllCaps = false; touchTarget()
+            text = "‹ Messages"; isAllCaps = false; touchTarget()
             textSize = 16f; setTextColor(sky)
             background = ColorDrawable(Color.TRANSPARENT)
             gravity = Gravity.START
@@ -764,10 +1327,19 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.setMargins(dp(8), dp(4), 0, 0); layoutParams = lp
-            setOnClickListener { tab = "Nearby"; refresh() }
+            setOnClickListener { tab = "Messages"; refresh() }
         })
         flow.addView(heading("Settings"))
-        flow.addView(heading("You"))
+        flow.addView(heading("Pairing & Nearby"))
+        flow.addView(Button(this).apply {
+            text = "Nearby people…"; isAllCaps = false; settingsRow()
+            setOnClickListener { tab = "Nearby"; refresh() }
+        })
+        flow.addView(Button(this).apply {
+            text = "Outbox…"; isAllCaps = false; settingsRow()
+            setOnClickListener { tab = "Outbox"; refresh() }
+        })
+        flow.addView(heading("Account"))
         flow.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -915,6 +1487,18 @@ class MainActivity : Activity() {
     }
 
 
+    /** Frosted-sheet spring entrance: rise + settle with overshoot. */
+    private fun springIn(sheet: View) {
+        sheet.alpha = 0f
+        sheet.translationY = dp(48).toFloat()
+        sheet.scaleX = 0.96f; sheet.scaleY = 0.96f
+        sheet.animate().alpha(1f).translationY(0f)
+            .scaleX(1f).scaleY(1f).setDuration(460)
+            .setInterpolator(
+                android.view.animation.OvershootInterpolator(1.15f))
+            .start()
+    }
+
     // ---------- first-open / edit profile (Liquid Glass sheet) ----------
     // Username, avatar initials+colour, optional private mode with an
     // optional 5-digit key (blank = generate, or keep current when
@@ -925,7 +1509,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             // Liquid Glass: near-opaque white, big radius, hairline.
-            background = rounded(Color.argb(242, 255, 255, 255), 28,
+            background = rounded(if (dark) Color.argb(242, 28, 28, 30)
+                else Color.argb(242, 255, 255, 255), 28,
                 hairline)
             setPadding(dp(24), dp(20), dp(24), dp(16))
         }
@@ -1111,12 +1696,7 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawable(
             ColorDrawable(Color.TRANSPARENT))
         dialog.show()
-        // Sheet springs up like a Liquid Glass card.
-        sheet.alpha = 0f; sheet.translationY = dp(40).toFloat()
-        sheet.animate().alpha(1f).translationY(0f).setDuration(320)
-            .setInterpolator(
-                android.view.animation.DecelerateInterpolator())
-            .start()
+        springIn(sheet)
     }
 
     private fun bluetoothStepStatusText(): String = when {
@@ -1137,7 +1717,8 @@ class MainActivity : Activity() {
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = rounded(Color.argb(242, 255, 255, 255), 28,
+            background = rounded(if (dark) Color.argb(242, 28, 28, 30)
+                else Color.argb(242, 255, 255, 255), 28,
                 hairline)
             setPadding(dp(24), dp(20), dp(24), dp(16))
         }
@@ -1232,25 +1813,22 @@ class MainActivity : Activity() {
             textSize = 16f; setTextColor(sky)
             background = ColorDrawable(Color.TRANSPARENT)
             setOnClickListener {
-                // Land on clean Nearby. If they skipped connecting,
-                // Bluetooth stays off this session; Settings (gear)
-                // or the next launch can start it.
+                // Land on the pure Messages list. If they skipped
+                // connecting, Bluetooth stays off this session;
+                // Settings (behind the avatar) or next launch
+                // can start it.
                 state.onboardingDone = true
                 save()
                 bluetoothStepStatus = null
                 dialog.dismiss()
-                tab = "Nearby"; inThread = false; refresh()
+                tab = "Messages"; inThread = false; refresh()
             }
         }
         sheet.addView(finishButton)
         dialog.window?.setBackgroundDrawable(
             ColorDrawable(Color.TRANSPARENT))
         dialog.show()
-        sheet.alpha = 0f; sheet.translationY = dp(40).toFloat()
-        sheet.animate().alpha(1f).translationY(0f).setDuration(320)
-            .setInterpolator(
-                android.view.animation.DecelerateInterpolator())
-            .start()
+        springIn(sheet)
     }
 
     private fun showGeneratedKey(key: String) {

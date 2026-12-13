@@ -12,13 +12,60 @@ namespace PlaneChat
 {
     internal static class UiDraw
     {
-        public static readonly Color Blue = Color.FromArgb(0, 122, 255);
-        public static readonly Color Ink = Color.Black;
-        public static readonly Color Muted = Color.FromArgb(142, 142, 147);
-        public static readonly Color Grouped = Color.FromArgb(242, 242, 247);
-        public static readonly Color Hairline = Color.FromArgb(198, 198, 200);
-        public static readonly Color BubbleGrey = Color.FromArgb(233, 233, 235);
+        // Messages palette, following Windows app dark mode
+        // (AppsUseLightTheme): blue #007AFF/#0A84FF, incoming
+        // grey #E9E9EB/#26262A.
+        public static readonly bool Dark = ReadDark();
+        private static bool ReadDark()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser
+                    .OpenSubKey(@"Software\Microsoft\Windows\" +
+                        @"CurrentVersion\Themes\Personalize"))
+                    return key?.GetValue("AppsUseLightTheme") is int v
+                        && v == 0;
+            }
+            catch { return false; }
+        }
+        public static Color Blue => Dark
+            ? Color.FromArgb(10, 132, 255) : Color.FromArgb(0, 122, 255);
+        public static Color Ink => Dark ? Color.White : Color.Black;
+        public static Color Muted => Dark
+            ? Color.FromArgb(152, 152, 159)
+            : Color.FromArgb(142, 142, 147);
+        public static Color Grouped => Dark
+            ? Color.FromArgb(28, 28, 30)
+            : Color.FromArgb(242, 242, 247);
+        public static Color Hairline => Dark
+            ? Color.FromArgb(56, 56, 58)
+            : Color.FromArgb(198, 198, 200);
+        public static Color BubbleGrey => Dark
+            ? Color.FromArgb(38, 38, 42)
+            : Color.FromArgb(233, 233, 235);
+        public static Color Bg => Dark ? Color.Black : Color.White;
+        public static Color Card => Dark
+            ? Color.FromArgb(28, 28, 30) : Color.White;
         public static readonly Color Red = Color.FromArgb(255, 59, 48);
+
+        // Frosted-sheet entrance for onboarding dialogs: fade +
+        // settle (WinForms has no spring physics or backdrop blur;
+        // the card itself is the near-opaque glass approximation).
+        public static void GlassFadeIn(Form form)
+        {
+            form.Opacity = 0;
+            var timer = new Timer { Interval = 16 };
+            double step = 0;
+            timer.Tick += (s, e) =>
+            {
+                step += 0.09;
+                // Ease-out with a hint of overshoot in the last frames.
+                form.Opacity = Math.Min(1, 1 - Math.Pow(1 - step, 3));
+                if (step >= 1) { form.Opacity = 1; timer.Stop();
+                                 timer.Dispose(); }
+            };
+            form.Shown += (s, e) => timer.Start();
+        }
 
         public static GraphicsPath Rounded(Rectangle r, int radius)
         {
@@ -52,7 +99,7 @@ namespace PlaneChat
     internal sealed class RoundedPanel : Panel
     {
         public int Radius = 24;
-        public Color Fill = Color.White;
+        public Color Fill = UiDraw.Card;
         public RoundedPanel() { DoubleBuffered = true; }
         protected override void OnPaintBackground(PaintEventArgs e)
         {
@@ -73,16 +120,42 @@ namespace PlaneChat
     // iMessage bubble: blue mine, grey theirs, rounded, wrapped text.
     internal sealed class BubbleLabel : Label
     {
+        public bool Outgoing;
+        public bool HasTail = true;
         public BubbleLabel() { DoubleBuffered = true; }
         protected override void OnPaintBackground(PaintEventArgs e) =>
-            e.Graphics.Clear(Parent?.BackColor ?? Color.White);
+            e.Graphics.Clear(Parent?.BackColor ?? UiDraw.Bg);
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (var path = UiDraw.Rounded(
                        new Rectangle(0, 0, Width - 1, Height - 1), 18))
             using (var brush = new SolidBrush(BackColor))
+            {
                 e.Graphics.FillPath(brush, path);
+                if (HasTail)
+                {
+                    // Little tail swoosh on the sender side.
+                    float w = Width - 1, h = Height - 1;
+                    using (var tail = new GraphicsPath())
+                    {
+                        if (Outgoing)
+                        {
+                            tail.AddBezier(w - 24, h - 5, w - 11, h,
+                                w - 7, h - 5, w - 15, h - 13);
+                            tail.AddLine(w - 15, h - 13, w - 24, h - 5);
+                        }
+                        else
+                        {
+                            tail.AddBezier(24, h - 5, 11, h,
+                                7, h - 5, 15, h - 13);
+                            tail.AddLine(15, h - 13, 24, h - 5);
+                        }
+                        tail.CloseFigure();
+                        e.Graphics.FillPath(brush, tail);
+                    }
+                }
+            }
             var textBounds = new Rectangle(
                 Padding.Left, Padding.Top,
                 Width - Padding.Horizontal, Height - Padding.Vertical);
@@ -103,7 +176,7 @@ namespace PlaneChat
         public RadarControl()
         {
             DoubleBuffered = true;
-            BackColor = Color.White;
+            BackColor = UiDraw.Bg;
             _timer.Tick += (s, e) => { if (Visible) Invalidate(); };
             _timer.Start();
         }
@@ -152,7 +225,7 @@ namespace PlaneChat
         {
             _p = p;
             Size = new Size(104, 126);
-            BackColor = Color.White;
+            BackColor = UiDraw.Bg;
             Cursor = Cursors.Hand;
             DoubleBuffered = true;
             AccessibleName = "Message " + p.Label + ", " +
@@ -238,12 +311,14 @@ namespace PlaneChat
             StartPosition = FormStartPosition.CenterParent;
             BackColor = UiDraw.Grouped;
             Font = new Font("Segoe UI", 10f);
+            UiDraw.GlassFadeIn(this);
 
             var card = new RoundedPanel
             {
                 Location = new Point(16, 16),
                 Size = new Size(388, 608), Radius = 28,
-                Fill = Color.FromArgb(247, 255, 255, 255)
+                Fill = UiDraw.Dark ? Color.FromArgb(247, 28, 28, 30)
+                    : Color.FromArgb(247, 255, 255, 255)
             };
             Controls.Add(card);
 
@@ -449,12 +524,14 @@ namespace PlaneChat
             StartPosition = FormStartPosition.CenterParent;
             BackColor = UiDraw.Grouped;
             Font = new Font("Segoe UI", 10f);
+            UiDraw.GlassFadeIn(this);
 
             var card = new RoundedPanel
             {
                 Location = new Point(16, 16),
                 Size = new Size(388, 608), Radius = 28,
-                Fill = Color.FromArgb(247, 255, 255, 255)
+                Fill = UiDraw.Dark ? Color.FromArgb(247, 28, 28, 30)
+                    : Color.FromArgb(247, 255, 255, 255)
             };
             Controls.Add(card);
             var step = new Label

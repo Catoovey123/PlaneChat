@@ -39,6 +39,14 @@ final class AppModel: ObservableObject {
     /// the composer falls back to asking for their code explicitly.
     @Published var rejectedPeerIDs: Set<String> = []
     @Published var authFeedback: [String: String] = [:]
+    /// Conversations with unread incoming messages (blue dot).
+    @Published var unreadPeerIDs: Set<String> = []
+    /// Peers currently showing the three-dot typing bubble.
+    /// In memory only; each entry expires after 6s without a refresh.
+    @Published var typingPeerIDs: Set<String> = []
+    /// Conversation on screen right now, so its incoming messages
+    /// do not mark themselves unread.
+    var openPeerID: String?
     var displayName: String { profile.name }
 
     let deviceID: String   // peerId, e.g. "ios-8f3ka2"
@@ -54,6 +62,8 @@ final class AppModel: ObservableObject {
     private var bluetoothStarted = false
     private var nextWireId: UInt32 = UInt32.random(in: 1...1_000_000)
     private var flushTimer: Timer?
+    private var typingExpiry: [String: Task<Void, Never>] = [:]
+    private var lastTypingSent: [String: Date] = [:]
 
     init() {
         if let saved = KeychainStore.load(account: "peer-id"),
@@ -90,6 +100,7 @@ final class AppModel: ObservableObject {
             queue = OutboundQueue(items: snapshot.queue, seenMessageIDs: snapshot.seenMessageIDs)
             savedProfile = snapshot.profile
             savedOnboardingDone = snapshot.onboardingDone
+            unreadPeerIDs = Set(snapshot.unreadPeerIDs ?? [])
         }
         onboardingDone = savedOnboardingDone
         if let data = KeychainStore.load(account: "gate-record") {
@@ -416,9 +427,20 @@ final class AppModel: ObservableObject {
               trimmed.count <= PlaneProtocol.maxChatChars else { return }
         let message = ChatMessage(peerID: peer.id, text: trimmed, outgoing: true, state: .queued)
         messages.append(message)
+        enqueue(message: message, peer: peer)
+        lastTypingSent[peer.id] = nil
+        sendTyping(to: peer, isTyping: false)
+        persist()
+        flushQueue()
+    }
+
+    /// Build + queue the wire envelope for an outgoing message.
+    /// Shared by send() and retry() so a retried "Not Delivered"
+    /// message keeps its end-to-end id (receiver dedupes on it).
+    private func enqueue(message: ChatMessage, peer: Peer) {
         var envelope = ChatEnvelope(
-            id: message.id, text: trimmed,
-            ts: Int64(Date().timeIntervalSince1970 * 1000),
+            id: message.id, text: message.text,
+            ts: Int64(message.date.timeIntervalSince1970 * 1000),
             from: ChatFrom(peerId: deviceID, name: displayName,
                            avatarColor: profile.colorIndex),
             to: peer.id, hops: 1)
@@ -435,8 +457,97 @@ final class AppModel: ObservableObject {
         } else {
             updateState(message.id, .failed)
         }
+    }
+
+    /// Tap "Not Delivered" to try again with the same message id.
+    func retry(message: ChatMessage, peer: Peer) {
+        guard message.outgoing, message.state == .failed,
+              canMessage(peer) else { return }
+        updateState(message.id, .queued)
+        enqueue(message: message, peer: peer)
         persist()
         flushQueue()
+    }
+
+    // MARK: Unread / conversation list
+
+    func markRead(peerID: String) {
+        guard unreadPeerIDs.remove(peerID) != nil else { return }
+        persist()
+    }
+
+    func toggleUnread(peerID: String) {
+        if unreadPeerIDs.contains(peerID) { unreadPeerIDs.remove(peerID) }
+        else { unreadPeerIDs.insert(peerID) }
+        persist()
+    }
+
+    /// Swipe-to-delete a conversation: its messages and any queued
+    /// frames go; the peer themselves stays discoverable in Nearby.
+    func deleteConversation(peerID: String) {
+        messages.removeAll { $0.peerID == peerID }
+        queue.remove(peerID: peerID)
+        unreadPeerIDs.remove(peerID)
+        typingPeerIDs.remove(peerID)
+        persist()
+    }
+
+    /// Last message per peer, for list previews/sorting.
+    func lastMessage(for peerID: String) -> ChatMessage? {
+        messages(for: peerID).last
+    }
+
+    // MARK: Typing indicator
+
+    /// Fire-and-forget typing signal, throttled to one "on" per 3s
+    /// per peer (the receiver expires it after 6s). Never queued:
+    /// a stale typing bubble is worse than none. Private peers get
+    /// the same proof treatment as chat, windowed so it goes stale.
+    func sendTyping(to peer: Peer, isTyping: Bool) {
+        guard canMessage(peer), bluetooth.hasAnyLink else { return }
+        if isTyping {
+            if let last = lastTypingSent[peer.id],
+               Date().timeIntervalSince(last) < 3 { return }
+            lastTypingSent[peer.id] = Date()
+        } else {
+            lastTypingSent[peer.id] = nil
+        }
+        let ts = Int64(Date().timeIntervalSince1970 * 1000)
+        var envelope = TypingEnvelope(
+            ts: ts,
+            from: ChatFrom(peerId: deviceID, name: displayName,
+                           avatarColor: profile.colorIndex),
+            to: peer.id, typing: isTyping)
+        if let info = peer.privateInfo, info.required,
+           let key = peerKeys[peer.id] ?? sessionKey {
+            envelope.auth = PrivateKey.proof(
+                key: key, target: info, targetPeerId: peer.id,
+                senderPeerId: deviceID,
+                chatId: TypingEnvelope.proofChatID(ts: ts))
+        }
+        if let data = try? JSONEncoder().encode(envelope),
+           let frames = try? Wire.frames(type: .typing,
+                                         messageId: freshWireId(),
+                                         envelope: data,
+                                         maxFrame: PlaneProtocol.defaultMaxFrame) {
+            bluetooth.send(frames: frames)
+        }
+    }
+
+    private func noteTyping(peerID: String, isTyping: Bool) {
+        typingExpiry[peerID]?.cancel()
+        typingExpiry[peerID] = nil
+        guard isTyping else {
+            typingPeerIDs.remove(peerID)
+            return
+        }
+        typingPeerIDs.insert(peerID)
+        typingExpiry[peerID] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.typingPeerIDs.remove(peerID)
+            self?.typingExpiry[peerID] = nil
+        }
     }
 
     /// Record a photo/video AirDrop handoff as a local placeholder in
@@ -535,7 +646,7 @@ final class AppModel: ObservableObject {
             }
         case .pong, .bye:
             break
-        case .hello, .welcome, .chat, .auth, .authResult:
+        case .hello, .welcome, .chat, .auth, .authResult, .typing:
             guard let assembled = reassembler.ingest(frame) else {
                 // Final chunk but gaps: NACK the missing seqs.
                 if frame.seq == frame.total - 1 {
@@ -616,6 +727,10 @@ final class AppModel: ObservableObject {
                                 lastSeen: Date(), isConnected: true,
                                 avatarColorIndex: from.avatarColor))
             }
+            noteTyping(peerID: from.peerId, isTyping: false)
+            if openPeerID != from.peerId {
+                unreadPeerIDs.insert(from.peerId)
+            }
             messages.append(ChatMessage(
                 id: chat.id, peerID: from.peerId,
                 text: String(chat.text.prefix(PlaneProtocol.maxChatChars)),
@@ -664,6 +779,32 @@ final class AppModel: ObservableObject {
                     ? "Too many wrong tries on their device. Wait a minute and try again."
                     : "That code didn't work for them. Ask for their 5-digit code and enter it here."
             }
+        case .typing:
+            guard let typing = try? JSONDecoder().decode(
+                    TypingEnvelope.self, from: data),
+                  let from = typing.from, from.peerId != deviceID,
+                  Peer.isValidPeerID(from.peerId),
+                  typing.to == deviceID else { return }
+            // Stale or future-dated signals are dropped, not shown.
+            let ageMs = Int64(Date().timeIntervalSince1970 * 1000) - typing.ts
+            guard ageMs > -30_000 && ageMs < 60_000 else { return }
+            if let record = gateRecord {
+                // Private profile: only a valid, fresh proof may put
+                // a typing bubble on screen. No rate-limit penalty —
+                // typing is unauthenticated noise until proved, and
+                // punishing it would lock out real messages.
+                let windows = [typing.ts, typing.ts - 30_000]
+                let ok = typing.auth.map { proof in
+                    windows.contains {
+                        record.verify(
+                            proof: proof, targetPeerId: deviceID,
+                            senderPeerId: from.peerId,
+                            chatId: TypingEnvelope.proofChatID(ts: $0))
+                    }
+                } ?? false
+                guard ok else { return }
+            }
+            noteTyping(peerID: from.peerId, isTyping: typing.typing)
         default:
             break
         }
@@ -686,6 +827,8 @@ final class AppModel: ObservableObject {
     func wipeEverything() {
         lock()
         peers = []; messages = []; queue = OutboundQueue()
+        unreadPeerIDs = []; typingPeerIDs = []; openPeerID = nil
+        typingExpiry.values.forEach { $0.cancel() }; typingExpiry = [:]
         gateRecord = nil; hasPrivateKey = false
         authFeedback = [:]
         KeychainStore.delete(account: "gate-record")
@@ -720,6 +863,7 @@ final class AppModel: ObservableObject {
         snapshot.messages = messages
         snapshot.queue = queue.items
         snapshot.seenMessageIDs = Array(queue.seenMessageIDs)
+        snapshot.unreadPeerIDs = Array(unreadPeerIDs).sorted()
         try? store.save(snapshot)
     }
 }

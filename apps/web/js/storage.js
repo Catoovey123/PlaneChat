@@ -72,6 +72,9 @@ export function sanitizeState(raw) {
                   ? m.media.handoff : "share",
               } } : {}),
           time: typeof m.time === "string" ? m.time.slice(0, 32) : "",
+          ...(Number.isFinite(m.ts) && m.ts > 0 ? { ts: m.ts } : {}),
+          ...(Number.isFinite(m.readAt) && m.readAt > 0
+            ? { readAt: m.readAt } : {}),
         }));
     }
   }
@@ -124,6 +127,9 @@ export function sanitizeState(raw) {
           ? { private: { salt: p.private.salt,
                          challenge: p.private.challenge } } : {}),
         lastSeen: Number.isFinite(p.lastSeen) ? p.lastSeen : 0,
+        ...(Number.isFinite(p.unread) && p.unread > 0
+          ? { unread: Math.min(999, Math.floor(p.unread)) } : {}),
+        ...(p.muted === true ? { muted: true } : {}),
       });
     }
   }

@@ -76,6 +76,7 @@ Types:
 | 8 | `bye` | empty |
 | 9 | `auth` | JSON envelope (private-mode proof) |
 | 10 | `auth-result` | JSON envelope |
+| 11 | `typing` | JSON envelope (typing indicator, no ACK) |
 
 ACK status: `0` accepted/forwarded live, `1` malformed (do not
 retry), `2` stored at relay (final peer has **not** acked — UI must
@@ -120,8 +121,19 @@ Rules:
 {"kind":"auth","v":1,"for":"relay-phone-1","from":"phone-8f3ka",
  "proof":"<64 hex>"}
 {"kind":"auth-result","v":1,"ok":true,"reason":null,"retryAfterMs":null}
+{"kind":"typing","v":1,"ts":1730000000000,
+ "from":{"peerId":"phone-8f3ka","name":"Caspar"},
+ "to":"phone-9xk2b","typing":true,"auth":"<64 hex proof, if required>"}
 ```
 
+ - `typing` (native apps): fire-and-forget, never queued, relayed
+  or ACKed; receivers expire it after ~6 s and drop stale/future
+  timestamps (older than 60 s). Older peers drop the unknown frame
+  type whole, so it is safe to send to anyone. To a private peer it
+  carries the usual proof with chatId `typing:<ts/30000>` (30 s
+  window, receiver accepts current + previous window); receivers
+  verify it **without** counting failures toward the private-mode
+  cooldown, so typing noise cannot lock out real messages.
 - Central sends `hello` on connect; peripheral replies `welcome`.
   Peripheral may `hello` first; central replies `welcome`.
   Duplicate hellos are re-answered. No hello → proceed unidentified

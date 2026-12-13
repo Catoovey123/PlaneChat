@@ -119,6 +119,18 @@ namespace PlaneChat
                             peer.Id + ":" + _state.MyId);
         }
 
+        // Proof check with no rate-limit penalty (typing: noise
+        // must not lock out real messages).
+        public bool VerifyProofNoPenalty(string senderId, string chatId,
+                                         string proof)
+        {
+            if (!Enabled) return true;
+            string expected = ProofHex(_state.MyPrivateVerifier,
+                _state.MyPrivateChallenge,
+                _state.MyId + ":" + senderId + ":" + chatId);
+            return proof != null && FixedTimeEqualsHex(expected, proof);
+        }
+
         public enum VerifyOutcome { Ok, Rejected, Cooldown }
         // Verify an incoming proof addressed to me. Counts failures and
         // enforces cooldown (even correct proofs rejected in cooldown).

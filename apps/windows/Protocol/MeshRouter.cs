@@ -73,6 +73,7 @@ namespace PlaneChat.Protocol
             if (peerId != null) PassengerSignal?.Invoke(peerId, dbm);
         }
         public event Action<IncomingText> TextReceived;
+        public event Action<string, bool> TypingReceived;
         public event Action<string> Log;
 
         public MeshRouter(string myId, string myLabel, PrivateKeyGate gate)
@@ -198,6 +199,7 @@ namespace PlaneChat.Protocol
                     _ = HandleAuthAsync(link, env); break;
                 case FrameType.AuthResult:
                     Log?.Invoke("auth-result received"); break;
+                case FrameType.Typing: HandleTyping(env); break;
             }
         }
 
@@ -321,6 +323,37 @@ namespace PlaneChat.Protocol
                 if (l.PeerId == peerId && l.Private != null && l.Private.Required)
                     return true;
             return false;
+        }
+
+        private void HandleTyping(JsonObject env)
+        {
+            var info = PlaneChatProtocol.ReadTyping(env);
+            if (info == null || info.FromId == null ||
+                info.To != MyId || info.FromId == MyId) return;
+            long age = DateTimeOffset.UtcNow
+                .ToUnixTimeMilliseconds() - info.Ts;
+            if (age < -30000 || age >= 60000) return;
+            if (_gate.Enabled)
+            {
+                bool ok = false;
+                foreach (long ts in new[] { info.Ts, info.Ts - 30000 })
+                    ok |= _gate.VerifyProofNoPenalty(info.FromId,
+                        PlaneChatProtocol.TypingProofChatId(ts),
+                        info.Auth);
+                if (!ok) return;
+            }
+            TypingReceived?.Invoke(info.FromId, info.Typing);
+        }
+
+        // Fire-and-forget typing signal; never queued or relayed.
+        public void SendTyping(string toId, bool typing, string authProof)
+        {
+            string target = LinkIdFor(toId);
+            if (target == null) return;
+            var env = PlaneChatProtocol.MakeTyping(
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                MyId, MyLabel, toId, typing, authProof);
+            _ = SendEnvelopeAsync(target, FrameType.Typing, env, false);
         }
 
         // Null = nobody in range to carry it (caller keeps outbox).

@@ -231,14 +231,20 @@ test("private relay app: wrong key rejected, right key accepted", async () => {
     onPrivateEvent: (e) => events.push(e),
   });
   await transport.pair();
-  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 100 &&
+       transport.state().authStatus !== "rejected"; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
   assert.equal(transport.state().authStatus, "rejected");
   await assert.rejects(
     transport.sendChat({ id: "p1", text: "secret" }),
     /Private mode/);
   key = "12345";
   await transport.authenticate();
-  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 100 &&
+       transport.state().authStatus !== "authenticated"; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
   assert.equal(transport.state().authStatus, "authenticated");
   const res = await transport.sendChat({ id: "p2", text: "secret" });
   assert.equal(res.acked, true);

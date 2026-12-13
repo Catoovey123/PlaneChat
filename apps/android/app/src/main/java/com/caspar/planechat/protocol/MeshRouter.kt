@@ -66,6 +66,7 @@ class MeshRouter(val myId: String, var myLabel: String,
         if (peerId != null) onPassengerSignal?.invoke(peerId, dbm)
     }
     var onTextReceived: ((IncomingText) -> Unit)? = null
+    var onTyping: ((fromId: String, typing: Boolean) -> Unit)? = null
     var onLog: ((String) -> Unit)? = null
 
     fun isNearby(peerId: String): Boolean = synchronized(lock) {
@@ -171,6 +172,7 @@ class MeshRouter(val myId: String, var myLabel: String,
             FrameType.CHAT -> worker.execute { handleChat(link, frame.messageId, env) }
             FrameType.AUTH -> worker.execute { handleAuth(link, env) }
             FrameType.AUTH_RESULT -> onLog?.invoke("auth-result received")
+            FrameType.TYPING -> handleTyping(env)
             else -> {}
         }
     }
@@ -276,6 +278,33 @@ class MeshRouter(val myId: String, var myLabel: String,
     private fun isKnownPrivate(peerId: String): Boolean = synchronized(lock) {
         links.values.any {
             it.peerId == peerId && it.priv?.required == true
+        }
+    }
+
+    private fun handleTyping(env: JSONObject) {
+        val info = PlaneChatProtocol.readTyping(env) ?: return
+        val fromId = info.fromId ?: return
+        if (info.to != myId || fromId == myId) return
+        val age = System.currentTimeMillis() - info.ts
+        if (age < -30_000 || age >= 60_000) return
+        if (gate.enabled) {
+            val ok = listOf(info.ts, info.ts - 30_000).any {
+                gate.verifyProofNoPenalty(fromId,
+                    PlaneChatProtocol.typingProofChatId(it), info.auth)
+            }
+            if (!ok) return
+        }
+        onTyping?.invoke(fromId, info.typing)
+    }
+
+    /** Fire-and-forget typing signal; never queued or relayed. */
+    fun sendTyping(toId: String, typing: Boolean, authProof: String?) {
+        val target = linkIdFor(toId) ?: return
+        val env = PlaneChatProtocol.makeTyping(
+            System.currentTimeMillis(), myId, myLabel, toId, typing,
+            authProof)
+        worker.execute {
+            sendEnvelope(target, FrameType.TYPING, env, false)
         }
     }
 

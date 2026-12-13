@@ -18,5 +18,5 @@ public enum PlaneProtocol {
     public static let ackTimeout: TimeInterval = 4
     public static let maxRetries = 3
     public static let queueTTL: TimeInterval = 60 * 60
-    public static let caps = ["chat", "ack", "nack", "crc32", "private"]
+    public static let caps = ["chat", "ack", "nack", "crc32", "private", "typing"]
 }

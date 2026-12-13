@@ -45,7 +45,7 @@ namespace PlaneChat.Protocol
         public const int MaxHops = 4;
         public const string AppTag = "planechat-windows";
         public static readonly string[] Caps =
-            { "chat", "ack", "nack", "crc32", "relay", "private", "directory" };
+            { "chat", "ack", "nack", "crc32", "relay", "private", "directory", "typing" };
 
         public static int ClampFrameBytes(int n) =>
             Math.Max(MinFrameBytes, Math.Min(MaxNegotiatedFrame, n));
@@ -329,6 +329,40 @@ namespace PlaneChat.Protocol
             return env;
         }
 
+        // Typing indicator (frame 11, no ACK, never stored). Proof
+        // uses chatId "typing:<30s window>" so it goes stale fast.
+        public static string TypingProofChatId(long ts) =>
+            "typing:" + (ts / 30000);
+        public sealed class TypingInfo
+        {
+            public long Ts; public string FromId, To, Auth;
+            public bool Typing;
+        }
+        public static TypingInfo ReadTyping(JsonObject env)
+        {
+            if (Str(env["kind"], 16) != "typing") return null;
+            var info = new TypingInfo
+            { To = CleanPeerId(Str(env["to"], 128)),
+              Auth = Str(env["auth"], 128) };
+            try { info.Ts = env["ts"].GetValue<long>(); } catch { }
+            try { info.Typing = env["typing"].GetValue<bool>(); }
+            catch { }
+            if (env["from"] is JsonObject from)
+                info.FromId = CleanPeerId(Str(from["peerId"], 128));
+            return info;
+        }
+        public static JsonObject MakeTyping(long ts, string fromId,
+            string fromName, string to, bool typing, string auth = null)
+        {
+            var env = new JsonObject { ["kind"]="typing", ["v"]=Version,
+                ["ts"]=ts, ["typing"]=typing,
+                ["from"]=new JsonObject { ["peerId"]=fromId,
+                    ["name"]=Trunc(fromName ?? "Passenger", 64) } };
+            if (CleanPeerId(to) != null) env["to"] = CleanPeerId(to);
+            if (!string.IsNullOrEmpty(auth)) env["auth"] = auth;
+            return env;
+        }
+
         public static JsonObject MakeAuth(string forPeerId, string fromPeerId,
                                           string proof) =>
             new JsonObject { ["kind"]="auth", ["v"]=Version,
@@ -353,7 +387,7 @@ namespace PlaneChat.Protocol
     public enum FrameType : byte
     {
         Hello = 1, Welcome = 2, Chat = 3, Ack = 4, Nack = 5,
-        Ping = 6, Pong = 7, Bye = 8, Auth = 9, AuthResult = 10
+        Ping = 6, Pong = 7, Bye = 8, Auth = 9, AuthResult = 10, Typing = 11
     }
     public enum AckStatus : byte
     {

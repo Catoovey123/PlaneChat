@@ -14,14 +14,34 @@ import AppKit
 /// glass is built from .ultraThinMaterial + hairline highlights rather
 /// than the iOS 26 glassEffect API, which older SDKs cannot compile.
 enum Theme {
-    /// iMessage blue.
-    static let blue = Color(red: 0.0, green: 0.478, blue: 1.0)
+    /// Messages blue: #007AFF light, #0A84FF dark.
+    static var blue: Color { dynamic(light: (0, 122, 255),
+                                     dark: (10, 132, 255)) }
+    static func dynamic(light: (Int, Int, Int),
+                        dark: (Int, Int, Int)) -> Color {
+        #if os(iOS)
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(c.0) / 255,
+                           green: CGFloat(c.1) / 255,
+                           blue: CGFloat(c.2) / 255, alpha: 1)
+        })
+        #else
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(
+                from: [.aqua, .darkAqua]) == .darkAqua
+            let c = isDark ? dark : light
+            return NSColor(srgbRed: CGFloat(c.0) / 255,
+                           green: CGFloat(c.1) / 255,
+                           blue: CGFloat(c.2) / 255, alpha: 1)
+        })
+        #endif
+    }
     /// Alias kept for MediaHandoffView.
     static let sky = blue
-    static let accent = LinearGradient(
-        colors: [Color(red: 0.0, green: 0.478, blue: 1.0),
-                 Color(red: 0.35, green: 0.34, blue: 0.84)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
+    static var accent: LinearGradient { LinearGradient(
+        colors: [blue, Color(red: 0.35, green: 0.34, blue: 0.84)],
+        startPoint: .topLeading, endPoint: .bottomTrailing) }
     /// Minimum hit target (Apple HIG).
     static let tap: CGFloat = 44
     /// Reading-column cap for Mac / landscape; never binds at 390pt.
@@ -47,8 +67,18 @@ enum Theme {
         Color(nsColor: .controlBackgroundColor)
         #endif
     }
-    /// Incoming iMessage bubble grey, adapts to light/dark.
-    static let incomingBubble = Color.secondary.opacity(0.16)
+    /// Incoming bubble grey: #E9E9EB light, #26262A dark.
+    static var incomingBubble: Color {
+        dynamic(light: (233, 233, 235), dark: (38, 38, 42))
+    }
+    /// Hairline separators, as in the conversation list.
+    static var separator: Color {
+        #if os(iOS)
+        Color(uiColor: .separator)
+        #else
+        Color(nsColor: .separatorColor)
+        #endif
+    }
 }
 
 /// Avatar palette: Apple system colours, indexed by
@@ -121,7 +151,38 @@ struct GlassBackground: View {
                                        endPoint: .bottomTrailing),
                         lineWidth: 1)
             )
+            .overlay(
+                // Specular sheen along the top edge (Liquid Glass).
+                RoundedRectangle(cornerRadius: cornerRadius,
+                                 style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color.white.opacity(0.22),
+                                 Color.white.opacity(0.0)],
+                        startPoint: .top, endPoint: .center))
+            )
             .shadow(color: Color.black.opacity(0.10), radius: 18, y: 6)
+    }
+}
+
+/// Staggered spring entrance for onboarding: fade + rise + settle,
+/// honouring Reduce Motion (plain fade, no travel).
+struct GlassEntrance: ViewModifier {
+    var delay: Double
+    var appeared: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared || reduceMotion ? 0 : 18)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.96)
+            .animation(.spring(response: 0.55, dampingFraction: 0.82)
+                        .delay(delay), value: appeared)
+    }
+}
+
+extension View {
+    func glassEntrance(delay: Double, appeared: Bool) -> some View {
+        modifier(GlassEntrance(delay: delay, appeared: appeared))
     }
 }
 
@@ -132,7 +193,7 @@ struct RootView: View {
             if model.profile.privateMode && model.hasPrivateKey && !model.isUnlocked {
                 UnlockView()
             } else {
-                NearbyView()
+                MessagesRootView()
             }
         }
         #if os(macOS)
@@ -141,11 +202,11 @@ struct RootView: View {
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #endif
-        // First open: two-step Liquid Glass onboarding over Nearby —
+        // First open: two-step Liquid Glass onboarding over Messages —
         // (1) username/colour/private key, (2) Bluetooth permission
         // and connect. Not dismissible; finishing step 2 flips
         // needsOnboarding, which is what actually closes it, landing
-        // on the clean AirDrop-style Nearby.
+        // on the pure Messages conversation list.
         .sheet(isPresented: Binding(get: { model.needsOnboarding },
                                     set: { _ in })) {
             OnboardingView(initialStep: model.onboardingStep)
@@ -214,6 +275,7 @@ struct OnboardingStepHeader: View {
 struct BluetoothOnboardingView: View {
     @EnvironmentObject var model: AppModel
     @State private var attempted = false
+    @State private var appeared = false
     private var denied: Bool {
         model.bluetoothStatus.contains("permission denied")
     }
@@ -231,6 +293,7 @@ struct BluetoothOnboardingView: View {
                 VStack(spacing: 22) {
                     OnboardingStepHeader(step: 2)
                         .frame(height: Theme.tap)
+                        .glassEntrance(delay: 0, appeared: appeared)
                     ZStack {
                         Circle()
                             .strokeBorder(Color.secondary.opacity(0.18),
@@ -248,6 +311,7 @@ struct BluetoothOnboardingView: View {
                                     radius: 16, y: 8)
                     }
                     .frame(height: 160)
+                    .glassEntrance(delay: 0.06, appeared: appeared)
                     VStack(spacing: 6) {
                         Text("Connect over Bluetooth")
                             .font(.title.bold())
@@ -258,6 +322,7 @@ struct BluetoothOnboardingView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 12)
+                    .glassEntrance(delay: 0.12, appeared: appeared)
                     VStack(alignment: .leading, spacing: 14) {
                         onboardingRow(
                             icon: "antenna.radiowaves.left.and.right",
@@ -277,6 +342,7 @@ struct BluetoothOnboardingView: View {
                     .padding(18)
                     .frame(maxWidth: 420, alignment: .leading)
                     .background(GlassBackground(cornerRadius: 22))
+                    .glassEntrance(delay: 0.18, appeared: appeared)
                     HStack(spacing: 7) {
                         Circle()
                             .fill(model.bluetoothStatus == "Bluetooth on"
@@ -337,6 +403,7 @@ struct BluetoothOnboardingView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .onAppear { appeared = true }
         .interactiveDismissDisabled(true)
         #if os(iOS)
         .presentationDetents([.large])
@@ -396,6 +463,7 @@ struct ProfileEditorView: View {
     @State private var privateMode: Bool
     @State private var key = ""
     @State private var error: String?
+    @State private var appeared = false
     @FocusState private var nameFocused: Bool
 
     init(initial: UserProfile, isOnboarding: Bool, hasPrivateKey: Bool,
@@ -453,9 +521,11 @@ struct ProfileEditorView: View {
                                    value: colorIndex)
                         .animation(.spring(response: 0.45, dampingFraction: 0.65),
                                    value: privateMode)
+                        .glassEntrance(delay: 0.04, appeared: appeared)
 
                     if isOnboarding {
                         OnboardingStepHeader(step: 1)
+                            .glassEntrance(delay: 0, appeared: appeared)
                     }
                     VStack(spacing: 6) {
                         Text(isOnboarding ? "Choose your name" : "Your profile")
@@ -466,6 +536,7 @@ struct ProfileEditorView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 12)
+                    .glassEntrance(delay: 0.10, appeared: appeared)
 
                     VStack(spacing: 18) {
                         TextField("Your name", text: $name)
@@ -582,6 +653,7 @@ struct ProfileEditorView: View {
                         .background(GlassBackground(cornerRadius: 20))
                     }
                     .frame(maxWidth: 420)
+                    .glassEntrance(delay: 0.16, appeared: appeared)
 
                     if let error {
                         Text(error).font(.footnote).foregroundStyle(.red)
@@ -598,6 +670,7 @@ struct ProfileEditorView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!canSave)
+                    .glassEntrance(delay: 0.22, appeared: appeared)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 24)
@@ -615,6 +688,7 @@ struct ProfileEditorView: View {
         .frame(minWidth: 460, idealWidth: 540, minHeight: 600, idealHeight: 680)
         #endif
         .onAppear {
+            appeared = true
             if isOnboarding && name.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     nameFocused = true
@@ -767,13 +841,413 @@ struct UnlockView: View {
     }
 }
 
-/// AirDrop-style discovery: searching radar with your own avatar at
-/// the centre, nearby people popping in as avatar circles. Open
-/// peers are tap-and-message; private peers carry a lock badge and
-/// ask for their code in the chat.
+/// Main UI is pure Messages: a conversation list and the thread.
+/// Everything else — pairing/Bluetooth, Nearby discovery, account/
+/// profile, private key, privacy — lives behind the avatar menu
+/// (Settings) or the compose button's New Message picker, exactly
+/// where Messages puts its own extras. No radar, no tabs, no
+/// settings controls on the main screen.
+struct MessagesRootView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var searchText = ""
+    @State private var showSettings = false
+    @State private var showNearby = false
+    @State private var showNewMessage = false
+    #if os(macOS)
+    @State private var selectedPeerID: String?
+    #endif
+
+    /// Conversations only: peers you have actually exchanged
+    /// messages with, newest first. Nearby-but-never-messaged
+    /// people do not clutter the list; they are in New Message.
+    private var conversations: [(peer: Peer, last: ChatMessage)] {
+        model.peers.compactMap { peer in
+            model.lastMessage(for: peer.id).map { (peer, $0) }
+        }
+        .sorted { $0.last.date > $1.last.date }
+        .filter {
+            MessagesPresentation.matches(
+                query: searchText, name: $0.peer.name,
+                preview: previewText($0.last))
+        }
+    }
+
+    private func previewText(_ last: ChatMessage) -> String {
+        if last.state == .handedOff { return last.text }
+        return (last.outgoing ? "You: " : "") + last.text
+    }
+
+    var body: some View {
+        #if os(macOS)
+        NavigationSplitView {
+            list
+                .navigationSplitViewColumnWidth(min: 280, ideal: 340,
+                                                max: 420)
+        } detail: {
+            if let id = selectedPeerID,
+               let peer = model.peers.first(where: { $0.id == id }) {
+                ChatView(peer: peer)
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 40, weight: .light))
+                        .foregroundStyle(.tertiary)
+                    Text("No Conversation Selected")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
+            }
+        }
+        #else
+        NavigationStack {
+            list
+                .navigationDestination(for: String.self) { peerID in
+                    if let peer = model.peers.first(
+                        where: { $0.id == peerID }) {
+                        ChatView(peer: peer)
+                    }
+                }
+        }
+        #endif
+    }
+
+    private var list: some View {
+        List {
+            ForEach(conversations, id: \.peer.id) { item in
+                row(for: item.peer, last: item.last)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 16,
+                                              bottom: 2, trailing: 16))
+                    .listRowSeparatorTint(Theme.separator)
+                    #if os(iOS)
+                    .listRowSeparatorInsets(.init(top: 0, leading: 102,
+                                                  bottom: 0, trailing: 0))
+                    #endif
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            model.deleteConversation(peerID: item.peer.id)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button {
+                            model.toggleUnread(peerID: item.peer.id)
+                        } label: {
+                            Label(model.unreadPeerIDs.contains(item.peer.id)
+                                  ? "Read" : "Unread",
+                                  systemImage: model.unreadPeerIDs
+                                      .contains(item.peer.id)
+                                      ? "envelope.open" : "envelope.badge")
+                        }
+                        .tint(Theme.blue)
+                    }
+                    .contextMenu {
+                        Button(model.unreadPeerIDs.contains(item.peer.id)
+                               ? "Mark as Read" : "Mark as Unread") {
+                            model.toggleUnread(peerID: item.peer.id)
+                        }
+                        Button("Delete Conversation",
+                               role: .destructive) {
+                            model.deleteConversation(peerID: item.peer.id)
+                        }
+                    }
+            }
+        }
+        .listStyle(.plain)
+        .background(Theme.background)
+        .scrollContentBackground(.hidden)
+        .searchable(text: $searchText, prompt: "Search")
+        .navigationTitle("Messages")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        #endif
+        .overlay {
+            if conversations.isEmpty {
+                if searchText.isEmpty {
+                    VStack(spacing: 6) {
+                        Text("No Messages")
+                            .font(.title3.weight(.semibold))
+                        Text("Tap the compose button to message someone nearby.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 40)
+                } else {
+                    ContentUnavailableView.search(text: searchText)
+                }
+            }
+        }
+        .toolbar {
+            // Avatar menu: the only door to account, pairing,
+            // Nearby and privacy. Nothing else on the main screen.
+            ToolbarItem(placement: .navigation) {
+                Menu {
+                    Button {
+                        showNearby = true
+                    } label: {
+                        Label("Nearby", systemImage: "antenna.radiowaves.left.and.right")
+                    }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                } label: {
+                    AvatarView(name: model.profile.name,
+                               colorIndex: model.profile.colorIndex,
+                               size: 32,
+                               isPrivate: model.profile.privateMode)
+                        .frame(width: Theme.tap, height: Theme.tap)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(
+                    "Account menu: Nearby, pairing, profile, private key and settings")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { showNewMessage = true } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Theme.blue)
+                        .frame(width: Theme.tap, height: Theme.tap)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("New message")
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+            #if os(iOS)
+                .presentationDragIndicator(.visible)
+            #endif
+        }
+        .sheet(isPresented: $showNearby) {
+            NavigationStack {
+                NearbyView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showNearby = false }
+                        }
+                    }
+            }
+            #if os(iOS)
+            .presentationDragIndicator(.visible)
+            #endif
+        }
+        .sheet(isPresented: $showNewMessage) {
+            NewMessageView()
+            #if os(iOS)
+                .presentationDragIndicator(.visible)
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func row(for peer: Peer, last: ChatMessage) -> some View {
+        #if os(macOS)
+        Button {
+            selectedPeerID = peer.id
+        } label: {
+            ConversationRow(peer: peer, last: last,
+                            unread: model.unreadPeerIDs.contains(peer.id),
+                            preview: previewText(last))
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(selectedPeerID == peer.id
+                           ? Theme.blue.opacity(0.14) : Color.clear)
+        #else
+        // Hidden link: our own chevron is the disclosure indicator,
+        // so List must not draw a second one.
+        ConversationRow(peer: peer, last: last,
+                        unread: model.unreadPeerIDs.contains(peer.id),
+                        preview: previewText(last))
+            .background(
+                NavigationLink(value: peer.id) { EmptyView() }
+                    .opacity(0))
+        #endif
+    }
+}
+
+/// One conversation row, Messages metrics: unread dot, 50pt avatar,
+/// semibold name, two-line preview, time + chevron on the right.
+struct ConversationRow: View {
+    var peer: Peer
+    var last: ChatMessage
+    var unread: Bool
+    var preview: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle()
+                .fill(unread ? Theme.blue : Color.clear)
+                .frame(width: 12, height: 12)
+                .padding(.top, 19)
+            AvatarView(name: peer.name,
+                       colorIndex: peer.resolvedAvatarColorIndex,
+                       size: 50, isPrivate: peer.isPrivate)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(peer.name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1).truncationMode(.tail)
+                Text(preview)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Text(MessagesPresentation.listTimeLabel(for: last.date))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .fixedSize()
+            .padding(.top, 2)
+        }
+        .frame(minHeight: 68)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "\(peer.name)\(unread ? ", unread" : ""), \(preview), "
+            + MessagesPresentation.listTimeLabel(for: last.date))
+    }
+}
+
+/// Compose: Messages' New Message sheet. "To:" filter on top,
+/// nearby people below, tap to open the thread. Discovery detail
+/// (radar, pairing) stays behind the avatar menu, not here.
+struct NewMessageView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    @State private var query = ""
+
+    private var people: [Peer] {
+        model.peers
+            .sorted {
+                if $0.isConnected != $1.isConnected {
+                    return $0.isConnected
+                }
+                return $0.lastSeen > $1.lastSeen
+            }
+            .filter {
+                MessagesPresentation.matches(query: query, name: $0.name,
+                                             preview: "")
+            }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("To:")
+                        .font(.body).foregroundStyle(.secondary)
+                    TextField("", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        #endif
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                Divider()
+                if people.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text(query.isEmpty
+                             ? "Searching for people nearby…"
+                             : "No one nearby matches “\(query)”.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Text("Open PlaneChat on another device in Bluetooth range and they'll appear here.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: 320)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 32)
+                } else {
+                    List {
+                        ForEach(people) { peer in
+                            NavigationLink(value: peer.id) {
+                                HStack(spacing: 12) {
+                                    AvatarView(
+                                        name: peer.name,
+                                        colorIndex: peer
+                                            .resolvedAvatarColorIndex,
+                                        size: 40,
+                                        isPrivate: peer.isPrivate)
+                                    VStack(alignment: .leading,
+                                           spacing: 1) {
+                                        Text(peer.name)
+                                            .font(.body.weight(.medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                        Text(peer.isPrivate
+                                             ? "Private · code needed"
+                                             : peer.isConnected
+                                                 ? "Nearby"
+                                                 : "Last seen \(peer.lastSeen.formatted(date: .omitted, time: .shortened))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 8)
+                                    if peer.isConnected {
+                                        Circle().fill(Color.green)
+                                            .frame(width: 9, height: 9)
+                                            .accessibilityLabel("Nearby now")
+                                    }
+                                }
+                                .frame(minHeight: 52)
+                                .contentShape(Rectangle())
+                            }
+                            .listRowInsets(EdgeInsets(
+                                top: 2, leading: 16, bottom: 2,
+                                trailing: 16))
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(Theme.background)
+            .navigationTitle("New Message")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationDestination(for: String.self) { peerID in
+                if let peer = model.peers.first(where: { $0.id == peerID }) {
+                    ChatView(peer: peer)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 480,
+               minHeight: 480, idealHeight: 560)
+        #endif
+    }
+}
+
+/// AirDrop-style discovery, behind the avatar menu / Settings only:
+/// searching radar with your own avatar at the centre, nearby
+/// people popping in as avatar circles. Open peers are
+/// tap-and-message; private peers carry a lock badge and ask for
+/// their code in the chat.
 struct NearbyView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showSettings = false
 
     private var sortedPeers: [Peer] {
         model.peers.sorted {
@@ -796,104 +1270,78 @@ struct NearbyView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 26) {
-                    RadarCard()
-                    if nearbyPeers.isEmpty {
-                        VStack(spacing: 6) {
-                            Text("No one nearby yet")
-                                .font(.title3.weight(.semibold))
-                            Text("Open PlaneChat on another phone or Mac in Bluetooth range. They'll pop in here — tap a name to message, no code needed unless they show a lock.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            VStack(spacing: 26) {
+                RadarCard()
+                if nearbyPeers.isEmpty {
+                    VStack(spacing: 6) {
+                        Text("No one nearby yet")
+                            .font(.title3.weight(.semibold))
+                        Text("Open PlaneChat on another phone or Mac in Bluetooth range. They'll pop in here — tap a name to message, no code needed unless they show a lock.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: 360)
+                    .padding(.horizontal, 12)
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("People nearby")
+                            .font(.title3.weight(.semibold))
+                        // 3 across at 390pt, more on Mac/landscape.
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92,
+                                                               maximum: 112),
+                                                     spacing: 16)],
+                                  spacing: 22) {
+                            ForEach(nearbyPeers) { peer in
+                                NavigationLink(value: peer.id) {
+                                    NearbyPeerCell(peer: peer)
+                                }
+                                .buttonStyle(.plain)
+                                .transition(.scale(scale: 0.35)
+                                    .combined(with: .opacity))
+                            }
                         }
-                        .frame(maxWidth: 360)
-                        .padding(.horizontal, 12)
-                    } else {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("People nearby")
-                                .font(.title3.weight(.semibold))
-                            // 3 across at 390pt, more on Mac/landscape.
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92,
-                                                                   maximum: 112),
-                                                         spacing: 16)],
-                                      spacing: 22) {
-                                ForEach(nearbyPeers) { peer in
-                                    NavigationLink(value: peer.id) {
-                                        NearbyPeerCell(peer: peer)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .transition(.scale(scale: 0.35)
-                                        .combined(with: .opacity))
+                        .animation(.spring(response: 0.5,
+                                           dampingFraction: 0.68),
+                                   value: nearbyPeers.map(\.id))
+                    }
+                }
+                if !recentPeers.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Recent")
+                            .font(.title3.weight(.semibold))
+                        VStack(spacing: 0) {
+                            ForEach(recentPeers) { peer in
+                                NavigationLink(value: peer.id) {
+                                    RecentPeerRow(peer: peer)
+                                }
+                                .buttonStyle(.plain)
+                                if peer.id != recentPeers.last?.id {
+                                    Divider().padding(.leading, 72)
                                 }
                             }
-                            .animation(.spring(response: 0.5,
-                                               dampingFraction: 0.68),
-                                       value: nearbyPeers.map(\.id))
                         }
-                    }
-                    if !recentPeers.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Recent")
-                                .font(.title3.weight(.semibold))
-                            VStack(spacing: 0) {
-                                ForEach(recentPeers) { peer in
-                                    NavigationLink(value: peer.id) {
-                                        RecentPeerRow(peer: peer)
-                                    }
-                                    .buttonStyle(.plain)
-                                    if peer.id != recentPeers.last?.id {
-                                        Divider().padding(.leading, 72)
-                                    }
-                                }
-                            }
-                            .background(Theme.cardBackground,
-                                        in: RoundedRectangle(cornerRadius: 20,
-                                                             style: .continuous))
-                        }
+                        .background(Theme.cardBackground,
+                                    in: RoundedRectangle(cornerRadius: 20,
+                                                         style: .continuous))
                     }
                 }
-                .frame(maxWidth: Theme.column)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
             }
-            .background(Theme.groupedBackground)
-            .navigationTitle("Nearby")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
-            #endif
-            .navigationDestination(for: String.self) { peerID in
-                if let peer = model.peers.first(where: { $0.id == peerID }) {
-                    ChatView(peer: peer)
-                }
-            }
-            .toolbar {
-                // Main stays clean AirDrop-style Nearby: the only
-                // control is your avatar (profile/settings menu).
-                // Profile, pairing/Bluetooth and private-key controls
-                // all live behind it in Settings.
-                ToolbarItem(placement: .primaryAction) {
-                    // Own avatar, like the profile picture in Messages.
-                    Button { showSettings = true } label: {
-                        AvatarView(name: model.profile.name,
-                                   colorIndex: model.profile.colorIndex,
-                                   size: 34, isPrivate: model.profile.privateMode)
-                            .frame(width: Theme.tap, height: Theme.tap)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(
-                        "Settings: your profile, Bluetooth and private key")
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-                #if os(iOS)
-                    .presentationDragIndicator(.visible)
-                #endif
+            .frame(maxWidth: Theme.column)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .background(Theme.groupedBackground)
+        .navigationTitle("Nearby")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .navigationDestination(for: String.self) { peerID in
+            if let peer = model.peers.first(where: { $0.id == peerID }) {
+                ChatView(peer: peer)
             }
         }
     }
@@ -1087,6 +1535,7 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var pendingMedia: PendingMedia?
     @State private var handoffError: String?
+    @State private var showPeerDetails = false
     #if os(iOS)
     @State private var showPhotoPicker = false
     @State private var pickedItem: PhotosPickerItem?
@@ -1110,7 +1559,7 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 3) {
+                LazyVStack(spacing: 0) {
                     if thread.isEmpty {
                         VStack(spacing: 10) {
                             AvatarView(name: peer.name,
@@ -1127,11 +1576,51 @@ struct ChatView: View {
                         .frame(maxWidth: 320)
                         .padding(.vertical, 36)
                     }
-                    ForEach(thread) { message in
-                        MessageBubble(message: message,
-                                      showState: message.id == lastOutgoingID)
+                    ForEach(Array(thread.enumerated()), id: \.element.id) {
+                        index, message in
+                        let previous = index > 0 ? thread[index - 1] : nil
+                        let next = index + 1 < thread.count
+                            ? thread[index + 1] : nil
+                        if MessagesPresentation.showsTimestamp(
+                            previous: previous?.date,
+                            current: message.date) {
+                            Text(MessagesPresentation.timestampLabel(
+                                for: message.date))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, index == 0 ? 4 : 18)
+                                .padding(.bottom, 8)
+                                .accessibilityLabel(
+                                    MessagesPresentation.timestampLabel(
+                                        for: message.date))
+                        }
+                        MessageBubble(
+                            message: message,
+                            showState: message.id == lastOutgoingID,
+                            isLastInGroup: next.map {
+                                !MessagesPresentation.sameGroup(
+                                    previous: message, current: $0)
+                            } ?? true,
+                            onRetry: { model.retry(message: message,
+                                                   peer: peer) })
                             .id(message.id)
-                            .transition(.scale(scale: 0.85, anchor: .bottom)
+                            .padding(.top, previous.map {
+                                MessagesPresentation.sameGroup(
+                                    previous: $0, current: message)
+                                    ? 2 : 10
+                            } ?? 0)
+                            .transition(.scale(scale: 0.85,
+                                               anchor: message.outgoing
+                                                   ? .bottomTrailing
+                                                   : .bottomLeading)
+                                .combined(with: .opacity))
+                    }
+                    if model.typingPeerIDs.contains(peer.id) {
+                        TypingBubble()
+                            .id("typing-indicator")
+                            .padding(.top, 10)
+                            .transition(.scale(scale: 0.8,
+                                               anchor: .bottomLeading)
                                 .combined(with: .opacity))
                     }
                 }
@@ -1140,6 +1629,8 @@ struct ChatView: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .animation(.spring(response: 0.4, dampingFraction: 0.8),
                            value: thread.count)
+                .animation(.spring(response: 0.4, dampingFraction: 0.8),
+                           value: model.typingPeerIDs.contains(peer.id))
             }
             .defaultScrollAnchor(.bottom)
             #if os(iOS)
@@ -1150,34 +1641,16 @@ struct ChatView: View {
                     withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
-        }
-        .background(Theme.background)
-        // Messages-style contact header in glass.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    AvatarView(name: peer.name,
-                               colorIndex: peer.resolvedAvatarColorIndex,
-                               size: 38, isPrivate: peer.isPrivate)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(peer.name).font(.headline)
-                            .lineLimit(1).truncationMode(.tail)
-                        Text(statusLine).font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.tail)
-                    }
-                    Spacer(minLength: 8)
-                    if let rssi = peer.rssi, peer.isConnected {
-                        SignalBars(rssi: rssi)
+            .onChange(of: model.typingPeerIDs.contains(peer.id)) {
+                _, isTyping in
+                if isTyping {
+                    withAnimation {
+                        proxy.scrollTo("typing-indicator", anchor: .bottom)
                     }
                 }
-                .frame(maxWidth: Theme.column)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                Divider()
             }
-            .background(.ultraThinMaterial)
         }
+        .background(Theme.background)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.canMessage(peer) {
                 composer
@@ -1185,9 +1658,56 @@ struct ChatView: View {
                 PrivateGateCard(peer: peer)
             }
         }
-        // Name/avatar live in the glass header above; no duplicate
-        // navigation title (Messages-style minimal chrome).
+        // Pure Messages header: centred avatar over name + chevron,
+        // back button from the stack, nothing else. Status, signal
+        // and privacy detail live behind tapping the header.
         .navigationTitle("")
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Button { showPeerDetails = true } label: {
+                    VStack(spacing: 1) {
+                        AvatarView(name: peer.name,
+                                   colorIndex: peer
+                                       .resolvedAvatarColorIndex,
+                                   size: 40, isPrivate: peer.isPrivate)
+                        HStack(spacing: 2) {
+                            Text(peer.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1).truncationMode(.tail)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: Theme.tap)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(peer.name), conversation details")
+            }
+        }
+        .sheet(isPresented: $showPeerDetails) {
+            PeerDetailsView(peer: peer, statusLine: statusLine)
+            #if os(iOS)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            #endif
+        }
+        .onAppear {
+            model.openPeerID = peer.id
+            model.markRead(peerID: peer.id)
+        }
+        .onDisappear {
+            if model.openPeerID == peer.id { model.openPeerID = nil }
+            model.sendTyping(to: peer, isTyping: false)
+        }
+        .onChange(of: draft) { _, value in
+            model.sendTyping(
+                to: peer,
+                isTyping: !value.trimmingCharacters(
+                    in: .whitespacesAndNewlines).isEmpty)
+        }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItem,
@@ -1213,48 +1733,67 @@ struct ChatView: View {
         }
     }
 
-    /// iMessage composer: glass capsule field, grey + for media,
-    /// blue arrow disc to send.
+    /// Messages composer: grey + disc, hairline capsule field
+    /// ("Text Message"), blue arrow disc inside the capsule's
+    /// trailing edge once there is text to send.
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            Button(action: attachTapped) {
-                Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(Color.secondary.opacity(0.14), in: Circle())
-                    .frame(width: Theme.tap, height: Theme.tap)
-                    .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            Divider()
+            HStack(alignment: .bottom, spacing: 8) {
+                Button(action: attachTapped) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, height: 34)
+                        .background(Color.secondary.opacity(0.14),
+                                    in: Circle())
+                        .frame(width: Theme.tap, height: Theme.tap)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Attach photo or video for AirDrop")
+                HStack(alignment: .bottom, spacing: 4) {
+                    TextField("Text Message", text: $draft,
+                              axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .lineLimit(1...5)
+                        .padding(.leading, 14)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 36)
+                        .submitLabel(.send)
+                        .onSubmit(send)
+                    Button(action: send) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(
+                                draft.trimmingCharacters(
+                                    in: .whitespacesAndNewlines).isEmpty
+                                    ? Color.secondary.opacity(0.35)
+                                    : Theme.blue,
+                                in: Circle())
+                            .frame(width: 38, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(draft.trimmingCharacters(
+                        in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel("Send message")
+                    .animation(.spring(response: 0.35,
+                                       dampingFraction: 0.75),
+                               value: draft.isEmpty)
+                }
+                .background(Theme.background, in: Capsule())
+                .overlay(Capsule().strokeBorder(
+                    Color.secondary.opacity(0.35), lineWidth: 1))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Attach photo or video for AirDrop")
-            TextField("Message", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...5)
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .frame(minHeight: 38)
-                .background(GlassBackground(cornerRadius: 20))
-                .submitLabel(.send)
-                .onSubmit(send)
-            Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.blue, in: Circle())
-                    .opacity(draft.trimmingCharacters(in: .whitespaces).isEmpty
-                             ? 0.35 : 1)
-                    .frame(width: Theme.tap, height: Theme.tap)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-            .accessibilityLabel("Send message")
+            .frame(maxWidth: Theme.column)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 12)
+            .padding(.top, 6).padding(.bottom, 6)
         }
-        .frame(maxWidth: Theme.column)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 12)
-        .padding(.top, 8).padding(.bottom, 8)
         .background(.ultraThinMaterial)
     }
 
@@ -1445,40 +1984,236 @@ struct PrivateGateCard: View {
     }
 }
 
-/// iMessage bubble: blue for you, grey for them, tight corner on the
-/// tail side, delivery state only under your newest message.
+/// Conversation details behind the thread header (Messages puts
+/// contact info there): status, signal, privacy, last seen.
+/// None of this sits on the main thread screen.
+struct PeerDetailsView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    var peer: Peer
+    var statusLine: String
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(spacing: 8) {
+                        AvatarView(name: peer.name,
+                                   colorIndex: peer
+                                       .resolvedAvatarColorIndex,
+                                   size: 72, isPrivate: peer.isPrivate)
+                        Text(peer.name).font(.title3.weight(.semibold))
+                        Text(statusLine).font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+                Section("Details") {
+                    LabeledContent("Status",
+                                   value: peer.isConnected
+                                       ? "Nearby now" : "Not in range")
+                    if peer.isConnected {
+                        HStack {
+                            Text("Signal")
+                            Spacer()
+                            SignalBars(rssi: peer.rssi)
+                        }
+                    }
+                    LabeledContent("Last seen",
+                                   value: peer.lastSeen.formatted(
+                                       date: .abbreviated,
+                                       time: .shortened))
+                    LabeledContent("Privacy",
+                                   value: peer.isPrivate
+                                       ? "Private · code needed"
+                                       : "Open · no code needed")
+                    LabeledContent("Device", value: peer.platform)
+                }
+                Section {
+                    Button(model.unreadPeerIDs.contains(peer.id)
+                           ? "Mark as Read" : "Mark as Unread") {
+                        model.toggleUnread(peerID: peer.id)
+                        dismiss()
+                    }
+                    .frame(minHeight: Theme.tap)
+                    Button("Delete Conversation", role: .destructive) {
+                        model.deleteConversation(peerID: peer.id)
+                        dismiss()
+                    }
+                    .frame(minHeight: Theme.tap)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.groupedBackground)
+            .navigationTitle(peer.name)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, idealWidth: 440,
+               minHeight: 440, idealHeight: 520)
+        #endif
+    }
+}
+
+/// Bubble outline with the little tail swoosh on the sender side,
+/// drawn only on the last bubble of a group (Messages behaviour).
+struct BubbleShape: Shape {
+    var outgoing: Bool
+    var hasTail: Bool
+    func path(in rect: CGRect) -> Path {
+        var path = Path(roundedRect: rect, cornerRadius: 18,
+                        style: .continuous)
+        guard hasTail else { return path }
+        let w = rect.width, h = rect.height
+        var tail = Path()
+        if outgoing {
+            tail.move(to: CGPoint(x: w - 24, y: h - 5))
+            tail.addQuadCurve(to: CGPoint(x: w - 1, y: h),
+                              control: CGPoint(x: w - 11, y: h))
+            tail.addQuadCurve(to: CGPoint(x: w - 15, y: h - 13),
+                              control: CGPoint(x: w - 7, y: h - 5))
+        } else {
+            tail.move(to: CGPoint(x: 24, y: h - 5))
+            tail.addQuadCurve(to: CGPoint(x: 1, y: h),
+                              control: CGPoint(x: 11, y: h))
+            tail.addQuadCurve(to: CGPoint(x: 15, y: h - 13),
+                              control: CGPoint(x: 7, y: h - 5))
+        }
+        tail.closeSubpath()
+        path.addPath(tail)
+        return path
+    }
+}
+
+/// Three-dot typing bubble, grey, dots pulsing in sequence.
+struct TypingBubble: View {
+    var body: some View {
+        HStack {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) {
+                context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { i in
+                        let phase = (t * 1.6 - Double(i) * 0.18)
+                            .truncatingRemainder(dividingBy: 1)
+                        let lift = phase < 0.5
+                            ? sin(phase * .pi * 2) : 0
+                        Circle()
+                            .fill(Color.secondary
+                                .opacity(0.45 + 0.45 * max(0, lift)))
+                            .frame(width: 8, height: 8)
+                            .scaleEffect(1 + 0.25 * max(0, lift))
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background(Theme.incomingBubble,
+                            in: BubbleShape(outgoing: false,
+                                            hasTail: true))
+            }
+            Spacer(minLength: 70)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Typing")
+    }
+}
+
+/// Messages bubble: blue for you, grey for them, grouped spacing,
+/// tail on the last of a group, emoji-only large with no bubble,
+/// "Delivered" under your newest message, "Not Delivered" tap
+/// to retry. Long-press to copy.
 struct MessageBubble: View {
     var message: ChatMessage
     var showState: Bool = true
+    var isLastInGroup: Bool = true
+    var onRetry: (() -> Void)?
     var body: some View {
         HStack {
-            if message.outgoing { Spacer(minLength: 64) }
+            if message.outgoing { Spacer(minLength: 70) }
             VStack(alignment: message.outgoing ? .trailing : .leading,
                    spacing: 3) {
-                Text(message.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(
-                        message.outgoing ? AnyShapeStyle(Theme.blue)
-                                         : AnyShapeStyle(Theme.incomingBubble),
-                        in: UnevenRoundedRectangle(
-                            cornerRadii: RectangleCornerRadii(
-                                topLeading: 18,
-                                bottomLeading: message.outgoing ? 18 : 5,
-                                bottomTrailing: message.outgoing ? 5 : 18,
-                                topTrailing: 18),
-                            style: .continuous))
-                    .foregroundStyle(message.outgoing ? .white : .primary)
-                if message.outgoing && showState {
-                    Text(label(for: message.state))
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
+                if let emojiCount = MessagesPresentation
+                    .emojiOnlyCount(message.text) {
+                    Text(message.text)
+                        .font(.system(size: emojiCount == 1 ? 64
+                                      : emojiCount == 2 ? 54 : 46))
                         .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(message.text)
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(
+                            message.outgoing
+                                ? AnyShapeStyle(Theme.blue)
+                                : AnyShapeStyle(Theme.incomingBubble),
+                            in: BubbleShape(outgoing: message.outgoing,
+                                            hasTail: isLastInGroup))
+                        .foregroundStyle(message.outgoing
+                                         ? .white : .primary)
+                }
+                if message.outgoing && showState
+                    && !label(for: message.state).isEmpty {
+                    if message.state == .failed {
+                        Button {
+                            onRetry?()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName:
+                                    "exclamationmark.circle.fill")
+                                    .foregroundStyle(.red)
+                                Text("Not Delivered")
+                                    .foregroundStyle(.red)
+                                Text("Tap to retry")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.caption2)
+                            .frame(minHeight: 28)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            "Not delivered. Tap to retry sending.")
+                    } else {
+                        Text(label(for: message.state))
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.trailing, 4)
+                    }
                 }
             }
-            if !message.outgoing { Spacer(minLength: 64) }
+            .contextMenu {
+                Button {
+                    copyText(message.text)
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                Text(message.date.formatted(date: .abbreviated,
+                                            time: .shortened))
+            }
+            if !message.outgoing { Spacer(minLength: 70) }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "\(message.outgoing ? "You" : "Them"): \(message.text)"
+            + (message.outgoing && showState
+               ? ". \(label(for: message.state))" : ""))
+    }
+    private func copyText(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
     private func label(for state: MessageState) -> String {
         switch state {
@@ -1486,7 +2221,7 @@ struct MessageBubble: View {
         case .sending: return "Sending…"
         case .sent: return "Sent — waiting for their device to confirm"
         case .delivered: return "Delivered"
-        case .failed: return "Couldn't deliver"
+        case .failed: return "Not Delivered"
         case .received: return ""
         case .handedOff: return "Handed off — PlaneChat can't confirm receipt"
         }
@@ -1501,7 +2236,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                // Everything that is not the chat list/thread lives
+                // here, behind the avatar: account, pairing/Nearby,
+                // privacy.
+                Section("Account") {
                     Button { editingProfile = true } label: {
                         HStack(spacing: 14) {
                             AvatarView(name: model.profile.name,
@@ -1529,7 +2267,14 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Section("Bluetooth & pairing") {
+                Section("Pairing & Nearby") {
+                    NavigationLink {
+                        NearbyView()
+                    } label: {
+                        Label("Nearby people",
+                              systemImage: "antenna.radiowaves.left.and.right")
+                            .frame(minHeight: Theme.tap)
+                    }
                     LabeledContent("Bluetooth", value: model.bluetoothStatus)
                     Button("Connect / restart Bluetooth") {
                         model.connectBluetooth()
@@ -1538,7 +2283,7 @@ struct SettingsView: View {
                     Text("No pairing code: nearby PlaneChat devices find and connect to each other automatically over Bluetooth LE. Keep the app open on both devices — a locked phone may disappear from Nearby.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section("Private mode") {
+                Section("Privacy") {
                     LabeledContent("Status",
                                    value: model.profile.privateMode
                                        ? "On — code needed to message you"
@@ -1554,7 +2299,7 @@ struct SettingsView: View {
                         }
                         .frame(minHeight: Theme.tap)
                     }
-                    Text("Turn private mode on or off, or change your code, in Edit profile above. A new code locks out the old one immediately — tell your group in person.")
+                    Text("Private mode: turn it on or off, or change your code, in Edit profile above. A new code locks out the old one immediately — tell your group in person.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Honest limits") {

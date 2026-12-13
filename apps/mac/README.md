@@ -12,11 +12,14 @@ pairing/Bluetooth — there is no pairing code, so this step explains
 that nearby devices connect automatically and its **Allow Bluetooth &
 connect** button is what triggers the system Bluetooth permission
 prompt (Bluetooth managers aren't created before that, so no prompt
-over step 1). Finishing lands on the clean AirDrop-style Nearby:
-people pop in as avatar circles under a searching radar and anyone
-can tap your name and message you, no code. Profile, Bluetooth/
-pairing and private-key controls live behind your avatar (Settings)
-from then on, not on the main screen. Turn private mode on (in step
+over step 1). Finishing lands on the pure Messages UI: conversation list
+(search, unread dots, previews, times) and thread (grouped tailed
+bubbles, centred timestamps, Delivered, typing dots, capsule
+composer; light/dark). Everything else lives behind your avatar
+menu / Settings — Nearby radar discovery, pairing/Bluetooth,
+account/profile, private key and privacy — and compose opens a
+New Message picker of nearby people. Anyone nearby can tap your
+name there and message you, no code. Turn private mode on (in step
 1, or later in Settings > your profile) and people need your 5-digit
 code first — they enter it in the chat, it is proved over Bluetooth
 (AUTH) and never sent or stored; share it in person (share code
@@ -34,7 +37,7 @@ Bundle ID: `com.caspar.planechat.mac` · SwiftUI + CoreBluetooth + CryptoKit · 
 Implements **PlaneChat Protocol v1** (`../../docs/PROTOCOL.md`,
 pinned by `../../shared/test_vectors.json`): GATT service
 `706c616e-6563-4841-5400-000000000001`, 12-byte-header frames with CRC-32,
-JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result),
+JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result/typing),
 20-byte frames until hello negotiates `maxFrame`.
 
 ## How it works

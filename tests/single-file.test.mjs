@@ -65,7 +65,7 @@ test("PWA + deploy drop (no duplicates)", () => {
   assert.ok(!existsSync(webRoot + "deploy/planechat.html"),
     "no duplicate single file in deploy drop");
   assert.ok(!existsSync(repoRoot + "web"), "no duplicate web/ mirror");
-  assert.ok(Buffer.byteLength(html) < 93500,
+  assert.ok(Buffer.byteLength(html) < 110000,
     `single file size budget: ${Buffer.byteLength(html)} bytes`);
   assert.match(html, /safe-area-inset-top/);
   assert.match(html, /100dvh/);

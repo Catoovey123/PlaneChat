@@ -23,7 +23,7 @@ private mode.
   connect automatically, and **Allow Bluetooth & connect** is what
   requests the Android Bluetooth permissions (not requested at
   launch over step 1) and starts scanning/advertising. Finishing
-  lands on clean AirDrop-style Nearby (Nearby/Outbox tabs only);
+  lands on the pure Messages list + thread;
   profile, Bluetooth/pairing and private-key controls live behind
   the ⚙ gear (Settings) from then on. Username/profile are saved in
   the encrypted on-device cache, survive restart, and editing them
@@ -33,7 +33,8 @@ private mode.
   broadcast — your chosen colour stays on this device, and peers'
   circle colours are derived deterministically from their peer id
   (same palette/initials/hash on Android and Windows).
-- **Nearby (AirDrop-style):** searching radar with your avatar in
+- **Main UI is pure Messages** (list with search/unread/times + thread with timestamps, Delivered, typing; light/dark). Pairing, account, privacy, Nearby and outbox live behind the avatar menu / Settings; compose opens Nearby.
+- **Nearby (AirDrop-style, behind the avatar):** searching radar with your avatar in
   the middle; people pop in as avatar circles with name and rough
   signal/distance from BLE RSSI (`●●●○ Close · ~2 m`, always `~` —
   seats/bodies skew it). Tap a circle to message: no code needed
@@ -95,7 +96,7 @@ Keep both mirrors byte-identical to the doc + vectors.
 - Frame: magic `0x50`, version/type, flags, messageId, seq/total,
   JSON envelope chunk, CRC-32 trailer (see docs/PROTOCOL.md).
 - hello/welcome (+directory), chat, ack, nack, ping/pong, bye,
-  auth/auth-result; stop-and-wait, 4 s timeout, ≤3 retries, dedupe,
+  auth/auth-result/typing; stop-and-wait, 4 s timeout, ≤3 retries, dedupe,
   hops ≤4, store-and-forward 100/peer for 1 h.
 
 ## Honest limits

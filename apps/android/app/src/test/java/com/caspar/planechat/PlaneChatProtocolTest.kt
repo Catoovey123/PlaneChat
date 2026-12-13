@@ -132,4 +132,17 @@ class PlaneChatProtocolTest {
         assertEquals("Caspar", state.myLabel)
         assertEquals(null, state.onboardingDone)
     }
+
+    @Test fun typingEnvelope() {
+        assertEquals(11, FrameType.TYPING.code)
+        assertEquals("typing:3",
+            PlaneChatProtocol.typingProofChatId(90_000))
+        val env = PlaneChatProtocol.makeTyping(90_000, "pc-abc123",
+            "Sam", "pc-def456", true, "proof")
+        val info = PlaneChatProtocol.readTyping(env)!!
+        assertEquals("pc-abc123", info.fromId)
+        assertEquals("pc-def456", info.to)
+        assertTrue(info.typing)
+        assertEquals("proof", info.auth)
+    }
 }

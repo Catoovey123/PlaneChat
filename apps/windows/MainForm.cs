@@ -1,10 +1,10 @@
 // MainForm.cs — PlaneChat Windows. Native WinForms, zero HTML/WebView.
-// Apple Messages vibe: iMessage blue/grey bubbles, Liquid Glass-style
-// sheets/segmented chrome, SF-like type (Segoe UI; SF can't be
-// bundled), minimal chrome. AirDrop-style nearby left (avatar circles
-// pop in over a searching radar, tap to message — no code unless they
-// show a lock), conversation right, Outbox + Settings tabs.
-// No sample people or chats: empty state until someone announces nearby.
+// Main UI is pure Messages: conversation list (search, unread dots,
+// previews, times) + thread (grouped bubbles, timestamps, Delivered,
+// typing). Everything else — Nearby radar/pairing, account/profile,
+// private key/privacy, outbox — lives behind the avatar menu /
+// Settings. Compose opens Nearby as the New Message picker.
+// No sample people or chats.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -35,20 +35,24 @@ namespace PlaneChat
 
         private ListBox _passengerList, _outboxList;
         private FlowLayoutPanel _thread;
-        private TextBox _composer;
+        private TextBox _composer, _searchBox;
         private Label _status, _threadTitle, _threadSub;
         private CheckBox _privateToggle;
-        private Panel _chatPanel, _outboxPanel, _settingsPanel;
+        private Panel _chatPanel, _nearbyPanel, _outboxPanel,
+            _settingsPanel, _headerPanel;
         private FlowLayoutPanel _nearbyFlow;
         private RadarControl _radar;
         private Label _nearbyHint, _settingsName, _settingsSub;
-        private Panel _settingsAvatar;
-        private readonly List<Button> _tabButtons = new List<Button>();
+        private Panel _settingsAvatar, _headerAvatar;
         private readonly HashSet<string> _seenNearby = new HashSet<string>();
+        private readonly HashSet<string> _typingIds = new HashSet<string>();
+        private readonly Timer _typingTimer = new Timer { Interval = 6000 };
+        private long _lastTypingSentAt;
         private bool _syncingToggle;
+        private bool _syncingListSelection;
         private string _selectedId;
         private int _lastThreadWidth;
-        private string _tab = "Nearby";
+        private string _tab = "Messages";
 
         public MainForm()
         {
@@ -60,7 +64,7 @@ namespace PlaneChat
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.White;
+            BackColor = UiDraw.Bg;
             Font = new Font("Segoe UI", 10f);
             Load += (s, e) =>
             {
@@ -99,6 +103,7 @@ namespace PlaneChat
             try { _state = _store.Load(); } catch { _state = null; }
             _state ??= new AppState();
             _state.PeerVerifiers ??= new Dictionary<string, string>();
+            _state.UnreadIds ??= new List<string>();
             foreach (var p in _state.Passengers) p.Nearby = false;
             _gate = new PrivateKeyGate(_state);
             _router = new MeshRouter(_state.MyId, _state.MyLabel, _gate);
@@ -167,8 +172,27 @@ namespace PlaneChat
                     SentAt = incoming.SentAt ??
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     State = MessageState.Received });
+                _typingIds.Remove(p.Id);
+                if (_selectedId != p.Id && !_state.UnreadIds.Contains(p.Id))
+                    _state.UnreadIds.Add(p.Id);
                 Save(); RefreshAll();
             });
+            _router.TypingReceived += (fromId, isTyping) => Ui(() =>
+            {
+                if (isTyping)
+                {
+                    _typingIds.Add(fromId);
+                    _typingTimer.Stop(); _typingTimer.Start();
+                }
+                else _typingIds.Remove(fromId);
+                if (_selectedId == fromId) RefreshThread();
+            });
+            _typingTimer.Tick += (s, e) =>
+            {
+                _typingTimer.Stop();
+                if (_typingIds.Count > 0)
+                { _typingIds.Clear(); RefreshThread(); }
+            };
             _router.Log += msg => Ui(() => _status.Text = msg);
             _ble = new NearbyBle(_router);
             _ble.Log += msg => Ui(() => _status.Text = msg);
@@ -196,167 +220,227 @@ namespace PlaneChat
 
         private void BuildUi()
         {
-            var header = new TableLayoutPanel { Dock = DockStyle.Top,
-                Height = 58, BackColor = Color.White, ColumnCount = 3,
-                Padding = new Padding(16, 0, 16, 0) };
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var title = new Label { Text = "✈  PlaneChat",
-                Font = new Font("Segoe UI", 16f, FontStyle.Bold), ForeColor = Ink,
-                AutoSize = true, Anchor = AnchorStyles.Left,
-                Margin = new Padding(0, 14, 0, 0) };
-            // Flexible middle column: ellipsises at narrow widths
-            // instead of running under the gear button.
+            // Pure Messages chrome: your avatar (account / pairing /
+            // privacy menu) left, compose right. No app title, no
+            // tabs, no status line on the main screen.
             _status = new Label { ForeColor = Muted, AutoSize = false,
-                AutoEllipsis = true, Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Margin = new Padding(16, 0, 12, 0) };
-            // Main stays clean AirDrop-style Nearby: profile, pairing/
-            // Bluetooth and private-key controls live behind this
-            // gear (Settings), not cluttering the header.
-            var gear = new Button { Text = "⚙  Settings", AutoSize = true,
-                FlatStyle = FlatStyle.Flat, ForeColor = Muted,
-                BackColor = UiDraw.Grouped, Anchor = AnchorStyles.Right,
-                MinimumSize = new Size(0, 34),
-                Margin = new Padding(0, 12, 0, 0),
+                AutoEllipsis = true, Dock = DockStyle.Top, Height = 22,
+                Padding = new Padding(16, 0, 16, 0) };
+            _headerPanel = new Panel { Dock = DockStyle.Top, Height = 52,
+                BackColor = UiDraw.Bg, Padding = new Padding(16, 8, 16, 0) };
+            _headerAvatar = new Panel { Size = new Size(36, 36),
+                Dock = DockStyle.Left, Cursor = Cursors.Hand,
                 AccessibleName =
-                    "Settings: profile, Bluetooth and private key" };
-            gear.FlatAppearance.BorderColor = Hairline;
-            gear.Click += (s, e) => { _tab = "Settings"; RefreshAll(); };
-            header.Controls.Add(title, 0, 0);
-            header.Controls.Add(_status, 1, 0);
-            header.Controls.Add(gear, 2, 0);
-
-            // Liquid Glass segmented control: grouped-grey track,
-            // white selected pill (restyled in RefreshAll).
-            var tabs = new Panel { Dock = DockStyle.Top, Height = 44,
-                BackColor = UiDraw.Grouped };
-            int x = 16;
-            foreach (string name in new[] { "Nearby", "Outbox" })
+                    "Account menu: Nearby, pairing, profile, private key and settings" };
+            _headerAvatar.Paint += (s, e) => UiDraw.Avatar(e.Graphics,
+                new Rectangle(0, 0, 36, 36), _state.MyLabel,
+                _state.AvatarColorIndex, 13f);
+            _headerAvatar.Click += (s, e) =>
             {
-                var b = new Button { Text = name, FlatStyle = FlatStyle.Flat,
-                    Location = new Point(x, 6), Size = new Size(96, 32),
-                    BackColor = Color.White, ForeColor = Ink, Tag = name };
-                b.FlatAppearance.BorderSize = 0;
-                b.Click += (s, e) => { _tab = (string)((Button)s).Tag; RefreshAll(); };
-                _tabButtons.Add(b);
-                tabs.Controls.Add(b); x += 100;
-            }
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("Nearby people", null,
+                    (a, b) => { _tab = "Nearby"; RefreshAll(); });
+                menu.Items.Add("Settings", null,
+                    (a, b) => { _tab = "Settings"; RefreshAll(); });
+                menu.Items.Add("Outbox", null,
+                    (a, b) => { _tab = "Outbox"; RefreshAll(); });
+                menu.Show(_headerAvatar, new Point(0, 40));
+            };
+            var compose = new Button { Text = "✎", Dock = DockStyle.Right,
+                Width = 48, FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 14f),
+                BackColor = UiDraw.Bg, ForeColor = Sky,
+                AccessibleName = "New message" };
+            compose.FlatAppearance.BorderSize = 0;
+            compose.Click += (s, e) => { _tab = "Nearby"; RefreshAll(); };
+            _headerPanel.Controls.Add(compose);
+            _headerPanel.Controls.Add(_headerAvatar);
 
             _chatPanel = BuildChatPanel();
+            _nearbyPanel = BuildNearbyPanel();
             _outboxPanel = BuildOutboxPanel();
             _settingsPanel = BuildSettingsPanel();
-            foreach (var p in new[] { _chatPanel, _outboxPanel, _settingsPanel })
+            foreach (var p in new[] { _chatPanel, _nearbyPanel,
+                                      _outboxPanel, _settingsPanel })
                 p.Dock = DockStyle.Fill;
             Controls.Add(_settingsPanel); Controls.Add(_outboxPanel);
-            Controls.Add(_chatPanel); Controls.Add(tabs); Controls.Add(header);
+            Controls.Add(_nearbyPanel); Controls.Add(_chatPanel);
+            Controls.Add(_headerPanel);
             FormClosing += (s, e) => { Save(); _ble.Dispose(); };
+        }
+
+        private Button BackButton(string label, string toTab)
+        {
+            var back = new Button { Text = "‹ " + label,
+                Dock = DockStyle.Top, Height = 36,
+                FlatStyle = FlatStyle.Flat, BackColor = UiDraw.Bg,
+                ForeColor = Sky, TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(12, 0, 0, 0) };
+            back.FlatAppearance.BorderSize = 0;
+            back.Click += (s, e) => { _tab = toTab; RefreshAll(); };
+            return back;
+        }
+
+        // AirDrop-style Nearby, behind the avatar menu / compose:
+        // searching radar, avatar circles pop in, click to message.
+        private Panel BuildNearbyPanel()
+        {
+            var panel = new Panel { BackColor = UiDraw.Bg };
+            var title = new Label { Text = "Nearby",
+                Font = new Font("Segoe UI", 20f, FontStyle.Bold),
+                ForeColor = Ink, Dock = DockStyle.Top, Height = 40,
+                Padding = new Padding(16, 8, 16, 0) };
+            _nearbyHint = new Label { ForeColor = Muted,
+                Dock = DockStyle.Top, Height = 30, AutoEllipsis = true,
+                Padding = new Padding(16, 0, 16, 0) };
+            _radar = new RadarControl { Dock = DockStyle.Top,
+                Height = 170, BackColor = UiDraw.Bg };
+            _nearbyFlow = new FlowLayoutPanel { Dock = DockStyle.Fill,
+                AutoScroll = true, WrapContents = true,
+                Padding = new Padding(16), BackColor = UiDraw.Bg };
+            panel.Controls.Add(_nearbyFlow);
+            panel.Controls.Add(_radar);
+            panel.Controls.Add(_nearbyHint);
+            panel.Controls.Add(_status);
+            panel.Controls.Add(title);
+            panel.Controls.Add(BackButton("Messages", "Messages"));
+            return panel;
         }
 
         private Panel BuildChatPanel()
         {
-            var panel = new Panel { BackColor = Color.White };
+            var panel = new Panel { BackColor = UiDraw.Bg };
             _passengerList = new ListBox { Dock = DockStyle.Fill,
-                BorderStyle = BorderStyle.None, Font = new Font("Segoe UI", 10.5f),
-                ItemHeight = 52, DrawMode = DrawMode.OwnerDrawFixed,
+                BorderStyle = BorderStyle.None,
+                Font = new Font("Segoe UI", 10.5f),
+                BackColor = UiDraw.Bg, ForeColor = Ink,
+                ItemHeight = 72, DrawMode = DrawMode.OwnerDrawFixed,
                 IntegralHeight = false, HorizontalScrollbar = false };
             _passengerList.DrawItem += DrawPassenger;
             _passengerList.SelectedIndexChanged += (s, e) =>
             {
+                if (_syncingListSelection) return;
                 if (_passengerList.SelectedItem is Passenger p)
                     SelectPassenger(p.Id, askKey: true);
             };
-            var right = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
-            _threadTitle = new Label { Dock = DockStyle.Top, Height = 30,
-                Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Ink,
-                AutoEllipsis = true, Padding = new Padding(16, 8, 16, 0) };
-            _threadSub = new Label { Dock = DockStyle.Top, Height = 22,
-                ForeColor = Muted, AutoEllipsis = true,
-                Padding = new Padding(16, 0, 16, 0) };
-            _thread = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
-                FlowDirection = FlowDirection.TopDown, WrapContents = false,
-                Padding = new Padding(16), BackColor = Color.White };
+            _passengerList.MouseUp += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Right) return;
+                int index = _passengerList.IndexFromPoint(e.Location);
+                if (index < 0 ||
+                    !(_passengerList.Items[index] is Passenger p)) return;
+                _passengerList.SelectedIndex = index;
+                var menu = new ContextMenuStrip();
+                bool unread = _state.UnreadIds.Contains(p.Id);
+                menu.Items.Add(unread ? "Mark as Read" : "Mark as Unread",
+                    null, (a, b) =>
+                    {
+                        if (unread) _state.UnreadIds.Remove(p.Id);
+                        else _state.UnreadIds.Add(p.Id);
+                        Save(); RefreshAll();
+                    });
+                menu.Items.Add("Delete Conversation", null, (a, b) =>
+                {
+                    _state.Messages.RemoveAll(m => m.PassengerId == p.Id);
+                    _state.Outbox.RemoveAll(o => o.ToId == p.Id);
+                    _state.UnreadIds.Remove(p.Id);
+                    Save(); RefreshAll();
+                });
+                menu.Show(_passengerList, e.Location);
+            };
+            var right = new Panel { Dock = DockStyle.Fill,
+                BackColor = UiDraw.Bg };
+            // Centred name header; status/signal/privacy behind
+            // clicking it (details dialog), not on the thread.
+            _threadTitle = new Label { Dock = DockStyle.Top, Height = 34,
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                ForeColor = Ink, AutoEllipsis = true,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor = Cursors.Hand };
+            _threadTitle.Click += (s, e) =>
+            {
+                var p = Find(_selectedId);
+                if (p == null) return;
+                MessageBox.Show(this,
+                    Profile.SignalLabel(p.SignalDbm, p.Nearby) + "\n" +
+                    (p.PrivateRequired
+                        ? "Private · code needed to message"
+                        : "Open · no code needed"),
+                    p.Label, MessageBoxButtons.OK);
+            };
+            _threadSub = new Label { Visible = false };
+            _thread = new FlowLayoutPanel { Dock = DockStyle.Fill,
+                AutoScroll = true, FlowDirection = FlowDirection.TopDown,
+                WrapContents = false, Padding = new Padding(16),
+                BackColor = UiDraw.Bg };
             var bar = new Panel { Dock = DockStyle.Bottom, Height = 60,
-                BackColor = Color.White, Padding = new Padding(16, 10, 16, 10) };
+                BackColor = UiDraw.Bg, Padding = new Padding(12, 10, 12, 10) };
             _composer = new TextBox { Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 11f),
+                Font = new Font("Segoe UI", 11f), ForeColor = Ink,
+                BackColor = UiDraw.Bg, PlaceholderText = "Text Message",
                 BorderStyle = BorderStyle.FixedSingle,
                 MaxLength = PlaneChatProtocol.MaxTextChars };
             _composer.KeyDown += (s, e) =>
             { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; _ = SendAsync(); } };
-            var send = new Button { Text = "Send", Dock = DockStyle.Right, Width = 88,
-                FlatStyle = FlatStyle.Flat, BackColor = Sky, ForeColor = Color.White };
+            _composer.TextChanged += (s, e) =>
+                SendTypingSignal(_composer.Text.Trim().Length > 0);
+            var send = new Button { Text = "↑", Dock = DockStyle.Right,
+                Width = 44, FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                BackColor = Sky, ForeColor = Color.White,
+                AccessibleName = "Send message" };
             send.FlatAppearance.BorderSize = 0;
             send.Click += (s, e) => _ = SendAsync();
-            var attach = new Button { Text = "Attach", Dock = DockStyle.Left,
-                Width = 76, FlatStyle = FlatStyle.Flat, BackColor = Color.White,
-                ForeColor = Sky, AccessibleName =
+            var attach = new Button { Text = "+", Dock = DockStyle.Left,
+                Width = 44, FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 14f),
+                BackColor = UiDraw.Grouped, ForeColor = Muted,
+                AccessibleName =
                     "Attach photo or video for Windows Share / nearby sharing (not AirDrop)" };
-            attach.FlatAppearance.BorderColor = Hairline;
+            attach.FlatAppearance.BorderSize = 0;
             attach.Click += (s, e) => AttachMedia();
             // Docking is processed in reverse add order: attach (left)
             // and send (right) claim their edges, composer fills.
             bar.Controls.Add(_composer); bar.Controls.Add(send);
             bar.Controls.Add(attach);
             right.Controls.Add(_thread); right.Controls.Add(bar);
-            right.Controls.Add(_threadSub); right.Controls.Add(_threadTitle);
-            // Resizable split: list 220-320px, thread keeps >=340px,
-            // so the 720px minimum window never squeezes either side
-            // into horizontal scrolling. FixedPanel.None lets both
-            // panes share extra width proportionally on resize.
+            right.Controls.Add(_threadTitle);
             var split = new SplitContainer { Dock = DockStyle.Fill,
                 Size = new Size(960, 500),
                 Orientation = Orientation.Vertical, SplitterWidth = 1,
                 BackColor = Hairline, FixedPanel = FixedPanel.None };
-            split.Panel1.BackColor = Color.White;
-            split.Panel2.BackColor = Color.White;
-            // Left pane: AirDrop-style Nearby (radar + avatar circles)
-            // over Recent chats.
-            var left = new TableLayoutPanel { Dock = DockStyle.Fill,
-                ColumnCount = 1, RowCount = 2, BackColor = Color.White };
-            left.RowStyles.Add(new RowStyle(SizeType.Percent, 62f));
-            left.RowStyles.Add(new RowStyle(SizeType.Percent, 38f));
-            var nearbyPanel = new Panel { Dock = DockStyle.Fill,
-                BackColor = Color.White };
-            var nearbyTitle = new Label { Text = "Nearby",
+            split.Panel1.BackColor = UiDraw.Bg;
+            split.Panel2.BackColor = UiDraw.Bg;
+            // Left pane: pure Messages list — title, search, rows.
+            var left = new Panel { Dock = DockStyle.Fill,
+                BackColor = UiDraw.Bg };
+            var messagesTitle = new Label { Text = "Messages",
                 Font = new Font("Segoe UI", 20f, FontStyle.Bold),
-                ForeColor = Ink, Dock = DockStyle.Top, Height = 38,
+                ForeColor = Ink, Dock = DockStyle.Top, Height = 42,
                 Padding = new Padding(16, 8, 16, 0) };
-            _nearbyHint = new Label { ForeColor = Muted,
-                Dock = DockStyle.Top, Height = 34, AutoEllipsis = true,
-                Padding = new Padding(16, 0, 16, 0) };
-            _radar = new RadarControl { Dock = DockStyle.Top, Height = 132 };
-            _nearbyFlow = new FlowLayoutPanel { Dock = DockStyle.Fill,
-                AutoScroll = true, WrapContents = true,
-                Padding = new Padding(8), BackColor = Color.White };
-            nearbyPanel.Controls.Add(_nearbyFlow);
-            nearbyPanel.Controls.Add(_radar);
-            nearbyPanel.Controls.Add(_nearbyHint);
-            nearbyPanel.Controls.Add(nearbyTitle);
-            var recentPanel = new Panel { Dock = DockStyle.Fill,
-                BackColor = Color.White };
-            var recentTitle = new Label { Text = "Recent",
-                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
-                ForeColor = Ink, Dock = DockStyle.Top, Height = 30,
-                Padding = new Padding(16, 6, 16, 0) };
-            recentPanel.Controls.Add(_passengerList);
-            recentPanel.Controls.Add(recentTitle);
-            left.Controls.Add(nearbyPanel, 0, 0);
-            left.Controls.Add(recentPanel, 0, 1);
+            _searchBox = new TextBox { Dock = DockStyle.Top, Height = 36,
+                Font = new Font("Segoe UI", 11f), ForeColor = Ink,
+                BackColor = UiDraw.Grouped,
+                PlaceholderText = "Search",
+                BorderStyle = BorderStyle.None,
+                Margin = new Padding(16, 4, 16, 8) };
+            var searchWrap = new Panel { Dock = DockStyle.Top, Height = 48,
+                BackColor = UiDraw.Bg, Padding = new Padding(16, 4, 16, 8) };
+            _searchBox.Dock = DockStyle.Fill;
+            searchWrap.Controls.Add(_searchBox);
+            _searchBox.TextChanged += (s, e) => RefreshConversationList();
+            left.Controls.Add(_passengerList);
+            left.Controls.Add(searchWrap);
+            left.Controls.Add(messagesTitle);
             split.Panel1.Controls.Add(left);
             split.Panel2.Controls.Add(right);
-            split.Panel1MinSize = 220;
+            split.Panel1MinSize = 260;
             split.Panel2MinSize = 340;
-            // SplitterDistance must be set after min sizes and only
-            // once the control has a plausible width.
             split.HandleCreated += (s, e) =>
             {
-                try { split.SplitterDistance = 264; } catch { }
+                try { split.SplitterDistance = 320; } catch { }
             };
             panel.Controls.Add(split);
-            // Re-wrap bubbles when the thread pane changes width
-            // materially (window resize / splitter drag).
             _thread.SizeChanged += (s, e) =>
             {
                 if (Math.Abs(_thread.ClientSize.Width - _lastThreadWidth) > 24
@@ -366,27 +450,117 @@ namespace PlaneChat
             return panel;
         }
 
+        private void SendTypingSignal(bool isTyping)
+        {
+            var p = Find(_selectedId);
+            if (p == null) return;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (isTyping && now - _lastTypingSentAt < 3000) return;
+            _lastTypingSentAt = isTyping ? now : 0;
+            string proof = p.PrivateRequired
+                ? _gate.ProofForChat(p,
+                    PlaneChatProtocol.TypingProofChatId(now)) : null;
+            if (p.PrivateRequired && proof == null) return;
+            _router.SendTyping(p.Id, isTyping, proof);
+        }
+
+        // Conversations only, newest first, filtered by search.
+        private void RefreshConversationList()
+        {
+            if (_passengerList == null) return;
+            string query = _searchBox?.Text.Trim() ?? "";
+            var conversations = _state.Passengers
+                .Select(p => new
+                {
+                    Peer = p,
+                    Last = _state.Messages
+                        .Where(m => m.PassengerId == p.Id)
+                        .OrderByDescending(m => m.SentAt)
+                        .FirstOrDefault()
+                })
+                .Where(x => x.Last != null)
+                .Where(x => query.Length == 0 ||
+                    x.Peer.Label.IndexOf(query,
+                        StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    x.Last.Body.IndexOf(query,
+                        StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderByDescending(x => x.Last.SentAt)
+                .ToList();
+            _passengerList.Items.Clear();
+            foreach (var x in conversations)
+                _passengerList.Items.Add(x.Peer);
+            if (_passengerList.Items.Count == 0)
+                _passengerList.Items.Add(query.Length == 0
+                    ? "No Messages"
+                    : "No Results for \"" + query + "\"");
+            if (_selectedId != null)
+                for (int i = 0; i < _passengerList.Items.Count; i++)
+                    if (_passengerList.Items[i] is Passenger p &&
+                        p.Id == _selectedId &&
+                        _passengerList.SelectedIndex != i)
+                    {
+                        _syncingListSelection = true;
+                        _passengerList.SelectedIndex = i;
+                        _syncingListSelection = false;
+                    }
+        }
+
+        private static string ListTimeLabel(long ms)
+        {
+            var date = DateTimeOffset.FromUnixTimeMilliseconds(ms)
+                .LocalDateTime;
+            var now = DateTime.Now;
+            if (date.Date == now.Date) return date.ToString("h:mm tt");
+            if (date.Date == now.Date.AddDays(-1)) return "Yesterday";
+            if ((now.Date - date.Date).TotalDays < 7)
+                return date.ToString("dddd");
+            return date.ToString("M/d/yy");
+        }
+
+        private static string TimestampLabel(long ms)
+        {
+            var date = DateTimeOffset.FromUnixTimeMilliseconds(ms)
+                .LocalDateTime;
+            var now = DateTime.Now;
+            string time = date.ToString("h:mm tt");
+            if (date.Date == now.Date) return "Today " + time;
+            if (date.Date == now.Date.AddDays(-1))
+                return "Yesterday " + time;
+            if ((now.Date - date.Date).TotalDays < 7)
+                return date.ToString("dddd") + " " + time;
+            return date.ToString("MMM d, yyyy") + ", " + time;
+        }
+
         private Panel BuildOutboxPanel()
         {
-            var panel = new Panel { BackColor = Color.White, Padding = new Padding(16) };
+            var panel = new Panel { BackColor = UiDraw.Bg,
+                Padding = new Padding(16) };
             _outboxList = new ListBox { Dock = DockStyle.Fill,
                 BorderStyle = BorderStyle.None, Font = new Font("Segoe UI", 10.5f),
                 ItemHeight = 34 };
             panel.Controls.Add(_outboxList);
+            panel.Controls.Add(BackButton("Messages", "Messages"));
             return panel;
         }
 
         private Panel BuildSettingsPanel()
         {
-            var panel = new Panel { BackColor = Color.White,
+            var panel = new Panel { BackColor = UiDraw.Bg,
                 Padding = new Padding(24), AutoScroll = true };
             var flow = new FlowLayoutPanel { Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.TopDown, WrapContents = false };
-            var back = FlatButton("‹ Nearby");
-            back.Click += (s, e) => { _tab = "Nearby"; RefreshAll(); };
+            var back = FlatButton("‹ Messages");
+            back.Click += (s, e) => { _tab = "Messages"; RefreshAll(); };
             flow.Controls.Add(back);
             flow.Controls.Add(Heading("Settings"));
-            flow.Controls.Add(Heading("You"));
+            flow.Controls.Add(Heading("Pairing & Nearby"));
+            var nearbyBtn = FlatButton("Nearby people…");
+            nearbyBtn.Click += (s, e) => { _tab = "Nearby"; RefreshAll(); };
+            var outboxBtn = FlatButton("Outbox…");
+            outboxBtn.Click += (s, e) => { _tab = "Outbox"; RefreshAll(); };
+            flow.Controls.Add(nearbyBtn);
+            flow.Controls.Add(outboxBtn);
+            flow.Controls.Add(Heading("Account"));
             var card = new RoundedPanel { Size = new Size(420, 84),
                 Radius = 16, Fill = UiDraw.Grouped,
                 Margin = new Padding(0, 4, 0, 4) };
@@ -415,7 +589,7 @@ namespace PlaneChat
                 "is saved on this PC (other devices show a colour " +
                 "from your id)."));
 
-            flow.Controls.Add(Heading("Bluetooth & pairing"));
+            flow.Controls.Add(Heading("Bluetooth"));
             flow.Controls.Add(Note("No pairing code: nearby PlaneChat " +
                 "devices find and connect to each other automatically " +
                 "over Bluetooth LE."));
@@ -459,7 +633,7 @@ namespace PlaneChat
                 "this PC (AES-256-GCM, key wrapped by Windows DPAPI). Bluetooth " +
                 "traffic itself is not encrypted."));
 
-            flow.Controls.Add(Heading("Private mode"));
+            flow.Controls.Add(Heading("Privacy"));
             _privateToggle = new CheckBox { Text = "Require my key",
                 AutoSize = true, Checked = _gate.Enabled, ForeColor = Ink,
                 MinimumSize = new Size(0, 32) };
@@ -550,7 +724,7 @@ namespace PlaneChat
             var b = new Button { Text = text, FlatStyle = FlatStyle.Flat,
                 AutoSize = true, MinimumSize = new Size(0, 34),
                 Padding = new Padding(10, 4, 10, 4),
-                BackColor = Color.White, ForeColor = Sky,
+                BackColor = UiDraw.Bg, ForeColor = Sky,
                 Margin = new Padding(0, 4, 8, 4) };
             b.FlatAppearance.BorderColor = Hairline;
             return b;
@@ -561,23 +735,32 @@ namespace PlaneChat
             if (e.Index < 0) return;
             if (!(_passengerList.Items[e.Index] is Passenger p))
             {
-                using (var bg0 = new SolidBrush(Color.White))
+                using (var bg0 = new SolidBrush(UiDraw.Bg))
                 using (var muted0 = new SolidBrush(Muted))
                 {
                     e.Graphics.FillRectangle(bg0, e.Bounds);
                     e.Graphics.DrawString(
-                        _passengerList.Items[e.Index].ToString(), Font,
-                        muted0, e.Bounds.X + 16, e.Bounds.Y + 16);
+                        _passengerList.Items[e.Index].ToString(),
+                        new Font("Segoe UI", 11f, FontStyle.Bold),
+                        muted0, e.Bounds.X + 16, e.Bounds.Y + 24);
                 }
                 return;
             }
             bool selected = (e.State & DrawItemState.Selected) != 0;
             using (var bg = new SolidBrush(selected
-                       ? Color.FromArgb(240, 249, 255) : Color.White))
+                       ? (UiDraw.Dark ? Color.FromArgb(28, 48, 72)
+                                      : Color.FromArgb(232, 243, 255))
+                       : UiDraw.Bg))
                 e.Graphics.FillRectangle(bg, e.Bounds);
-            string preview = _state.Messages
-                .LastOrDefault(m => m.PassengerId == p.Id)?.Body ?? p.StatusText;
-            using (var nameFont = new Font("Segoe UI", 10.5f, FontStyle.Bold))
+            var last = _state.Messages
+                .Where(m => m.PassengerId == p.Id)
+                .OrderByDescending(m => m.SentAt).FirstOrDefault();
+            string preview = last == null ? p.StatusText
+                : (last.Mine &&
+                   last.State != MessageState.HandedOff ? "You: " : "") +
+                  last.Body;
+            bool unread = _state.UnreadIds.Contains(p.Id);
+            using (var nameFont = new Font("Segoe UI", 11f, FontStyle.Bold))
             using (var ink = new SolidBrush(Ink))
             using (var muted = new SolidBrush(Muted))
             using (var sky = new SolidBrush(Sky))
@@ -585,19 +768,32 @@ namespace PlaneChat
                    { Trimming = StringTrimming.EllipsisCharacter,
                      FormatFlags = StringFormatFlags.NoWrap })
             {
-                // Ellipsise to the row's real width (220-320px pane),
-                // reserving room for the nearby dot.
+                if (unread)
+                    e.Graphics.FillEllipse(sky, e.Bounds.X + 8,
+                        e.Bounds.Y + 30, 12, 12);
                 UiDraw.Avatar(e.Graphics, new Rectangle(
-                    e.Bounds.X + 12, e.Bounds.Y + 6, 40, 40),
-                    p.Label, Profile.DerivedIndex(p.Id), 14f);
-                int textWidth = Math.Max(40, e.Bounds.Width - 64 - 26);
-                e.Graphics.DrawString(p.Label + (p.PrivateRequired ? "  🔒" : ""),
-                    nameFont, ink,
-                    new RectangleF(e.Bounds.X + 64, e.Bounds.Y + 6, textWidth, 20), fmt);
+                    e.Bounds.X + 28, e.Bounds.Y + 11, 50, 50),
+                    p.Label, Profile.DerivedIndex(p.Id), 17f);
+                int textX = e.Bounds.X + 90;
+                int textWidth = Math.Max(40,
+                    e.Bounds.Width - 90 - 86);
+                e.Graphics.DrawString(p.Label, nameFont, ink,
+                    new RectangleF(textX, e.Bounds.Y + 12, textWidth, 22),
+                    fmt);
                 e.Graphics.DrawString(preview, Font, muted,
-                    new RectangleF(e.Bounds.X + 64, e.Bounds.Y + 28, textWidth, 18), fmt);
-                if (p.Nearby)
-                    e.Graphics.FillEllipse(sky, e.Bounds.Right - 22, e.Bounds.Y + 10, 8, 8);
+                    new RectangleF(textX, e.Bounds.Y + 36,
+                        e.Bounds.Width - 90 - 16, 20), fmt);
+                if (last != null)
+                {
+                    string time = ListTimeLabel(last.SentAt) + "  ›";
+                    var size = e.Graphics.MeasureString(time, Font);
+                    e.Graphics.DrawString(time, Font, muted,
+                        e.Bounds.Right - size.Width - 12,
+                        e.Bounds.Y + 13);
+                }
+                using (var pen = new Pen(Hairline))
+                    e.Graphics.DrawLine(pen, textX, e.Bounds.Bottom - 1,
+                        e.Bounds.Right, e.Bounds.Bottom - 1);
             }
         }
 
@@ -704,7 +900,7 @@ namespace PlaneChat
                        {
                            _state.OnboardingDone = true;
                            Save();
-                           _tab = "Nearby";
+                           _tab = "Messages";
                            RefreshAll();
                        }))
                 dlg.ShowDialog(this);
@@ -715,7 +911,9 @@ namespace PlaneChat
         {
             var p = Find(id); if (p == null) return;
             _selectedId = id;
-            RefreshThread();
+            _tab = "Messages";
+            if (_state.UnreadIds.Remove(id)) Save();
+            RefreshAll();
             // Private people stay gated: ask up front (thread stays
             // open if cancelled; sending re-checks). Everyone else:
             // tap and message, no code.
@@ -729,6 +927,7 @@ namespace PlaneChat
             if (p == null || body.Length == 0) return;
             if (!EnsureProof(p)) return;
             _composer.Clear();
+            SendTypingSignal(false);
             var msg = new ChatMessage { Mid = Identity.NewMessageId(),
                 PassengerId = p.Id, Body = body, Mine = true,
                 SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -844,18 +1043,14 @@ namespace PlaneChat
 
         private void RefreshAll()
         {
-            _chatPanel.Visible = _tab == "Nearby";
+            _headerPanel.Visible = _tab == "Messages";
+            _chatPanel.Visible = _tab == "Messages";
+            _nearbyPanel.Visible = _tab == "Nearby";
             _outboxPanel.Visible = _tab == "Outbox";
             _settingsPanel.Visible = _tab == "Settings";
-            foreach (var b in _tabButtons)
-            {
-                bool selected = (string)b.Tag == _tab;
-                b.BackColor = selected ? Color.White : UiDraw.Grouped;
-                var want = selected ? FontStyle.Bold : FontStyle.Regular;
-                if (b.Font.Style != want)
-                    b.Font = new Font("Segoe UI", 10f, want);
-            }
-            // AirDrop-style nearby grid (pop-in once per arrival).
+            _headerAvatar.Invalidate();
+            // AirDrop-style nearby grid (pop-in once per arrival),
+            // behind the avatar menu only.
             var nearby = _state.Passengers.Where(p => p.Nearby)
                 .OrderBy(p => p.Label).ToList();
             _nearbyHint.Text = nearby.Count == 0
@@ -885,14 +1080,7 @@ namespace PlaneChat
                     : "Anyone nearby can message you";
                 _settingsAvatar.Invalidate();
             }
-            _passengerList.Items.Clear();
-            foreach (var p in _state.Passengers.Where(p => !p.Nearby)
-                         .OrderByDescending(p => p.LastSeenMs))
-                _passengerList.Items.Add(p);
-            if (_passengerList.Items.Count == 0)
-                _passengerList.Items.Add("No recent chats yet");
-            if (_selectedId == null && _state.Passengers.Count > 0)
-                _selectedId = _state.Passengers[0].Id;
+            RefreshConversationList();
             _outboxList.Items.Clear();
             if (_state.Outbox.Count == 0)
                 _outboxList.Items.Add("Outbox is empty — everything has been carried.");
@@ -907,42 +1095,121 @@ namespace PlaneChat
         {
             _lastThreadWidth = _thread.ClientSize.Width;
             var p = Find(_selectedId);
+            foreach (Control c in _thread.Controls.Cast<Control>().ToList())
+                c.Dispose();
             _thread.Controls.Clear();
             if (p == null)
             {
-                _threadTitle.Text = "No one nearby yet";
-                _threadSub.Text = "Keep PlaneChat open — passengers appear here " +
-                                  "when they come in Bluetooth range.";
+                _threadTitle.Text = "";
+                var empty = new Label
+                {
+                    Text = "No Conversation Selected",
+                    Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                    ForeColor = Muted, AutoSize = true,
+                    Margin = new Padding(16, 48, 16, 0)
+                };
+                _thread.Controls.Add(empty);
                 return;
             }
-            _threadTitle.Text = p.Label;
-            _threadSub.Text = Profile.SignalLabel(p.SignalDbm, p.Nearby) +
-                (p.PrivateRequired ? "  ·  🔒 needs their key" : "");
+            _threadTitle.Text = p.Label + "  ›";
             int avail = Math.Max(240,
                 _thread.ClientSize.Width - _thread.Padding.Horizontal - 24);
             int bubbleWidth = Math.Min(560, Math.Max(200, (int)(avail * 0.74)));
-            foreach (var m in _state.Messages.Where(m => m.PassengerId == p.Id)
-                                             .OrderBy(m => m.SentAt))
+            var thread = _state.Messages
+                .Where(m => m.PassengerId == p.Id)
+                .OrderBy(m => m.SentAt).ToList();
+            var lastOutgoing = thread.LastOrDefault(m => m.Mine);
+            ChatMessage previous = null;
+            for (int i = 0; i < thread.Count; i++)
             {
-                string text = m.Body + (m.Mine && m.StateText.Length > 0
-                    ? "\n" + m.StateText : "");
-                // Measure wrapped height at the real bubble width
-                // instead of guessing from character count.
-                var measured = TextRenderer.MeasureText(text, Font,
+                var m = thread[i];
+                var next = i + 1 < thread.Count ? thread[i + 1] : null;
+                bool sameDay = previous != null &&
+                    DateTimeOffset.FromUnixTimeMilliseconds(previous.SentAt)
+                        .LocalDateTime.Date ==
+                    DateTimeOffset.FromUnixTimeMilliseconds(m.SentAt)
+                        .LocalDateTime.Date;
+                if (previous == null || !sameDay ||
+                    m.SentAt - previous.SentAt >= 3600000)
+                {
+                    _thread.Controls.Add(new Label
+                    {
+                        Text = TimestampLabel(m.SentAt),
+                        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                        ForeColor = Muted, AutoSize = false,
+                        Width = avail, Height = 22,
+                        TextAlign = ContentAlignment.MiddleCenter,
+                        Margin = new Padding(0, previous == null ? 4 : 18,
+                            0, 8)
+                    });
+                }
+                bool sameGroup = previous != null &&
+                    previous.Mine == m.Mine && sameDay &&
+                    m.SentAt - previous.SentAt >= 0 &&
+                    m.SentAt - previous.SentAt < 120000;
+                bool lastInGroup = next == null || next.Mine != m.Mine ||
+                    next.SentAt - m.SentAt >= 120000;
+                bool emojiOnly = m.Body.Trim().Length <= 6 &&
+                    m.Body.Trim().All(c => c > 0x2190 || char.IsSurrogate(c));
+                var measured = TextRenderer.MeasureText(m.Body,
+                    emojiOnly ? new Font("Segoe UI", 28f) : Font,
                     new Size(bubbleWidth - 28, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+                int width = emojiOnly
+                    ? Math.Min(bubbleWidth, measured.Width + 8)
+                    : bubbleWidth;
                 _thread.Controls.Add(new BubbleLabel
                 {
-                    Text = text,
-                    AutoSize = false, Width = bubbleWidth,
+                    Text = m.Body,
+                    Font = emojiOnly
+                        ? new Font("Segoe UI", 28f) : Font,
+                    Outgoing = m.Mine,
+                    HasTail = lastInGroup && !emojiOnly,
+                    AutoSize = false, Width = width,
                     Height = measured.Height + 16,
-                    BackColor = m.Mine ? Sky : BubbleIn,
-                    ForeColor = m.Mine ? Color.White : Ink,
+                    BackColor = emojiOnly ? UiDraw.Bg
+                        : m.Mine ? Sky : BubbleIn,
+                    ForeColor = m.Mine && !emojiOnly
+                        ? Color.White : Ink,
                     Padding = new Padding(14, 8, 14, 8),
                     Margin = new Padding(
-                        m.Mine ? Math.Max(0, avail - bubbleWidth) : 0, 4, 0, 4)
+                        m.Mine ? Math.Max(0, avail - width) : 0,
+                        sameGroup ? 2 : 10, 0, 0)
+                });
+                if (m.Mine && m == lastOutgoing &&
+                    m.StateText.Length > 0)
+                {
+                    _thread.Controls.Add(new Label
+                    {
+                        Text = m.State == MessageState.Failed
+                            ? "Not Delivered" : m.StateText,
+                        Font = new Font("Segoe UI", 8f),
+                        ForeColor = m.State == MessageState.Failed
+                            ? UiDraw.Red : Muted,
+                        AutoSize = false, Width = avail, Height = 18,
+                        TextAlign = ContentAlignment.MiddleRight,
+                        Margin = new Padding(0, 2, 4, 0)
+                    });
+                }
+                previous = m;
+            }
+            if (_typingIds.Contains(p.Id))
+            {
+                _thread.Controls.Add(new BubbleLabel
+                {
+                    Text = "● ● ●",
+                    Font = new Font("Segoe UI", 8f),
+                    Outgoing = false, HasTail = true,
+                    AutoSize = false, Width = 72, Height = 36,
+                    BackColor = BubbleIn, ForeColor = Muted,
+                    Padding = new Padding(14, 10, 14, 10),
+                    Margin = new Padding(0, 10, 0, 0),
+                    AccessibleName = p.Label + " is typing"
                 });
             }
+            if (_thread.Controls.Count > 0)
+                _thread.ScrollControlIntoView(
+                    _thread.Controls[_thread.Controls.Count - 1]);
         }
     }
 
@@ -963,7 +1230,7 @@ namespace PlaneChat
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            BackColor = Color.White;
+            BackColor = UiDraw.Bg;
             Font = new Font("Segoe UI", 10f);
             var heading = new Label {
                 Text = prompt ?? ("Enter 5-digit key for " + label),

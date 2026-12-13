@@ -24,16 +24,31 @@ export function escapeHtml(s) {
 }
 
 export function receiptLabel(msg) {
+  if (msg.readAt) return "Read";
   if (msg.status === "delivered" && msg.storedAtRelay) {
     return "Stored at relay — not acked yet";
   }
   return {
     queued: "Queued — sends on reconnect",
     sending: "Sending…",
-    sent: "Sent (Bluetooth)",
-    delivered: "Delivered (Bluetooth ack)",
+    sent: "Sent",
+    delivered: "Delivered",
     handoff: "Handed off — receipt not confirmed",
   }[msg.status] || msg.status;
+}
+// Centred day stamp above a run of messages (Messages-style).
+export function stampLabel(msg, now = new Date()) {
+  const d = Number.isFinite(msg?.ts) ? new Date(msg.ts) : null;
+  if (!d || Number.isNaN(d)) return msg?.time || "";
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const that = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diff = Math.round((day - that) / 864e5);
+  const label = diff === 0 ? "Today" : diff === 1 ? "Yesterday"
+    : diff > 1 && diff < 7
+      ? d.toLocaleDateString("en-AU", { weekday: "long" })
+      : d.toLocaleDateString("en-AU",
+          { day: "numeric", month: "short", year: "numeric" });
+  return `${label} ${msg.time || ""}`.trim();
 }
 
 // Apple system colours for avatar circles.
@@ -136,16 +151,61 @@ export function renderMessages(messages) {
     return `<p class="muted empty">No messages yet. Say hello — ` +
       `it queues encrypted if they're unreachable.</p>`;
   }
-  return messages.map((m) => {
-    const t = escapeHtml(m.text), time = escapeHtml(m.time || "");
-    if (m.kind === "media-handoff" || m.status === "handoff") {
-      return `<div class="msg out handoff-msg">${t}<span class="receipt">${escapeHtml(receiptLabel(m))} · ${time}</span></div>`;
-    }
-    if (m.dir === "in") {
-      return `<div class="msg in">${t}<span class="via">${escapeHtml(m.via || "Bluetooth")} · ${time}</span></div>`;
-    }
-    return `<div class="msg out">${t}${m.via ? `<span class="via">via ${escapeHtml(m.via)}</span>` : ""}<span class="receipt">${escapeHtml(receiptLabel(m))} · ${time}</span></div>`;
+  const lastOut = messages.map((m, i) => m.dir === "out" ? i : -1)
+    .filter((i) => i >= 0).pop();
+  let prevStamp = "";
+  return messages.map((m, i) => {
+    const prev = messages[i - 1], next = messages[i + 1];
+    const first = !prev || prev.dir !== m.dir;
+    const last = !next || next.dir !== m.dir;
+    const grp = first && last ? "single" : first ? "first"
+      : last ? "last" : "mid";
+    const stamp = stampLabel(m);
+    const head = stamp && stamp !== prevStamp
+      ? `<div class="stamp"><b>${escapeHtml(stamp.split(" ")[0])}</b>` +
+        `${escapeHtml(stamp.slice(stamp.split(" ")[0].length))}</div>`
+      : "";
+    prevStamp = stamp || prevStamp;
+    const kind = m.kind === "media-handoff" || m.status === "handoff"
+      ? " handoff-msg" : "";
+    const receipt = i === lastOut || (m.dir === "out" &&
+        ["queued", "sending", "handoff"].includes(m.status))
+      ? `<div class="receipt">${escapeHtml(receiptLabel(m))}</div>` : "";
+    return `${head}<div class="mrow ${m.dir} ${grp}">` +
+      `<div class="msg ${m.dir} ${grp}${kind}">${escapeHtml(m.text)}</div>` +
+      `<span class="stime">${escapeHtml(m.time || "")}</span></div>${receipt}`;
   }).join("");
+}
+// Conversation list rows (Messages-style): avatar, name, preview,
+// time + chevron, unread dot. Sorted newest first; search filters.
+export function renderChats(peers, messages, activeId, query = "") {
+  const q = String(query).trim().toLowerCase();
+  return (peers || []).map((peer) => {
+    const msgs = messages?.[peer.id] || [];
+    const last = msgs[msgs.length - 1];
+    return { peer, last,
+      sort: last?.ts || peer.lastSeen || 0,
+      preview: last ? `${last.dir === "out" ? "You: " : ""}${last.text}`
+        : peer.private ? "Private · key required"
+        : "Nearby · tap to message" };
+  }).filter(({ peer, preview }) => !q ||
+      `${peer.name} ${preview}`.toLowerCase().includes(q))
+    .sort((a, b) => b.sort - a.sort)
+    .map(({ peer, last, preview }) =>
+      `<div class="crow${peer.id === activeId ? " active" : ""}" data-row="${escapeHtml(peer.id)}">` +
+      `<div class="crow-actions">` +
+      `<button type="button" class="mute" data-mute="${escapeHtml(peer.id)}">${peer.muted ? "Unmute" : "Mute"}</button>` +
+      `<button type="button" class="del" data-del="${escapeHtml(peer.id)}">Delete</button></div>` +
+      `<button type="button" class="crow-main" data-open="${escapeHtml(peer.id)}" ` +
+      `aria-label="${escapeHtml(peer.name || "PlaneChat peer")}">` +
+      (peer.unread ? `<span class="dot" aria-label="Unread"></span>` : "") +
+      `<span class="minus" aria-hidden="true">−</span>` +
+      `<span class="avatar" aria-hidden="true">${escapeHtml(initialsFor(peer.name))}</span>` +
+      `<span class="crow-body"><span class="crow-top">` +
+      `<span class="crow-name">${escapeHtml(peer.name || "PlaneChat peer")}${peer.muted ? " 🔕" : ""}</span>` +
+      `<span class="crow-time">${escapeHtml(last?.time || "")}</span></span>` +
+      `<span class="crow-preview">${escapeHtml(preview)}</span></span>` +
+      `</button></div>`).join("");
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -189,7 +249,14 @@ async function init() {
     profileStep: "profileStep", pairStep: "pairStep",
     pairStatus: "pairStatus", onboardPair: "onboardPairBtn",
     onboardDone: "onboardDoneBtn", profileActions: "profileActions",
-    editProfile: "editProfileBtn",
+    editProfile: "editProfileBtn", search: "searchInput",
+    chatList: "chatList", chatEmpty: "chatEmpty", back: "backBtn",
+    backCount: "backCount", compose: "composeBtn", edit: "editBtn",
+    threadAvatar: "threadAvatar", mic: "micBtn", camera: "cameraBtn",
+    cameraInput: "cameraInput", attachMenu: "attachMenu",
+    attachPhoto: "attachPhotoBtn", attachCamera: "attachCameraBtn",
+    airdrop: "airdropBtn", settingsDone: "settingsDoneBtn",
+    typing: "typing",
   })) e[k] = $(id);
 
   const deviceCrypto = createDeviceCrypto();
@@ -232,21 +299,21 @@ async function init() {
     if (saveRes && !saveRes.saved &&
         saveRes.reason === "storage-unavailable") {
       e.crypto.textContent =
-        "Storage full/unavailable — changes NOT saved.";
+        "Storage unavailable — NOT saved.";
       return;
     }
     if (!s.available || (saveRes && !saveRes.saved)) {
       e.crypto.textContent =
-        "WebCrypto unavailable — NOT saving. Open over https.";
+        "WebCrypto unavailable — NOT saving.";
       return;
     }
-    e.crypto.textContent = "AES-256-GCM encrypted on this device" +
-      (s.mode === "memory" ? " (in-memory key, this session only)." : ".");
+    e.crypto.textContent = "AES-256-GCM encrypted on device" +
+      (s.mode === "memory" ? " (session key only)." : ".");
   }
   function renderQueue() {
     const n = queue.size();
     e.queue.textContent = n
-      ? `Queue: ${n} waiting — flushes on reconnect`
+      ? `Queue: ${n} waiting`
       : "Queue: 0 waiting";
     e.retry.disabled = n === 0 || queue.isFlushing();
   }
@@ -271,9 +338,9 @@ async function init() {
     const p = bleState.peer;
     e.status.textContent = {
       idle: "Not paired yet.",
-      pairing: "Waiting for you to pick a device…",
+      pairing: "Pick a device…",
       connecting: `Connecting to ${bleState.deviceName || "device"}…`,
-      identifying: "Connected, exchanging hello…",
+      identifying: "Exchanging hello…",
       ready: p
         ? `Connected to ${p.name} · ${bleState.frameBytes}-byte frames` +
           `${p.relay ? " · relay" : ""}` +
@@ -281,9 +348,9 @@ async function init() {
             ? ` · private: ${bleState.authStatus}` : ""}` +
           "."
         : "Connected.",
-      reconnecting: "Connection lost, auto-reconnecting… queue is safe.",
-      disconnected: "Disconnected. Messages queue encrypted.",
-      error: "Last attempt failed — see log.",
+      reconnecting: "Reconnecting… queue is safe.",
+      disconnected: "Disconnected. Queue is encrypted.",
+      error: "Failed — see log.",
     }[bleState.status] || bleState.status;
     const seen = new Set([...e.peers.querySelectorAll("[data-open]")]
       .map((el) => el.dataset.open));
@@ -297,6 +364,7 @@ async function init() {
       renderPerson({ id: String(i), name: g.name,
         meta: "Paired · tap to connect", level: 1, index: i,
         attr: "data-granted" })).join("");
+    renderChatList();
     const searching = busy || bleState.status !== "ready";
     e.radar.classList.toggle("searching", searching);
     e.radarHint.textContent = busy
@@ -305,23 +373,46 @@ async function init() {
         ? "Tap a person to message them."
         : "No one nearby yet — tap Find nearby people.";
   }
+  function syncComposer() {
+    const has = !!e.input.value.trim() && !e.input.disabled;
+    e.composer.classList.toggle("has-text", has);
+    e.send.disabled = !has;
+  }
+  function renderChatList() {
+    const html = renderChats(state.peers || [], state.messages,
+      activeChatId, e.search.value);
+    e.chatList.innerHTML = html;
+    e.chatEmpty.hidden = !!html;
+    const unread = (state.peers || [])
+      .reduce((n, p) => n + (p.unread || 0), 0);
+    e.backCount.textContent = unread ? String(unread) : "";
+  }
+  function setSettings(open) {
+    document.body.classList.toggle("settings", open);
+    e.profileBtn.setAttribute("aria-expanded", String(open));
+  }
   function renderChat() {
     const record = peerRecord(activeChatId);
     if (!record) {
       e.chatTitle.textContent = "Messages";
       e.chatMeta.textContent = "";
+      e.threadAvatar.textContent = "P";
       e.input.disabled = true;
       e.send.disabled = true;
+      e.messages.innerHTML =
+        `<p class="muted empty">Tap compose or your avatar, ` +
+        `find a nearby person, and tap them to message.</p>`;
       return;
     }
     e.chatTitle.textContent = record.name;
+    e.threadAvatar.textContent = initialsFor(record.name);
     const live = activeChatId === liveChatId() &&
       bleState.status === "ready";
     e.chatMeta.textContent = live
-      ? "Bluetooth · connected · delivered = ack"
+      ? "Connected · Delivered = ack"
       : relayTargetFor(activeChatId)
-        ? "Via relay phone · ack = relay has it, not their phone yet"
-        : "Not connected · messages queue encrypted";
+        ? "Via relay · not on their phone yet"
+        : "Not connected · queue encrypted";
     if (record.private) {
       e.chatMeta.textContent += " · private (key required)";
     }
@@ -333,7 +424,8 @@ async function init() {
     e.input.disabled = locked;
     e.send.disabled = locked;
     e.input.placeholder = locked
-      ? "Private — enter their 5-digit key below first" : "iMessage…";
+      ? "Private — enter their 5-digit key in Settings" : "Message";
+    syncComposer();
   }
   function renderPrivate() {
     const m = state.privateMode;
@@ -406,8 +498,7 @@ async function init() {
       ? `Keep key ${state.privateMode.key}, or type a new one`
       : "Leave blank to generate one";
     e.sheetHint.textContent = first
-      ? "No private mode: nearby people can message " +
-        "you straight away — no code needed."
+      ? "Nearby people can message you — no code needed."
       : "";
     e.sheetCancel.hidden = first;
     e.profileStep.hidden = false; e.pairStep.hidden = true;
@@ -575,9 +666,9 @@ async function init() {
     if (!text || !activeChatId) return;
     const chatId = activeChatId;
     const msg = { id: makeId("out"), dir: "out", text,
-                  status: "queued", via: null, time: nowTime() };
+                  status: "queued", via: null, time: nowTime(), ts: Date.now() };
     msgsFor(chatId).push(msg);
-    e.input.value = "";
+    e.input.value = ""; syncComposer();
     delete state.drafts[chatId];
     const via = reachableVia(chatId);
     const queuedAhead = queue.list().some((e) => e.peerId === chatId);
@@ -588,7 +679,7 @@ async function init() {
       if (!queue.enqueue({ qid: msg.id, peerId: chatId,
                            msgId: msg.id, text }) && !queue.has(msg.id)) {
         e.queue.textContent =
-          "Queue is full — reconnect to flush, then resend.";
+          "Queue full — reconnect, then resend.";
       }
       renderChat(); renderQueue(); persistSoon();
       if (via) flushQueue(true);
@@ -597,8 +688,12 @@ async function init() {
 
   function openChat(chatId) {
     activeChatId = chatId;
+    const rec = peerRecord(chatId);
+    if (rec) rec.unread = 0;
+    document.body.classList.add("thread-open");
+    setSettings(false);
     e.input.value = state.drafts[chatId] || "";
-    renderBle(); renderChat();
+    renderBle(); renderChat(); persistSoon();
     const record = peerRecord(chatId);
     if (record?.private &&
         !(state.peerKeys || {})[peerIdOfChat(chatId)]) {
@@ -606,7 +701,7 @@ async function init() {
       e.privStatus.textContent =
         `${record.name} is private — enter their 5-digit key ` +
         "or share code to message them.";
-      renderPrivate();
+      renderPrivate(); setSettings(true);
       e.peerCode.scrollIntoView?.({ block: "center" });
       e.peerCode.focus();
     } else e.input.focus();
@@ -686,9 +781,16 @@ async function init() {
     if (msgs.some((m) => m.id === id)) return;
     msgs.push({
       id, dir: "in", text, status: "delivered",
-      via: relayed ? "Bluetooth relay" : "Bluetooth", time: nowTime(),
+      via: relayed ? "Bluetooth relay" : "Bluetooth",
+      time: nowTime(), ts: Date.now(),
     });
     if (!activeChatId) activeChatId = chatId;
+    const viewing = chatId === activeChatId &&
+      document.body.classList.contains("thread-open");
+    if (!viewing) {
+      const rec = peerRecord(chatId);
+      if (rec && !rec.muted) rec.unread = (rec.unread || 0) + 1;
+    }
     log(relayed
       ? `Message via relay from ${from.name}.`
       : `Message from ${peer.name}.`);
@@ -707,13 +809,13 @@ async function init() {
       onPrivateEvent: (ev) => {
         e.privStatus.dataset.sticky = "1";
         e.privStatus.textContent = {
-          "needs-key": "That peer is private: paste their share code/key below.",
+          "needs-key": "Private peer: paste their code/key.",
           authed: "Private mode: your key was accepted.",
           rejected: `Private mode: key rejected${ev.retryAfterMs
             ? ` — cooldown ${Math.ceil(ev.retryAfterMs / 1000)}s` : ""}.`,
           "inbound-authed": "Private mode: peer proved your key.",
           "inbound-rejected":
-            "Private mode: dropped a message with wrong/missing key proof.",
+            "Private: dropped bad-key message.",
         }[ev.kind] || e.privStatus.textContent;
         renderPrivate();
       },
@@ -749,7 +851,7 @@ async function init() {
   }
   function closeHandoff() {
     pendingFile = null;
-    e.attachInput.value = "";
+    e.attachInput.value = ""; e.cameraInput.value = "";
     e.handoffPanel.hidden = true;
     e.handoffActions.innerHTML = "";
     e.handoffNote.textContent = "";
@@ -771,7 +873,7 @@ async function init() {
         size: Number.isFinite(file.size) ? file.size : 0,
         handoff: via,
       },
-      time: nowTime(),
+      time: nowTime(), ts: Date.now(),
     });
     renderChat(); persistSoon();
   }
@@ -820,7 +922,7 @@ async function init() {
     if (!kind) {
       log("That file isn't a photo or video — PlaneChat only " +
         "hands off photos/videos this way.");
-      e.attachInput.value = "";
+      e.attachInput.value = ""; e.cameraInput.value = "";
       return;
     }
     pendingFile = file;
@@ -841,10 +943,36 @@ async function init() {
   }
 
   // Wiring
-  on(e.attach,"click", () => e.attachInput.click());
-  on(e.attachInput,"change", () => {
-    const file = e.attachInput.files?.[0];
-    if (file) openHandoff(file);
+  on(e.attach,"click", () => {
+    const open = e.attachMenu.hidden;
+    e.attachMenu.hidden = !open;
+    e.attach.setAttribute("aria-expanded", String(open));
+  });
+  const pickFile = (input) => { e.attachMenu.hidden = true; input.click(); };
+  on(e.attachPhoto,"click", () => pickFile(e.attachInput));
+  on(e.attachCamera,"click", () => pickFile(e.cameraInput));
+  on(e.camera,"click", () => pickFile(e.cameraInput));
+  on(e.airdrop,"click", () => pickFile(e.attachInput));
+  for (const input of [e.attachInput, e.cameraInput]) {
+    on(input,"change", () => {
+      const file = input.files?.[0];
+      if (file) openHandoff(file);
+    });
+  }
+  on(e.mic,"click", () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      e.chatMeta.textContent =
+        "Dictation unavailable here.";
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "en-AU";
+    rec.onresult = (ev) => {
+      e.input.value = [...ev.results].map((r) => r[0].transcript).join(" ");
+      e.input.dispatchEvent(new Event("input"));
+    };
+    rec.start();
   });
   on(e.handoffActions,"click", (ev) => {
     const btn = ev.target.closest("button[data-handoff]");
@@ -895,10 +1023,77 @@ async function init() {
   on(e.bluefy,"click", (ev) => {
     if (ev.target === e.bluefy) closeBluefy();
   });
-  on(e.profileBtn,"click", () => {
-    const open = document.body.classList.toggle("settings");
-    e.profileBtn.setAttribute("aria-expanded", String(open));
+  on(e.profileBtn,"click", () =>
+    setSettings(!document.body.classList.contains("settings")));
+  on(e.compose,"click", () => { setSettings(true);
+    e.radar.scrollIntoView?.({ block: "center" }); });
+  on(e.settingsDone,"click", () => setSettings(false));
+  on(e.back,"click", () => {
+    document.body.classList.remove("thread-open"); renderChatList();
   });
+  on(e.edit,"click", () => {
+    const onEdit = document.body.classList.toggle("editing");
+    e.edit.textContent = onEdit ? "Done" : "Edit";
+    e.edit.setAttribute("aria-pressed", String(onEdit));
+  });
+  on(e.search,"input", renderChatList);
+  // List swipe: left reveals Mute/Delete, right toggles unread.
+  // Edit-mode tap deletes the conversation (peer stays Nearby).
+  let swipe = null;
+  on(e.chatList,"pointerdown", (ev) => {
+    swipe = { x: ev.clientX, row: ev.target.closest(".crow") };
+  });
+  on(e.chatList,"pointerup", (ev) => {
+    if (!swipe?.row) return;
+    const dx = ev.clientX - swipe.x, row = swipe.row;
+    swipe = null;
+    if (dx < -48) row.classList.add("swiped");
+    else if (dx > 48) {
+      row.classList.remove("swiped");
+      const rec = peerRecord(row.dataset.row);
+      if (rec) { rec.unread = rec.unread ? 0 : 1;
+        renderChatList(); persistSoon(); }
+    }
+  });
+  on(e.chatList,"click", (ev) => {
+    const del = ev.target.closest("[data-del]");
+    const mute = ev.target.closest("[data-mute]");
+    const open = ev.target.closest("[data-open]");
+    if (mute) {
+      const rec = peerRecord(mute.dataset.mute);
+      if (rec) { rec.muted = !rec.muted; if (rec.muted) rec.unread = 0; }
+      renderChatList(); persistSoon(); return;
+    }
+    if (del || (open && document.body.classList.contains("editing"))) {
+      const id = (del || open).dataset.del || open.dataset.open;
+      delete state.messages[id]; delete state.drafts[id];
+      const rec = peerRecord(id);
+      if (rec) rec.unread = 0;
+      if (activeChatId === id) {
+        activeChatId = null;
+        document.body.classList.remove("thread-open");
+      }
+      renderAll(); persistSoon(); return;
+    }
+    if (open) {
+      if (open.closest(".crow")?.classList.contains("swiped")) {
+        open.closest(".crow").classList.remove("swiped"); return;
+      }
+      openChat(open.dataset.open);
+    }
+  });
+  // Thread swipe-left reveals per-message times (Messages-style).
+  let tx = null;
+  on(e.messages,"pointerdown", (ev) => { tx = ev.clientX; });
+  on(e.messages,"pointermove", (ev) => {
+    if (tx !== null && tx - ev.clientX > 24) {
+      e.messages.classList.add("reveal");
+    }
+  });
+  const unreveal = () => { tx = null;
+    setTimeout(() => e.messages.classList.remove("reveal"), 1200); };
+  on(e.messages,"pointerup", unreveal);
+  on(e.messages,"pointercancel", unreveal);
   on(e.editProfile,"click", () => openProfile(false));
   on(e.onboardPair,"click", () => e.pair.click());
   on(e.onboardDone,"click", closeProfile);
@@ -923,6 +1118,7 @@ async function init() {
     sendCurrent();
   });
   on(e.input,"input", () => {
+    syncComposer();
     if (!activeChatId) return;
     if (e.input.value) state.drafts[activeChatId] = e.input.value;
     else delete state.drafts[activeChatId];
@@ -973,13 +1169,13 @@ async function init() {
     e.privStatus.dataset.sticky = "1";
     if (!parsed) {
       e.privStatus.textContent =
-        "Not a PlaneChat share code (PLANECHAT1:peer-id:12345) or 5-digit key.";
+        "Not a share code or 5-digit key.";
       return;
     }
     const target = parsed.peerId || peerIdOfChat(activeChatId);
     if (!target) {
       e.privStatus.textContent =
-        "Open the private peer's chat first, or paste their full share code.";
+        "Open their chat, or paste full code.";
       return;
     }
     state.peerKeys ||= {};
@@ -1040,12 +1236,12 @@ async function init() {
   state.peerKeys ||= {};
   queue = createQueue(state.queue || []);
   if (loaded.unreadable) {
-    log("Saved data couldn't be unlocked; starting fresh.");
+    log("Saved data unreadable; starting fresh.");
   }
   createBle();
   if (support.available) {
     const radio = await ble.availability();
-    if (radio === false) log("Bluetooth radio appears to be off.");
+    if (radio === false) log("Bluetooth appears off.");
     navigator.bluetooth?.addEventListener?.(
       "availabilitychanged", (ev) => {
         log(ev.value ? "Bluetooth radio is on."

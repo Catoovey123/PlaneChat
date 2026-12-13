@@ -229,8 +229,8 @@ function main() {
   const deploy = path.join(root, "deploy");
   mkdirSync(path.join(deploy, "icons"), { recursive: true });
   const deployIndex = html.replace(
-    '<meta name="theme-color" content="#0b1220">',
-    '<meta name="theme-color" content="#0b1220">\n' +
+    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">',
+    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">\n' +
     '<link rel="manifest" href="manifest.webmanifest">\n' +
     '<link rel="icon" href="icons/icon.svg" type="image/svg+xml">\n' +
     '<link rel="apple-touch-icon" href="icons/icon-192.png">');

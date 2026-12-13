@@ -167,6 +167,8 @@ class AppState {
     var privateFailures: Int = 0
     var privateCooldownUntilMs: Long = 0
     val peerVerifiers = mutableMapOf<String, String>()
+    // Conversations with unread incoming messages (blue dot).
+    val unreadIds = mutableSetOf<String>()
     var hostForOthers: Boolean = true
     var lookForPassengers: Boolean = true
 
@@ -189,6 +191,7 @@ class AppState {
         val keys = JSONObject()
         peerVerifiers.forEach { (k, v) -> keys.put(k, v) }
         o.put("peerVerifiers", keys)
+        o.put("unreadIds", JSONArray(unreadIds.toList()))
         return o
     }
     companion object {
@@ -220,6 +223,8 @@ class AppState {
                     s.outbox.add(OutboxItem.fromJson(a.getJSONObject(i))) }
             o.optJSONObject("peerVerifiers")?.let { keys ->
                 keys.keys().forEach { k -> s.peerVerifiers[k] = keys.optString(k) } }
+            o.optJSONArray("unreadIds")?.let { a ->
+                for (i in 0 until a.length()) s.unreadIds.add(a.optString(i)) }
             return s
         }
     }

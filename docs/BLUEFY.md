@@ -40,7 +40,7 @@ dismissed for 7 days).
 
 Out of range / backgrounded / their app closed: messages queue
 **encrypted on-device** and flush on reconnect (auto, or
-**Reconnect**). "Delivered (Bluetooth ack)" = peer acked;
+**Reconnect**). "Delivered" = peer acked;
 "Stored at relay" = relay has it, their phone hasn't acked yet.
 A screen wake lock is requested while connected where supported.
 
@@ -53,7 +53,7 @@ Web Bluetooth, so PlaneChat can't chat there.
 
 ## Photos & videos (AirDrop)
 
-Tap **＋** in the composer, choose a photo/video, then
+Tap **＋** (or the camera / share icon) in the composer, choose a photo/video, then
 **AirDrop via Shortcut** (runs your “PlaneChat AirDrop”
 Shortcut) or **Share sheet (AirDrop)** with the exact file.
 One-time Shortcut setup and honest limits (Bluefy may block

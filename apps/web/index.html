@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>PlaneChat</title>
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,36 +13,47 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header class="topbar glass">
-  <div class="brand">
-    <span class="mark"></span>
-    <div>
-      <h1>PlaneChat</h1>
-      
-    </div>
-  </div>
-  <button id="profileBtn" class="profile-btn glass"
-          aria-label="Settings" aria-expanded="false">
-    <span id="profileBtnAvatar" class="avatar">P</span>
-    Settings
-  </button>
-</header>
-
 <main class="layout">
-  <aside class="panel side">
-    <section>
-      <h2>Nearby</h2>
-      <p id="bleSupport" class="muted"></p>
-      <p class="muted small">Tap a person — no code, unless private.
-        Web cannot advertise itself; keep foreground.</p>
+  <aside class="panel side" aria-label="Conversations">
+    <div class="listnav">
+      <button id="editBtn" class="navbtn" aria-pressed="false">Edit</button>
+      <span class="spacer"></span>
+      <button id="profileBtn" class="profile-btn" aria-label="Settings" aria-expanded="false">
+        <span id="profileBtnAvatar" class="avatar">P</span>
+      </button>
+      <button id="composeBtn" class="iconbtn" aria-label="New message">
+        <span class="glyph" aria-hidden="true">✎</span>
+      </button>
+    </div>
+    <h1 class="large">Messages</h1>
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label class="sr-only" for="searchInput">Search</label>
+      <input id="searchInput" type="search" autocomplete="off" placeholder="Search">
+    </div>
+
+
+    <div id="chatList" class="chatlist" aria-label="Conversation list"></div>
+    <p id="chatEmpty" class="muted empty-list">No conversations yet.
+      Tap compose to find nearby people.</p>
+
+    <div class="settings-only glass" aria-label="Settings">
+      <div class="row between settings-head">
+        <h2>Settings</h2>
+        <button id="settingsDoneBtn" class="navbtn strong">Done</button>
+      </div>
+      <p class="muted small">PlaneChat · no server, no account.</p>
+    <section class="nearby" aria-label="Nearby people">
+      <div class="nearby-head"><h2>Nearby</h2><span>AirDrop-style · tap to message</span></div>
       <div id="radar" class="radar searching">
-        <span class="ring r1"></span>
-        <span class="ring r2"></span>
-        <span class="ring r3"></span>
+        <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
         <div id="peerList" class="nearby-grid"></div>
         <p id="radarHint" class="muted small">Searching nearby…</p>
       </div>
-      <div class="settings-only">
+      <p id="bleSupport" class="muted small support"></p>
+      <p class="muted small">No code, unless private. Web cannot
+        advertise itself; keep it in the foreground.</p>
+    </section>
       <button id="editProfileBtn">Edit profile</button>
       <div class="row wrap">
         <button id="pairBtn" class="primary">Find nearby people</button>
@@ -50,55 +62,65 @@
       </div>
       <label class="check"><input id="acceptAllToggle" type="checkbox"> Show all BLE (testing)</label>
       <p id="bleStatus" class="muted"></p>
-      <div id="grantedList" class="nearby-grid"></div>
+      <div id="grantedList" class="nearby-grid granted"></div>
       <ul id="bleLog" class="log" aria-label="Log"></ul>
-    </section>
 
-    <section class="divider">
-      <h2>Private</h2>
-      <label class="check">
-        <input id="privateToggle" type="checkbox">
-        <span><strong>Require my 5-digit key</strong> to message me</span>
-      </label>
-      <p class="muted">Your key
-        <strong id="privateKeyDisplay" class="key">—</strong>
-        <button id="privateRotateBtn" disabled>Rotate</button>
-      </p>
-      <label class="field">
-        Share code
-        <input id="privateShareCode" type="text" readonly
-               placeholder="Turn private mode on">
-      </label>
-      <button id="privateCopyBtn" disabled>Copy share code</button>
-      <label class="field">
-        <span>Their code / key</span>
-        <input id="peerCodeInput" type="text" autocomplete="off"
-               placeholder="PLANECHAT1:…">
-      </label>
-      <button id="peerCodeSaveBtn">Save their key</button>
-      <p id="privateStatus" class="muted">Private mode off.</p>
-      <p class="muted small">Convenience gate, not strong crypto.</p>
-    </section>
+      <section class="divider">
+        <h2>Private</h2>
+        <label class="check">
+          <input id="privateToggle" type="checkbox">
+          <span><strong>Require my 5-digit key</strong> to message me</span>
+        </label>
+        <p class="muted">Your key
+          <strong id="privateKeyDisplay" class="key">—</strong>
+          <button id="privateRotateBtn" disabled>Rotate</button>
+        </p>
+        <label class="field">Share code
+          <input id="privateShareCode" type="text" readonly placeholder="Turn private mode on">
+        </label>
+        <button id="privateCopyBtn" disabled>Copy share code</button>
+        <label class="field"><span>Their code / key</span>
+          <input id="peerCodeInput" type="text" autocomplete="off" placeholder="PLANECHAT1:…">
+        </label>
+        <button id="peerCodeSaveBtn">Save their key</button>
+        <p id="privateStatus" class="muted">Private mode off.</p>
+        <p class="muted small">Convenience gate, not strong crypto.</p>
+      </section>
 
-    <section class="divider">
-      <p id="queueStatus" class="muted">Queue: 0 waiting</p>
-      <div class="row wrap">
-        <button id="retryBtn" disabled>Retry queue</button>
-        <button id="clearBtn" class="danger">Clear data</button>
-      </div>
-      <p id="cryptoStatus" class="muted small"></p>
-    </section>
-      </div>
+      <section class="divider">
+        <p id="queueStatus" class="muted">Queue: 0 waiting</p>
+        <div class="row wrap">
+          <button id="retryBtn" disabled>Retry queue</button>
+          <button id="clearBtn" class="danger">Clear data</button>
+        </div>
+        <p id="cryptoStatus" class="muted small"></p>
+      </section>
+    </div>
   </aside>
 
-  <section class="panel chat">
-    <div class="row between">
-      <h2 id="chatTitle">Messages</h2>
-      <span id="chatMeta" class="muted small"></span>
-    </div>
+  <section class="panel chat" aria-label="Conversation">
+    <header class="threadnav glass">
+      <button id="backBtn" class="backbtn" aria-label="Back to Messages">
+        <span class="glyph back" aria-hidden="true">‹</span><span id="backCount"></span>
+      </button>
+      <div class="thread-id">
+        <span id="threadAvatar" class="avatar">P</span>
+        <div class="thread-name"><h2 id="chatTitle">Messages</h2>
+          <span class="chev" aria-hidden="true">›</span></div>
+        <span id="chatMeta" class="thread-meta"></span>
+      </div>
+      <button id="airdropBtn" class="iconbtn" aria-label="PlaneChat AirDrop photo shortcut">
+        <span class="glyph" aria-hidden="true">⇪</span>
+      </button>
+    </header>
+
     <div id="messages" class="messages" aria-live="polite">
       <p class="muted empty">Tap a nearby person to message them.</p>
     </div>
+    <div id="typing" class="typing" hidden aria-label="Typing">
+      <span></span><span></span><span></span>
+    </div>
+
     <div id="handoffPanel" class="handoff" hidden>
       <p id="handoffTitle" class="handoff-title"></p>
       <p class="muted small">Too big for Bluetooth — AirDrop /
@@ -107,51 +129,58 @@
       <p id="handoffNote" class="muted small" role="status"></p>
       <button id="handoffCancelBtn">Cancel</button>
     </div>
+
+    <div id="attachMenu" class="attach-menu glass" hidden role="menu" aria-label="Attachments">
+      <button id="attachPhotoBtn" type="button" role="menuitem">Photos · AirDrop photo</button>
+      <button id="attachCameraBtn" type="button" role="menuitem">Camera</button>
+    </div>
+
     <form id="composer" class="composer glass">
-      <button id="attachBtn" type="button"
-              aria-label="PlaneChat AirDrop photo/video">＋</button>
-      <input id="attachInput" type="file" accept="image/*,video/*"
-             class="sr-only" aria-label="Choose a photo or video">
-      <label class="sr-only" for="composerInput">Message</label>
-      <input id="composerInput" type="text" autocomplete="off"
-             maxlength="4000" placeholder="iMessage…" disabled>
-      <button id="sendBtn" type="submit" class="primary" disabled>Send</button>
+      <button id="attachBtn" type="button" class="plusbtn" aria-label="Add attachment" aria-expanded="false">
+        <span aria-hidden="true">+</span>
+      </button>
+      <button id="cameraBtn" type="button" class="camerabtn" aria-label="Camera">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+      </button>
+      <input id="attachInput" type="file" accept="image/*,video/*" class="sr-only" aria-label="Choose a photo or video">
+      <input id="cameraInput" type="file" accept="image/*,video/*" capture="environment" class="sr-only" aria-label="Take a photo or video">
+      <div class="fieldwrap">
+        <label class="sr-only" for="composerInput">Message</label>
+        <input id="composerInput" type="text" autocomplete="off" maxlength="4000" placeholder="Message" disabled>
+        <button id="micBtn" type="button" class="micbtn" aria-label="Dictate message">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+        </button>
+        <button id="sendBtn" type="submit" class="sendbtn" aria-label="Send" disabled>
+          <span aria-hidden="true">↑</span>
+        </button>
+      </div>
     </form>
   </section>
 </main>
 
-
 <div id="profileSheet" class="sheet-backdrop" hidden>
-  <section class="sheet glass" role="dialog" aria-modal="true"
-           aria-labelledby="profileTitle">
+  <section class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
     <div class="grabber"></div>
     <div id="profileAvatar" class="avatar big">P</div>
     <h2 id="profileTitle">Choose your username</h2>
-    <p class="muted sub" id="profileSub">Step 1 of 2 · How nearby people see you.</p><div id="profileStep">
-    <label class="field">
-      Username
-      <input id="profileName" type="text" maxlength="64"
-             placeholder="Your name">
-    </label>
-    <div id="profileColors" class="swatches" role="group"
-         aria-label="Avatar colour"></div>
-    <label class="check">
-      <input id="profilePrivate" type="checkbox">
-      <span><strong>Private mode</strong> — require my 5-digit
-        key to message me</span>
-    </label>
-    <label class="field">
-      <span>5-digit key (optional)</span>
-      <input id="profileKey" type="text" inputmode="numeric"
-             autocomplete="off" maxlength="5" pattern="[0-9]{5}"
-             placeholder="Blank = generate">
-    </label>
-    <p id="profileHint" class="muted small" role="status"></p>
+    <p class="muted sub" id="profileSub">Step 1 of 2 · How nearby people see you.</p>
+    <div id="profileStep">
+      <label class="field">Username
+        <input id="profileName" type="text" maxlength="64" placeholder="Your name">
+      </label>
+      <div id="profileColors" class="swatches" role="group" aria-label="Avatar colour"></div>
+      <label class="check">
+        <input id="profilePrivate" type="checkbox">
+        <span><strong>Private mode</strong> — require my 5-digit key to message me</span>
+      </label>
+      <label class="field"><span>5-digit key (optional)</span>
+        <input id="profileKey" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="[0-9]{5}" placeholder="Blank = generate">
+      </label>
+      <p id="profileHint" class="muted small" role="status"></p>
     </div>
     <div id="pairStep" hidden>
-      <p class="muted sub">Step 2 of 2 · Allow Bluetooth and pair
-        with a nearby PlaneChat app. People then appear like
-        AirDrop — tap to message.</p>
+      <p class="muted sub">Step 2 of 2 · Allow Bluetooth and pair with a
+        nearby PlaneChat app. People then appear like AirDrop — tap to message.</p>
       <p id="pairStatus" class="muted" role="status"></p>
       <div class="stack">
         <button id="onboardPairBtn" class="primary">Pair nearby</button>
@@ -166,14 +195,12 @@
 </div>
 
 <div id="bluefySheet" class="sheet-backdrop" hidden>
-  <section class="sheet glass bluefy" role="dialog" aria-modal="true"
-           aria-labelledby="bluefyTitle">
+  <section class="sheet glass bluefy" role="dialog" aria-modal="true" aria-labelledby="bluefyTitle">
+    <div class="grabber"></div>
     <h2 id="bluefyTitle">Use Bluefy on iPhone</h2>
     <p id="bluefyText" class="muted sub"></p>
     <div class="stack">
-      <a id="bluefyStore" class="primary btn"
-         href="https://apps.apple.com/au/app/bluefy-web-ble-browser/id1492822055"
-         target="_blank" rel="noopener">Get Bluefy — App Store</a>
+      <a id="bluefyStore" class="primary btn" href="https://apps.apple.com/au/app/bluefy-web-ble-browser/id1492822055" target="_blank" rel="noopener">Get Bluefy — App Store</a>
       <button id="bluefyCopy">Copy PlaneChat link</button>
       <button id="bluefyContinue">Continue anyway</button>
     </div>
