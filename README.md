@@ -182,8 +182,8 @@ Then open:
 http://localhost:8000
 ```
 
-Build the single-file release, deployment drop, checksums, and web
-mirror:
+Build the minified single-file release (about 91 KB, about 26 KB
+gzipped), deployment drop, and checksums:
 
 ```sh
 npm run build
@@ -378,10 +378,9 @@ docs/         Protocol, Bluefy, AirDrop, security, building, and CI docs
 hardware/     Optional ESP32 relay firmware and MagSafe case
 shared/       Reference protocol implementations and test vectors
 tests/        JavaScript, Python, and C++ tests
-web/          Generated mirror of apps/web
 ```
 
-Generated files in `web/`, `apps/web/deploy/`, and
+Generated files in `apps/web/deploy/` and
 `apps/web/planechat.html` should not be edited directly. Edit the web
 source in `apps/web/` and run the build command.
 

@@ -48,28 +48,27 @@ test("single file JS loads without DOM", () => {
   script.runInContext(sandbox);
 });
 
-test("PWA + deploy drop + web mirror", () => {
+test("PWA + deploy drop (no duplicates)", () => {
   const manifest = JSON.parse(
     readFileSync(webRoot + "manifest.webmanifest", "utf8"));
   assert.equal(manifest.name, "PlaneChat");
   assert.ok(manifest.icons.some((i) => i.sizes === "512x512"));
   for (const rel of ["sw.js", "vercel.json", "icons/icon-192.png",
                      "icons/icon-512.png", "icons/icon.svg",
-                     "deploy/index.html", "deploy/planechat.html",
+                     "deploy/index.html",
                      "deploy/manifest.webmanifest", "deploy/sw.js",
                      "deploy/vercel.json"]) {
     assert.ok(existsSync(webRoot + rel), `exists ${rel}`);
   }
-  assert.equal(readFileSync(webRoot + "deploy/planechat.html", "utf8"), html);
+  assert.ok(!existsSync(webRoot + "deploy/planechat.html"),
+    "no duplicate single file in deploy drop");
+  assert.ok(!existsSync(repoRoot + "web"), "no duplicate web/ mirror");
+  assert.ok(Buffer.byteLength(html) < 91000,
+    `single file size budget: ${Buffer.byteLength(html)} bytes`);
+  assert.match(html, /safe-area-inset-top/);
+  assert.match(html, /100dvh/);
   assert.match(readFileSync(webRoot + "deploy/index.html", "utf8"),
                /manifest\.webmanifest/);
-  // web/ mirror matches apps/web canonical files.
-  for (const rel of ["planechat.html", "index.html", "js/app.js",
-                     "js/protocol.js", "css/app.css", "sw.js",
-                     "manifest.webmanifest"]) {
-    assert.equal(readFileSync(repoRoot + "web/" + rel, "utf8"),
-                 readFileSync(webRoot + rel, "utf8"), `mirror ${rel}`);
-  }
 });
 
 test("index ids match app.js lookups; no external resources", async () => {

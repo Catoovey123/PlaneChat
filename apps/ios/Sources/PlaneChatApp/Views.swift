@@ -11,6 +11,12 @@ enum Theme {
                                                 Color(red: 0.55, green: 0.30, blue: 1.0)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
     static let sky = Color(red: 0.10, green: 0.55, blue: 1.0)
+    /// Minimum hit target (Apple HIG). Visual glyphs may be smaller;
+    /// the tappable frame never is.
+    static let tap: CGFloat = 44
+    /// Reading-column cap so Mac / landscape rows and bubbles do not
+    /// stretch edge-to-edge; on iPhone portrait (390pt) it never binds.
+    static let column: CGFloat = 760
 }
 
 struct RootView: View {
@@ -25,7 +31,16 @@ struct RootView: View {
                 NearbyView()
             }
         }
-        .frame(minWidth: 340, minHeight: 520)
+        #if os(macOS)
+        .frame(minWidth: 680, idealWidth: 920, maxWidth: .infinity,
+               minHeight: 520, idealHeight: 640, maxHeight: .infinity)
+        #else
+        // Fill whatever the window/safe area gives us (390x844 portrait,
+        // landscape, Split View). Never force a minimum the screen
+        // cannot satisfy; safe areas (Dynamic Island / notch, home
+        // indicator) are respected by default — nothing here ignores them.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 
@@ -39,6 +54,8 @@ struct BrandHeader: View {
             Text("PlaneChat").font(.largeTitle.bold())
             Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 340)
         }
     }
 }
@@ -54,10 +71,14 @@ struct KeyPadView: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        // Scrollable so large Dynamic Type / landscape / short windows
+        // scroll instead of clipping the pad or the confirm button.
+        ScrollView {
+          VStack(spacing: 20) {
             BrandHeader(subtitle: subtitle)
             Text(title).font(.headline)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 ForEach(0..<5, id: \.self) { i in
                     Circle()
@@ -67,31 +88,50 @@ struct KeyPadView: View {
             }
             .offset(x: shake ? -8 : 0)
             .animation(.default.repeatCount(3, autoreverses: true).speed(6), value: shake)
-            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(72)), count: 3), spacing: 12) {
+            // Reserve the error line so the pad does not jump.
+            Text(error ?? " ").font(.footnote).foregroundStyle(.red)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            // Flexible columns: 3 x ~72pt on a 390pt phone, shrinking
+            // (never below a 44pt target) on narrower windows.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: Theme.tap, maximum: 88), spacing: 12), count: 3), spacing: 12) {
                 ForEach(1...9, id: \.self) { digit in digitButton("\(digit)") }
-                Color.clear.frame(width: 72, height: 56)
+                Color.clear.frame(minHeight: 60)
                 digitButton("0")
                 Button {
                     if !entry.isEmpty { entry.removeLast() }
                 } label: {
-                    Image(systemName: "delete.left").font(.title3).frame(width: 72, height: 56)
+                    Image(systemName: "delete.left").font(.title3)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Delete last digit")
             }
-            Button(confirmTitle) {
+            .frame(maxWidth: 320)
+            Button {
                 if !onConfirm(entry) {
                     error = "That key didn't work. Check it and try again."
                     entry = ""
                     shake.toggle()
                 }
+            } label: {
+                Text(confirmTitle)
+                    .frame(maxWidth: .infinity, minHeight: 28)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .tint(Theme.sky)
             .disabled(entry.count != 5)
-            Spacer()
+            .frame(maxWidth: 320, minHeight: 50)
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.horizontal, 24)
+          // Safe area already clears the island/notch and home
+          // indicator; this is just breathing room inside it.
+          .padding(.vertical, 24)
         }
-        .padding(24)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private func digitButton(_ digit: String) -> some View {
@@ -99,8 +139,9 @@ struct KeyPadView: View {
             if entry.count < 5 { entry += digit; error = nil }
         } label: {
             Text(digit).font(.title2.weight(.medium))
-                .frame(width: 72, height: 56)
+                .frame(maxWidth: .infinity, minHeight: 60)
                 .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+                .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }
@@ -128,7 +169,8 @@ struct UnlockView: View {
                 confirmTitle: "Unlock") { model.unlock(with: $0) }
             Text("Five digits is a casual lock, not strong encryption. Don't reuse an important PIN.")
                 .font(.caption).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).padding(.horizontal, 32).padding(.bottom, 16)
+                .multilineTextAlignment(.center).frame(maxWidth: 340)
+                .padding(.horizontal, 24).padding(.bottom, 8)
         }
     }
 }
@@ -140,6 +182,7 @@ struct NearbyView: View {
         NavigationStack {
             Group {
                 if model.peers.isEmpty {
+                  ScrollView {
                     VStack(spacing: 14) {
                         Image(systemName: "antenna.radiowaves.left.and.right")
                             .font(.system(size: 40)).foregroundStyle(Theme.accent)
@@ -148,29 +191,42 @@ struct NearbyView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         Text(model.bluetoothStatus).font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
                     }
-                    .padding(32)
+                    .frame(maxWidth: 360)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 32).padding(.vertical, 40)
+                  }
+                  .scrollBounceBehavior(.basedOnSize)
                 } else {
                     List(model.peers) { peer in
                         NavigationLink(value: peer.id) {
                             HStack(spacing: 12) {
-                                Circle().fill(Theme.accent).frame(width: 40, height: 40)
+                                Circle().fill(Theme.accent).frame(width: Theme.tap, height: Theme.tap)
                                     .overlay(Text(String(peer.name.prefix(1)).uppercased())
                                         .font(.headline).foregroundStyle(.white))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(peer.name).font(.body.weight(.medium))
+                                        .lineLimit(1).truncationMode(.tail)
                                     Text(peer.isConnected ? "\(peer.platform) · in range"
                                                           : "\(peer.platform) · last seen \(peer.lastSeen.formatted(date: .omitted, time: .shortened))")
                                         .font(.caption).foregroundStyle(.secondary)
+                                        .lineLimit(1).truncationMode(.tail)
                                 }
-                                Spacer()
+                                .layoutPriority(1)
+                                Spacer(minLength: 8)
                                 if let rssi = peer.rssi {
                                     Text("\(rssi) dBm").font(.caption2).foregroundStyle(.secondary)
+                                        .fixedSize()
                                 }
                             }
+                            .frame(minHeight: 56)
+                            .contentShape(Rectangle())
                         }
                     }
                     .listStyle(.plain)
+                    .frame(maxWidth: Theme.column)
+                    .frame(maxWidth: .infinity)
                 }
             }
             .navigationTitle("Nearby")
@@ -181,13 +237,28 @@ struct NearbyView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { model.lock() } label: { Image(systemName: "lock") }
+                    Button { model.lock() } label: {
+                        Image(systemName: "lock")
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Lock")
                 }
             }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+                #if os(iOS)
+                    .presentationDragIndicator(.visible)
+                #endif
+            }
         }
     }
 }
@@ -205,42 +276,68 @@ struct ChatView: View {
     @State private var showFileImporter = false
     #endif
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(model.messages(for: peer.id)) { message in
-                            MessageBubble(message: message).id(message.id)
-                        }
-                    }
-                    .padding(16)
-                }
-                .onChange(of: model.messages(for: peer.id).count) { _, _ in
-                    if let last = model.messages(for: peer.id).last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(model.messages(for: peer.id)) { message in
+                        MessageBubble(message: message).id(message.id)
                     }
                 }
+                .frame(maxWidth: Theme.column)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16).padding(.vertical, 12)
             }
-            Divider()
-            HStack(spacing: 10) {
-                Button(action: attachTapped) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 22)).foregroundStyle(Theme.sky)
+            // Start pinned to the newest message; drag to dismiss
+            // the keyboard interactively (iOS) instead of trapping it.
+            .defaultScrollAnchor(.bottom)
+            #if os(iOS)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
+            .onChange(of: model.messages(for: peer.id).count) { _, _ in
+                if let last = model.messages(for: peer.id).last {
+                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Attach photo or video for AirDrop")
-                TextField("Message", text: $draft, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1...4)
-                    .onSubmit(send)
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
-                        .foregroundStyle(Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(12)
+        }
+        // Composer lives in the bottom safe-area inset: SwiftUI lifts
+        // it above the keyboard and, with no keyboard, above the home
+        // indicator — so only a small inner padding is needed here.
+        // It also shrinks the scroll view instead of covering bubbles.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                HStack(alignment: .bottom, spacing: 6) {
+                    Button(action: attachTapped) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.system(size: 22)).foregroundStyle(Theme.sky)
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Attach photo or video for AirDrop")
+                    TextField("Message", text: $draft, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(1...5)
+                        .frame(minHeight: Theme.tap)
+                        .submitLabel(.send)
+                        .onSubmit(send)
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: Theme.tap, height: Theme.tap)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Send message")
+                }
+                .frame(maxWidth: Theme.column)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 10)
+                .padding(.top, 8).padding(.bottom, 6)
+            }
+            .background(.bar)
         }
         .navigationTitle(peer.name)
         #if os(iOS)
@@ -386,9 +483,13 @@ struct MessageBubble: View {
     var message: ChatMessage
     var body: some View {
         HStack {
-            if message.outgoing { Spacer(minLength: 48) }
+            // At 390pt this leaves a ~310pt bubble; the column cap
+            // above keeps the same proportion readable on Mac.
+            if message.outgoing { Spacer(minLength: 56) }
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 3) {
                 Text(message.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(message.outgoing ? AnyShapeStyle(Theme.accent)
                                                  : AnyShapeStyle(Color.secondary.opacity(0.14)),
@@ -396,9 +497,11 @@ struct MessageBubble: View {
                     .foregroundStyle(message.outgoing ? .white : .primary)
                 if message.outgoing {
                     Text(label(for: message.state)).font(.caption2).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if !message.outgoing { Spacer(minLength: 48) }
+            if !message.outgoing { Spacer(minLength: 56) }
         }
     }
     private func label(for state: MessageState) -> String {
@@ -424,10 +527,12 @@ struct SettingsView: View {
             Form {
                 Section("You") {
                     TextField("Display name", text: $model.displayName)
+                        .frame(minHeight: Theme.tap)
                     LabeledContent("Bluetooth", value: model.bluetoothStatus)
                 }
                 Section("Private key") {
                     Button("Change private key") { rotating = true }
+                        .frame(minHeight: Theme.tap)
                     if let code = model.shareCode {
                         LabeledContent("Share code", value: code)
                             .font(.caption.monospaced())
@@ -441,6 +546,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Button("Erase everything", role: .destructive) { confirmWipe = true }
+                        .frame(minHeight: Theme.tap)
                 }
             }
             .navigationTitle("Settings")
@@ -466,6 +572,8 @@ struct SettingsView: View {
                 }
             }
         }
-        .frame(minWidth: 360, minHeight: 480)
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 520, minHeight: 480, idealHeight: 600)
+        #endif
     }
 }

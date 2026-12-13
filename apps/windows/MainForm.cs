@@ -36,15 +36,30 @@ namespace PlaneChat
         private CheckBox _privateToggle;
         private Panel _chatPanel, _outboxPanel, _settingsPanel;
         private string _selectedId;
+        private int _lastThreadWidth;
         private string _tab = "Chats";
 
         public MainForm()
         {
             Text = "PlaneChat";
-            Width = 960; Height = 620;
-            MinimumSize = new Size(740, 480);
+            // ClientSize (not Width/Height) so the usable area is the
+            // same regardless of border/title-bar thickness at any DPI.
+            ClientSize = new Size(960, 620);
+            MinimumSize = new Size(720, 480);
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
             Font = new Font("Segoe UI", 10f);
+            Load += (s, e) =>
+            {
+                // Never open larger than the usable screen (small
+                // laptop / split-screen): shrink to fit, min size wins
+                // only if the screen itself is smaller than that.
+                var area = Screen.FromControl(this).WorkingArea;
+                if (Width > area.Width) Width = area.Width;
+                if (Height > area.Height) Height = area.Height;
+            };
             LoadState();
             BuildUi();
             StartBle();
@@ -139,16 +154,26 @@ namespace PlaneChat
 
         private void BuildUi()
         {
-            var header = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Color.White };
+            var header = new TableLayoutPanel { Dock = DockStyle.Top,
+                Height = 58, BackColor = Color.White, ColumnCount = 3,
+                Padding = new Padding(16, 0, 16, 0) };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var title = new Label { Text = "✈  PlaneChat",
                 Font = new Font("Segoe UI", 16f, FontStyle.Bold), ForeColor = Ink,
-                AutoSize = true, Location = new Point(16, 12) };
-            _status = new Label { ForeColor = Muted, AutoSize = true,
-                Location = new Point(170, 21) };
+                AutoSize = true, Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 14, 0, 0) };
+            // Flexible middle column: ellipsises at narrow widths
+            // instead of running under the toggle.
+            _status = new Label { ForeColor = Muted, AutoSize = false,
+                AutoEllipsis = true, Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(16, 0, 12, 0) };
             _privateToggle = new CheckBox { Text = "Require my key", AutoSize = true,
                 Checked = _state.PrivateModeEnabled, ForeColor = Ink,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            _privateToggle.Location = new Point(Width - 176, 19);
+                Anchor = AnchorStyles.Right, MinimumSize = new Size(0, 32),
+                Margin = new Padding(0, 13, 0, 0) };
             _privateToggle.CheckedChanged += (s, e) =>
             {
                 if (_privateToggle.Checked && _state.MyPrivateVerifier == null)
@@ -163,18 +188,20 @@ namespace PlaneChat
                 }
                 Save(); RefreshAll();
             };
-            header.Controls.AddRange(new Control[] { title, _status, _privateToggle });
+            header.Controls.Add(title, 0, 0);
+            header.Controls.Add(_status, 1, 0);
+            header.Controls.Add(_privateToggle, 2, 0);
 
             var tabs = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = Color.White };
             int x = 16;
             foreach (string name in new[] { "Chats", "Outbox", "Settings" })
             {
                 var b = new Button { Text = name, FlatStyle = FlatStyle.Flat,
-                    Location = new Point(x, 6), Size = new Size(92, 28),
+                    Location = new Point(x, 4), Size = new Size(96, 32),
                     BackColor = Color.White, ForeColor = Ink, Tag = name };
                 b.FlatAppearance.BorderColor = Hairline;
                 b.Click += (s, e) => { _tab = (string)((Button)s).Tag; RefreshAll(); };
-                tabs.Controls.Add(b); x += 100;
+                tabs.Controls.Add(b); x += 104;
             }
 
             _chatPanel = BuildChatPanel();
@@ -190,9 +217,10 @@ namespace PlaneChat
         private Panel BuildChatPanel()
         {
             var panel = new Panel { BackColor = Color.White };
-            _passengerList = new ListBox { Dock = DockStyle.Left, Width = 264,
+            _passengerList = new ListBox { Dock = DockStyle.Fill,
                 BorderStyle = BorderStyle.None, Font = new Font("Segoe UI", 10.5f),
-                ItemHeight = 52, DrawMode = DrawMode.OwnerDrawFixed };
+                ItemHeight = 52, DrawMode = DrawMode.OwnerDrawFixed,
+                IntegralHeight = false, HorizontalScrollbar = false };
             _passengerList.DrawItem += DrawPassenger;
             _passengerList.SelectedIndexChanged += (s, e) =>
             {
@@ -202,9 +230,10 @@ namespace PlaneChat
             var right = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
             _threadTitle = new Label { Dock = DockStyle.Top, Height = 30,
                 Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Ink,
-                Padding = new Padding(16, 8, 0, 0) };
+                AutoEllipsis = true, Padding = new Padding(16, 8, 16, 0) };
             _threadSub = new Label { Dock = DockStyle.Top, Height = 22,
-                ForeColor = Muted, Padding = new Padding(16, 0, 0, 0) };
+                ForeColor = Muted, AutoEllipsis = true,
+                Padding = new Padding(16, 0, 16, 0) };
             _thread = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
                 FlowDirection = FlowDirection.TopDown, WrapContents = false,
                 Padding = new Padding(16), BackColor = Color.White };
@@ -216,12 +245,12 @@ namespace PlaneChat
                 MaxLength = PlaneChatProtocol.MaxTextChars };
             _composer.KeyDown += (s, e) =>
             { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; _ = SendAsync(); } };
-            var send = new Button { Text = "Send", Dock = DockStyle.Right, Width = 84,
+            var send = new Button { Text = "Send", Dock = DockStyle.Right, Width = 88,
                 FlatStyle = FlatStyle.Flat, BackColor = Sky, ForeColor = Color.White };
             send.FlatAppearance.BorderSize = 0;
             send.Click += (s, e) => _ = SendAsync();
             var attach = new Button { Text = "Attach", Dock = DockStyle.Left,
-                Width = 72, FlatStyle = FlatStyle.Flat, BackColor = Color.White,
+                Width = 76, FlatStyle = FlatStyle.Flat, BackColor = Color.White,
                 ForeColor = Sky, AccessibleName =
                     "Attach photo or video for Windows Share / nearby sharing (not AirDrop)" };
             attach.FlatAppearance.BorderColor = Hairline;
@@ -232,7 +261,35 @@ namespace PlaneChat
             bar.Controls.Add(attach);
             right.Controls.Add(_thread); right.Controls.Add(bar);
             right.Controls.Add(_threadSub); right.Controls.Add(_threadTitle);
-            panel.Controls.Add(right); panel.Controls.Add(_passengerList);
+            // Resizable split: list 220-320px, thread keeps >=340px,
+            // so the 720px minimum window never squeezes either side
+            // into horizontal scrolling. FixedPanel.None lets both
+            // panes share extra width proportionally on resize.
+            var split = new SplitContainer { Dock = DockStyle.Fill,
+                Size = new Size(960, 500),
+                Orientation = Orientation.Vertical, SplitterWidth = 1,
+                BackColor = Hairline, FixedPanel = FixedPanel.None };
+            split.Panel1.BackColor = Color.White;
+            split.Panel2.BackColor = Color.White;
+            split.Panel1.Controls.Add(_passengerList);
+            split.Panel2.Controls.Add(right);
+            split.Panel1MinSize = 220;
+            split.Panel2MinSize = 340;
+            // SplitterDistance must be set after min sizes and only
+            // once the control has a plausible width.
+            split.HandleCreated += (s, e) =>
+            {
+                try { split.SplitterDistance = 264; } catch { }
+            };
+            panel.Controls.Add(split);
+            // Re-wrap bubbles when the thread pane changes width
+            // materially (window resize / splitter drag).
+            _thread.SizeChanged += (s, e) =>
+            {
+                if (Math.Abs(_thread.ClientSize.Width - _lastThreadWidth) > 24
+                    && _thread.ClientSize.Width > 0)
+                    RefreshThread();
+            };
             return panel;
         }
 
@@ -345,13 +402,19 @@ namespace PlaneChat
         private static Label Heading(string text) => new Label { Text = text,
             AutoSize = true, Font = new Font("Segoe UI", 13f, FontStyle.Bold),
             ForeColor = Ink, Margin = new Padding(0, 14, 0, 6) };
+        // AutoSize + MaximumSize wraps to the column and grows
+        // vertically instead of clipping at a fixed 42px height
+        // (long notes / larger DPI / bigger fonts).
         private static Label Note(string text) => new Label { Text = text,
-            AutoSize = false, Width = 620, Height = 42, ForeColor = Muted };
+            AutoSize = true, MaximumSize = new Size(640, 0),
+            Margin = new Padding(0, 4, 0, 8), ForeColor = Muted };
         private static Button FlatButton(string text)
         {
             var b = new Button { Text = text, FlatStyle = FlatStyle.Flat,
-                AutoSize = true, BackColor = Color.White, ForeColor = Sky,
-                Margin = new Padding(0, 0, 8, 0) };
+                AutoSize = true, MinimumSize = new Size(0, 34),
+                Padding = new Padding(10, 4, 10, 4),
+                BackColor = Color.White, ForeColor = Sky,
+                Margin = new Padding(0, 4, 8, 4) };
             b.FlatAppearance.BorderColor = Hairline;
             return b;
         }
@@ -370,17 +433,22 @@ namespace PlaneChat
             using (var ink = new SolidBrush(Ink))
             using (var muted = new SolidBrush(Muted))
             using (var sky = new SolidBrush(Sky))
+            using (var fmt = new StringFormat
+                   { Trimming = StringTrimming.EllipsisCharacter,
+                     FormatFlags = StringFormatFlags.NoWrap })
             {
+                // Ellipsise to the row's real width (220-320px pane),
+                // reserving room for the nearby dot.
+                int textWidth = Math.Max(40, e.Bounds.Width - 14 - 26);
                 e.Graphics.DrawString(p.Label + (p.PrivateRequired ? "  🔒" : ""),
-                    nameFont, ink, e.Bounds.X + 14, e.Bounds.Y + 6);
-                e.Graphics.DrawString(Trim(preview, 36), Font, muted,
-                    e.Bounds.X + 14, e.Bounds.Y + 28);
+                    nameFont, ink,
+                    new RectangleF(e.Bounds.X + 14, e.Bounds.Y + 6, textWidth, 20), fmt);
+                e.Graphics.DrawString(preview, Font, muted,
+                    new RectangleF(e.Bounds.X + 14, e.Bounds.Y + 28, textWidth, 18), fmt);
                 if (p.Nearby)
                     e.Graphics.FillEllipse(sky, e.Bounds.Right - 22, e.Bounds.Y + 10, 8, 8);
             }
         }
-        private static string Trim(string s, int n) =>
-            s == null ? "" : s.Length <= n ? s : s.Substring(0, n - 1) + "…";
 
         // ---- private gate ----
         // True when we can prove their key (or they don't require one).
@@ -578,6 +646,7 @@ namespace PlaneChat
 
         private void RefreshThread()
         {
+            _lastThreadWidth = _thread.ClientSize.Width;
             var p = Find(_selectedId);
             _thread.Controls.Clear();
             if (p == null)
@@ -590,19 +659,29 @@ namespace PlaneChat
             _threadTitle.Text = p.Label;
             _threadSub.Text = p.StatusText +
                 (p.PrivateRequired ? "  ·  🔒 needs their key" : "");
+            int avail = Math.Max(240,
+                _thread.ClientSize.Width - _thread.Padding.Horizontal - 24);
+            int bubbleWidth = Math.Min(560, Math.Max(200, (int)(avail * 0.74)));
             foreach (var m in _state.Messages.Where(m => m.PassengerId == p.Id)
                                              .OrderBy(m => m.SentAt))
             {
+                string text = m.Body + (m.Mine && m.StateText.Length > 0
+                    ? "\n" + m.StateText : "");
+                // Measure wrapped height at the real bubble width
+                // instead of guessing from character count.
+                var measured = TextRenderer.MeasureText(text, Font,
+                    new Size(bubbleWidth - 24, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
                 _thread.Controls.Add(new Label
                 {
-                    Text = m.Body + (m.Mine && m.StateText.Length > 0
-                        ? "\n" + m.StateText : ""),
-                    AutoSize = false, Width = 420,
-                    Height = 34 + 18 * (m.Body.Length / 46),
+                    Text = text,
+                    AutoSize = false, Width = bubbleWidth,
+                    Height = measured.Height + 16,
                     BackColor = m.Mine ? Sky : BubbleIn,
                     ForeColor = m.Mine ? Color.White : Ink,
                     Padding = new Padding(12, 8, 12, 8),
-                    Margin = new Padding(m.Mine ? 180 : 0, 4, 0, 4)
+                    Margin = new Padding(
+                        m.Mine ? Math.Max(0, avail - bubbleWidth) : 0, 4, 0, 4)
                 });
             }
         }
@@ -619,7 +698,9 @@ namespace PlaneChat
                          string prompt = null)
         {
             Text = "PlaneChat";
-            Width = 340; Height = 214;
+            ClientSize = new Size(340, 214);
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -627,17 +708,19 @@ namespace PlaneChat
             Font = new Font("Segoe UI", 10f);
             var heading = new Label {
                 Text = prompt ?? ("Enter 5-digit key for " + label),
-                AutoSize = true, Location = new Point(24, 20) };
+                AutoSize = false, Size = new Size(292, 24),
+                AutoEllipsis = true, Location = new Point(24, 16) };
             _pin.Location = new Point(24, 52); _pin.Width = 280;
             _pin.MaxLength = 5; _pin.UseSystemPasswordChar = true;
             _pin.Font = new Font("Segoe UI", 16f);
             _pin.TextAlign = HorizontalAlignment.Center;
             _pin.KeyPress += (s, e) =>
             { if (!char.IsDigit(e.KeyChar) && !char.IsControl(e.KeyChar)) e.Handled = true; };
-            _error.Location = new Point(24, 96); _error.AutoSize = true;
+            _error.Location = new Point(24, 94);
+            _error.AutoSize = false; _error.Size = new Size(292, 32);
             _error.ForeColor = Color.FromArgb(220, 38, 38);
             var ok = new Button { Text = prompt == null ? "Unlock" : "Set key",
-                Location = new Point(140, 130), Width = 80,
+                Location = new Point(140, 138), Size = new Size(80, 36),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(2, 132, 199), ForeColor = Color.White };
             ok.FlatAppearance.BorderSize = 0;
@@ -649,7 +732,7 @@ namespace PlaneChat
             };
             var cancel = new Button { Text = "Cancel",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(228, 130), Width = 76,
+                Location = new Point(228, 138), Size = new Size(88, 36),
                 FlatStyle = FlatStyle.Flat };
             Controls.AddRange(new Control[] { heading, _pin, _error, ok, cancel });
             AcceptButton = ok; CancelButton = cancel;

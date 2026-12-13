@@ -1,8 +1,10 @@
 # PlaneChat web app
 
 Canonical web source. `planechat.html` is the generated single-file
-release; `deploy/` is a Vercel-ready PWA drop; repo-root `web/` is
-a synced mirror. Edit source here, run `npm run build` at repo root.
+release (about 91 KB, about 26 KB gzipped, layout optimised for
+iPhone 14 390x844 in Bluefy); `deploy/` is a Vercel-ready PWA
+drop with no duplicate single file. Edit source here, run
+`npm run build` at repo root.
 
 - Bluefy (iOS) / Chrome/Edge: real Web Bluetooth central.
 - Nearby discovery via picker + relay directory; no sample peers.

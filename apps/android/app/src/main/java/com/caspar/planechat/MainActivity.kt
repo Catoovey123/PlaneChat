@@ -19,8 +19,11 @@ import android.os.Build
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -64,6 +67,7 @@ class MainActivity : Activity() {
     private var selectedId: String? = null
     private var inThread = false
     private var pendingSharePassengerId: String? = null
+    private val tabButtons = mutableListOf<Button>()
 
     private companion object { const val PICK_MEDIA_REQUEST = 41 }
 
@@ -169,12 +173,47 @@ class MainActivity : Activity() {
     }
 
     // ---------- shell ----------
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int =
+        (v * resources.displayMetrics.density + 0.5f).toInt()
+
+    /** 48dp minimum touch target (Material), whatever the glyph size. */
+    private fun <T : View> T.touchTarget(): T =
+        apply { minimumHeight = dp(48); minimumWidth = dp(48) }
+
+    /** Full-width settings control with side margins + touch target. */
+    private fun <T : View> T.settingsRow(): T = apply {
+        touchTarget()
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(16), dp(4), dp(16), dp(4))
+        }
+    }
 
     private fun buildShell() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
+        }
+        // Keep clear of status/navigation bars if the window ever goes
+        // edge-to-edge (targetSdk 35+ enforces it); zero insets today.
+        // System bars only — the IME is handled by adjustResize, so the
+        // composer is lifted once, not double-counted.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                top = bars.top; bottom = bars.bottom
+            } else {
+                // Pre-API-30 fallback (deprecated but functional).
+                @Suppress("DEPRECATION")
+                val t = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                val b = insets.systemWindowInsetBottom
+                top = t; bottom = b
+            }
+            v.setPadding(0, top, 0, bottom)
+            insets
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -184,16 +223,23 @@ class MainActivity : Activity() {
         header.addView(TextView(this).apply {
             text = "✈  PlaneChat"; textSize = 20f
             setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         })
         statusView = TextView(this).apply {
             textSize = 12f; setTextColor(muted)
+            // Flexible middle: truncates instead of pushing the switch
+            // off a narrow phone.
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(12), 0, dp(8), 0)
         }
         header.addView(statusView)
         header.addView(Switch(this).apply {
-            text = "Require my key"; isChecked = gate.enabled
+            // Short label so title + status + switch fit ~360dp wide;
+            // full meaning kept for accessibility.
+            text = "Key"; contentDescription = "Require my key"
+            isChecked = gate.enabled; touchTarget()
             setOnCheckedChangeListener { _, on ->
                 if (on && state.myPrivateVerifier == null) setMyKeyDialog()
                 else if (!on) { gate.disable(); router.reHelloAll() }
@@ -206,13 +252,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12), dp(4), dp(12), dp(4))
         }
+        tabButtons.clear()
         for (name in listOf("Chats", "Outbox", "Settings")) {
-            tabs.addView(Button(this).apply {
-                text = name; isAllCaps = false
+            val b = Button(this).apply {
+                text = name; isAllCaps = false; touchTarget()
                 setTextColor(if (name == tab) sky else ink)
                 setBackgroundColor(Color.WHITE)
+                // Equal thirds at any width; never overflow the row.
+                layoutParams = LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { tab = name; inThread = false; refresh() }
-            })
+            }
+            tabButtons.add(b); tabs.addView(b)
         }
         root.addView(tabs)
         content = LinearLayout(this).apply {
@@ -222,10 +273,25 @@ class MainActivity : Activity() {
         }
         root.addView(content)
         setContentView(root)
+        // Responsive column: on tablet/landscape (>720dp) centre the
+        // content at 720dp instead of stretching bubbles edge-to-edge.
+        // Padding-only, so rotation/fold changes need no rebuild and
+        // an in-progress draft survives.
+        var appliedSide = -1
+        root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val side = maxOf(0, (right - left - dp(720)) / 2)
+            if (side != appliedSide) {
+                appliedSide = side
+                header.setPadding(side + dp(16), dp(12), side + dp(16), dp(4))
+                tabs.setPadding(side + dp(12), dp(4), side + dp(12), dp(4))
+                content.setPadding(side, 0, side, 0)
+            }
+        }
     }
 
     private fun refresh() {
-        // Rebuild shell tabs colour by rebuilding content only.
+        for (b in tabButtons)
+            b.setTextColor(if (b.text.toString() == tab) sky else ink)
         content.removeAllViews()
         when {
             inThread && selectedId != null -> buildThread()
@@ -270,6 +336,10 @@ class MainActivity : Activity() {
                 selectedId = p.id; inThread = true; refresh()
             }
         }
+        list.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        list.setPadding(dp(8), dp(4), dp(8), dp(16))
+        list.clipToPadding = false
         content.addView(list)
     }
 
@@ -282,18 +352,23 @@ class MainActivity : Activity() {
         }
         top.addView(Button(this).apply {
             text = "‹"; textSize = 20f; setBackgroundColor(Color.WHITE)
-            setTextColor(sky)
+            setTextColor(sky); touchTarget()
+            contentDescription = "Back to chats"
             setOnClickListener { inThread = false; refresh() }
         })
         top.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@MainActivity).apply {
                 text = p.label; textSize = 17f; setTextColor(ink)
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             })
             addView(TextView(this@MainActivity).apply {
                 text = p.statusText + if (p.privateRequired) "  ·  🔒 needs their key" else ""
                 textSize = 12f; setTextColor(muted)
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             })
         })
         content.addView(top)
@@ -316,6 +391,8 @@ class MainActivity : Activity() {
                 setBackgroundColor(if (m.mine) sky else bubbleIn)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
             }
+            bubble.maxWidth = minOf(dp(560),
+                (resources.displayMetrics.widthPixels * 0.78f).toInt())
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -325,15 +402,16 @@ class MainActivity : Activity() {
             bubbles.addView(bubble)
         }
         scroll.addView(bubbles)
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         content.addView(scroll)
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(12))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         bar.addView(Button(this).apply {
-            text = "📎"; isAllCaps = false
+            text = "📎"; isAllCaps = false; touchTarget()
             contentDescription =
                 "Attach photo or video for Nearby Share / share sheet (not AirDrop)"
             setBackgroundColor(Color.WHITE); setTextColor(sky)
@@ -342,18 +420,32 @@ class MainActivity : Activity() {
         val composer = EditText(this).apply {
             hint = "Message ${p.label}"
             filters = arrayOf(InputFilter.LengthFilter(PlaneChatProtocol.MAX_TEXT_CHARS))
+            // Grow to 4 lines, then scroll internally — never push
+            // the thread off-screen or under the keyboard.
+            maxLines = 4; minimumHeight = dp(48)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         bar.addView(composer)
-        bar.addView(Button(this).apply {
-            text = "Send"; isAllCaps = false
+        val sendButton = Button(this).apply {
+            text = "Send"; isAllCaps = false; touchTarget()
+            minimumWidth = dp(72)
             setBackgroundColor(sky); setTextColor(Color.WHITE)
             setOnClickListener {
                 val body = composer.text.toString().trim()
                 if (body.isNotEmpty()) { composer.text.clear(); send(p, body) }
             }
-        })
+        }
+        composer.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendButton.performClick(); true
+            } else false
+        }
+        bar.addView(sendButton)
         content.addView(bar)
     }
 
@@ -368,18 +460,28 @@ class MainActivity : Activity() {
             adapter = ArrayAdapter(this@MainActivity,
                 android.R.layout.simple_list_item_1, lines)
             divider = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            setPadding(dp(8), dp(4), dp(8), dp(16)); clipToPadding = false
         })
     }
 
     private fun buildSettings() {
-        val scroll = ScrollView(this)
-        val flow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+        }
+        val flow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(24))
+        }
         flow.addView(heading("You"))
         flow.addView(note("Your name nearby (id ${state.myId}):"))
-        val labelBox = EditText(this).apply { setText(state.myLabel) }
+        val labelBox = EditText(this).apply { setText(state.myLabel); settingsRow() }
         flow.addView(labelBox)
         flow.addView(Button(this).apply {
-            text = "Save name"; isAllCaps = false
+            text = "Save name"; isAllCaps = false; settingsRow()
             setOnClickListener {
                 state.myLabel = labelBox.text.toString().trim()
                     .ifEmpty { "Passenger" }
@@ -389,7 +491,7 @@ class MainActivity : Activity() {
         })
         flow.addView(heading("Nearby"))
         flow.addView(CheckBox(this).apply {
-            text = "Be visible + pass messages on (host)"
+            text = "Be visible + pass messages on (host)"; settingsRow()
             isChecked = state.hostForOthers
             setOnCheckedChangeListener { _, on ->
                 state.hostForOthers = on; save()
@@ -398,7 +500,7 @@ class MainActivity : Activity() {
             }
         })
         flow.addView(CheckBox(this).apply {
-            text = "Look for nearby passengers"
+            text = "Look for nearby passengers"; settingsRow()
             isChecked = state.lookForPassengers
             setOnCheckedChangeListener { _, on ->
                 state.lookForPassengers = on; save()
@@ -415,21 +517,21 @@ class MainActivity : Activity() {
             "only a verifier is stored. Share face-to-face, rotate any " +
             "time. Convenience gate, not strong crypto."))
         flow.addView(Button(this).apply {
-            text = "Set / rotate my key…"; isAllCaps = false
+            text = "Set / rotate my key…"; isAllCaps = false; settingsRow()
             setOnClickListener { setMyKeyDialog() }
         })
         flow.addView(Button(this).apply {
-            text = "Generate my key"; isAllCaps = false
+            text = "Generate my key"; isAllCaps = false; settingsRow()
             setOnClickListener { applyMyKey(PrivateKeyGate.generateKey()) }
         })
         flow.addView(note(if (gate.enabled)
             "Private mode is ON — people need your key to message you."
             else "Private mode is off — anyone nearby can message you."))
         flow.addView(heading("Keys people shared with me"))
-        val shareBox = EditText(this).apply { hint = "PLANECHAT1:…" }
+        val shareBox = EditText(this).apply { hint = "PLANECHAT1:…"; settingsRow() }
         flow.addView(shareBox)
         flow.addView(Button(this).apply {
-            text = "Save share code"; isAllCaps = false
+            text = "Save share code"; isAllCaps = false; settingsRow()
             setOnClickListener {
                 val parsed = PrivateKeyGate.tryParseShareCode(
                     shareBox.text.toString())
@@ -446,6 +548,7 @@ class MainActivity : Activity() {
         })
         if (state.passengers.isNotEmpty()) {
             val spinner = Spinner(this).apply {
+                settingsRow()
                 adapter = ArrayAdapter(this@MainActivity,
                     android.R.layout.simple_spinner_dropdown_item,
                     state.passengers.map { it.label })
@@ -453,11 +556,11 @@ class MainActivity : Activity() {
             flow.addView(spinner)
             fun chosen(): Passenger = state.passengers[spinner.selectedItemPosition]
             flow.addView(Button(this).apply {
-                text = "Enter their key…"; isAllCaps = false
+                text = "Enter their key…"; isAllCaps = false; settingsRow()
                 setOnClickListener { enterPeerKeyDialog(chosen()) { } }
             })
             flow.addView(Button(this).apply {
-                text = "Forget their key"; isAllCaps = false
+                text = "Forget their key"; isAllCaps = false; settingsRow()
                 setOnClickListener {
                     gate.forgetPeerVerifier(chosen().id); save(); refresh()
                 }
@@ -516,9 +619,11 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_NUMBER or
                 InputType.TYPE_NUMBER_VARIATION_PASSWORD
             filters = arrayOf(InputFilter.LengthFilter(5))
-            gravity = Gravity.CENTER; textSize = 22f
+            gravity = Gravity.CENTER; textSize = 22f; minimumHeight = dp(56)
         }
-        val error = TextView(this).apply { setTextColor(Color.rgb(220, 38, 38)) }
+        val error = TextView(this).apply {
+            setTextColor(Color.rgb(220, 38, 38)); minimumHeight = dp(20)
+        }
         layout.addView(pin); layout.addView(error)
         val dialog = AlertDialog.Builder(this)
             .setTitle(title).setView(layout)

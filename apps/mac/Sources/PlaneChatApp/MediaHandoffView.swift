@@ -27,6 +27,9 @@ struct MediaHandoffSheet: View {
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
+      // Scrollable: at large Dynamic Type the explanation + three
+      // buttons exceed a phone sheet; scrolling beats clipping.
+      ScrollView {
         VStack(spacing: 16) {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 34)).foregroundStyle(Theme.accent)
@@ -35,6 +38,7 @@ struct MediaHandoffSheet: View {
             Text("PlaneChat chat is text-only over Bluetooth, so photos and videos go by AirDrop. The share sheet gets the actual file — tap AirDrop in it. The Shortcut button just runs your \u{201C}PlaneChat AirDrop\u{201D} shortcut, which can't receive this file from a link and will ask you to choose it again. Either way, PlaneChat can't confirm the other person received it.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             Button {
                 dismiss()
                 // Let this sheet finish dismissing before presenting
@@ -43,7 +47,7 @@ struct MediaHandoffSheet: View {
             } label: {
                 Label("AirDrop via share sheet (recommended)",
                       systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(.borderedProminent).tint(Theme.sky)
             Button {
@@ -52,7 +56,7 @@ struct MediaHandoffSheet: View {
             } label: {
                 Label("Run \u{201C}PlaneChat AirDrop\u{201D} Shortcut (choose file again)",
                       systemImage: "bolt")
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(.bordered)
             Button("Cancel", role: .cancel) {
@@ -60,9 +64,21 @@ struct MediaHandoffSheet: View {
                 onCancel()
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
+            .frame(minHeight: Theme.tap)
         }
-        .padding(24)
-        .frame(minWidth: 340)
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24).padding(.vertical, 24)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      #if os(iOS)
+      // No forced 340pt minimum (overflowed narrow windows); the
+      // sheet sizes to the phone, capped by the column above.
+      .presentationDetents([.height(560), .large])
+      .presentationDragIndicator(.visible)
+      #else
+      .frame(minWidth: 400, idealWidth: 460, minHeight: 420)
+      #endif
     }
 }
 

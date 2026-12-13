@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import struct, pathlib, sys
 base=pathlib.Path(__file__).parent
-expect={'shell.stl':(80,90,10),'lid.stl':(70,90,5),'assembly.stl':(80,90,15)}
+expect={'shell.stl':(80,90,10),'lid.stl':(70,90,5),'assembly.stl':(80,90,15),'exploded.stl':(80,90,30)}
 for name,(mx,my,mz) in expect.items():
     d=(base/name).read_bytes(); n=struct.unpack('<I',d[80:84])[0]
     assert len(d)==84+50*n and n>500, name

@@ -12,6 +12,10 @@ namespace PlaneChat
         {
             if (args.Length > 0 && args[0] == "--selftest")
                 return SelfTest.Run() ? 0 : 1;
+            // Per-monitor DPI: crisp + correctly laid out when moved
+            // between 100%/150%/200% displays (pairs with AutoScaleMode.Dpi
+            // on the forms). Must be set before the first window.
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
