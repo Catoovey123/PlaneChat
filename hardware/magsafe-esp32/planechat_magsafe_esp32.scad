@@ -4,7 +4,17 @@ part = "all";
 board_w = 28; board_l = 55; board_t = 1.6;      // typical ESP32 DevKit; variants vary!
 board_clear = 1.2; cavity_depth = 10.5;
 outer_w = 76; outer_l = 98; corner_r = 12; wall = 2.4; floor_t = 2.0;
-lid_t = 2.2; magsafe_ring_d = 56; magsafe_ring_w = 4.5; // iPhone MagSafe ring ~56mm OD
+lid_t = 2.2;
+// Dedicated MagSafe ring spot (phone face, -Z): standard accessory ring
+magsafe_ring_d = 56;          // ring outer diameter (standard ~56mm)
+magsafe_ring_id = 46;         // ring inner diameter (typical 45-47mm)
+magsafe_ring_t = 1.2;         // ring thickness (typical 0.8-1.5mm)
+ring_pocket_clear = 0.6;      // diametral clearance for glue/fit
+ring_pocket_depth = 1.5;      // recess depth; ring sits ~0.3mm proud for contact
+ring_pad_t = 2.0;             // raised phone-face pad the pocket is cut into
+glue_channels = 8; glue_channel_w = 1.6; glue_channel_d = 0.5;
+retention_lips = 4;           // small lips over ring outer edge (flex/snap + glue)
+align_slot_l = 14; align_slot_w = 5; align_slot_depth = 1.5; // alignment magnet slot below ring
 usb_w = 10; usb_h = 4.5; vent_slots = 6;
 antenna_bump = true; antenna_channel_w = 10;     // external antenna / PCB keep-out
 lanyard = true; $fn = 72;
@@ -17,9 +27,33 @@ module shell() difference() {
   // LED window + boot/reset pinholes in floor-side wall
   translate([outer_w/2-wall-1,-18,floor_t+3]) rotate([0,90,0]) cylinder(d=3,h=wall+2);
   translate([outer_w/2-wall-1,-26,floor_t+3]) rotate([0,90,0]) cylinder(d=1.8,h=wall+2);
-  // MagSafe magnet-ring groove on phone face (glue in a 56mm steel/magnet ring)
-  translate([0,6,-0.1]) difference(){ cylinder(d=magsafe_ring_d+1,h=1.0); cylinder(d=magsafe_ring_d-2*magsafe_ring_w,h=1.2); }
-  translate([0,6-magsafe_ring_d/2-3,-0.1]) cylinder(d=6,h=1.0); // alignment magnet pocket
+  // Dedicated recessed MagSafe ring pocket in raised pad (see magsafe_pad)
+  translate([0,6,-ring_pad_t-0.1]) difference(){
+    cylinder(d=magsafe_ring_d+ring_pocket_clear,h=ring_pocket_depth+0.1);
+    cylinder(d=magsafe_ring_id-ring_pocket_clear,h=ring_pocket_depth+0.3); }
+  // radial glue channels in pocket floor (squeeze-out / adhesion)
+  for(i=[0:glue_channels-1]) rotate([0,0,i*360/glue_channels])
+    translate([magsafe_ring_id/2-1,6-glue_channel_w/2,-ring_pad_t+ring_pocket_depth-glue_channel_d])
+      cube([(magsafe_ring_d-magsafe_ring_id)/2+2,glue_channel_w,glue_channel_d+0.1]);
+  // alignment magnet slot below ring (vertical capsule)
+  translate([0,6-magsafe_ring_d/2-6,-ring_pad_t-0.1]) hull(){
+    translate([0,align_slot_l/2-align_slot_w/2,0]) cylinder(d=align_slot_w+ring_pocket_clear,h=align_slot_depth+0.1);
+    translate([0,-align_slot_l/2+align_slot_w/2,0]) cylinder(d=align_slot_w+ring_pocket_clear,h=align_slot_depth+0.1); }
+}
+module magsafe_pad() { // raised pad + retention lips around ring pocket
+  translate([0,6,-ring_pad_t]) difference(){
+    cylinder(d=magsafe_ring_d+7,h=ring_pad_t);
+    translate([0,0,-0.1]) difference(){
+      cylinder(d=magsafe_ring_d+ring_pocket_clear,h=ring_pocket_depth+0.1);
+      cylinder(d=magsafe_ring_id-ring_pocket_clear,h=ring_pocket_depth+0.3); } }
+  // centre disc inside ring (phone-face contact, keeps pocket recessed)
+  translate([0,6,-ring_pad_t+ring_pocket_depth-0.4]) cylinder(d=magsafe_ring_id-ring_pocket_clear,h=0.4);
+  for(i=[0:retention_lips-1]) rotate([0,0,45+i*360/retention_lips])
+    translate([magsafe_ring_d/2-1.2,6-2.5,-ring_pad_t]) cube([3.2,5,0.7]); // lip over ring edge
+  // alignment slot surround
+  translate([0,6-magsafe_ring_d/2-6,-ring_pad_t]) hull(){
+    translate([0,align_slot_l/2,0]) cylinder(d=align_slot_w+4,h=ring_pad_t);
+    translate([0,-align_slot_l/2,0]) cylinder(d=align_slot_w+4,h=ring_pad_t); }
 }
 module rails() { // board slide rails + antenna keep-out zone at top (+Y, no metal/copper)
   for(x=[-board_w/2-1,board_w/2-1]) translate([x,-board_l/2-8,floor_t]) cube([2,board_l+4,2.2]);
@@ -40,7 +74,7 @@ module lid() difference() {
 }
 module lanyard_loop() if(lanyard) translate([outer_w/2+3,-outer_l/2+14,5]) rotate([90,0,0])
   difference(){ cylinder(d=14,h=4,center=true); cylinder(d=8,h=5,center=true); }
-if(part=="shell"||part=="all"||part=="exploded"){ shell(); rails(); lanyard_loop(); }
+if(part=="shell"||part=="all"||part=="exploded"){ shell(); magsafe_pad(); rails(); lanyard_loop(); }
 if(part=="lid") lid();
 if(part=="all") translate([0,0,floor_t+cavity_depth]) lid();
 if(part=="exploded") translate([0,0,floor_t+cavity_depth+18]) lid();

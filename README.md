@@ -99,6 +99,19 @@ hardware/     optional ESP32 relay + MagSafe case (web/Bluefy option)
 tests/        JS + Python + C++ tests
 ```
 
+## MagSafe ESP32 case (optional, for web/Bluefy)
+
+One ESP32 in a 3D-printed MagSafe case can relay for web/Bluefy users;
+native apps need no hardware. Dedicated recessed pocket for a standard
+**56 mm MagSafe ring** (glue channels, retention lips, alignment slot),
+antenna housing in the lid.
+
+- Print: [`hardware/magsafe-esp32/shell.stl`](hardware/magsafe-esp32/shell.stl)
+  + [`lid.stl`](hardware/magsafe-esp32/lid.stl)
+- Source/instructions: [`hardware/magsafe-esp32/`](hardware/magsafe-esp32/README.md)
+  (OpenSCAD parametric, print settings, assembly)
+- Firmware: [`hardware/esp32-relay/`](hardware/esp32-relay/README.md)
+
 ## Licence
 
 MIT — [LICENSE](LICENSE), copyright (c) 2026 Caspar.

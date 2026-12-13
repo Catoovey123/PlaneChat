@@ -82,8 +82,20 @@ def shell():
     m.prism(rrect(W, L, R), 0, FLOOR)                                  # floor
     m.ring_wall(rrect(W, L, R), rrect(W-2*WALL, L-2*WALL, R-WALL, cy=0),
                 FLOOR, FLOOR+CAV, gap=-L/2+1)                          # wall + USB gap
-    m.annulus(0, 6, 28.5, 23.5, -0.8, 0)                              # MagSafe ring pocket frame (56mm)
-    m.annulus(0, 6-31, 3.5, 1.2, -0.8, 0, seg=24)                     # alignment magnet pocket
+    # Dedicated MagSafe ring spot: raised pad, recessed pocket for standard
+    # 56mm OD / 46mm ID / ~1.2mm ring, glue channels, retention lips.
+    m.annulus(0, 6, 31.5, 28.3, -2.0, 0)                              # pad outer wall (pocket OD 56.6)
+    m.annulus(0, 6, 22.7, 20.0, -2.0, -0.5)                           # pocket inner wall (ID 45.4)
+    m.annulus(0, 6, 28.3, 22.7, -0.5, -0.4)                           # pocket floor (depth 1.5 from pad face)
+    for i in range(8):                                                # radial glue channels (raised ribs in floor gaps)
+        a=math.radians(i*45+22.5); cx,cy=25.5*math.cos(a),6+25.5*math.sin(a)
+        m.box(cx-0.8, cy-0.8, -0.4, 1.6, 1.6, 0.25)
+    for i in range(4):                                                # retention lips over ring outer edge
+        a=math.radians(45+i*90); cx,cy=27.8*math.cos(a),6+27.8*math.sin(a)
+        m.box(cx-1.6, cy-2.5, -2.0, 3.2, 5.0, 0.7)
+    # alignment magnet slot surround below ring (14x5 capsule approx.)
+    m.box(-4.5, 6-28-6-7, -2.0, 9, 14, 2.0)
+    m.box(-2.8, 6-28-6-4.5, -2.0, 5.6, 9, 0.5)                       # slot floor (recessed)
     for x in (-15, 13): m.box(x, -35.5, FLOOR, 2, 59, 2.2)             # board rails (28mm board)
     for x in (-14, 11): m.box(x, 23.5, FLOOR, 3, 3, 4)                 # board stops / antenna keep-out edge
     m.annulus(W/2+4, -L/2+14, 7, 4, 3, 7, seg=36)                     # lanyard loop

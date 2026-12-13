@@ -12,6 +12,6 @@ for name,(mx,my,mz) in expect.items():
     assert bb[0]>=mx and bb[1]>=my and bb[2]>=mz, (name,bb)
     print(name,n,'tris bbox',[round(x,1) for x in bb],'OK')
 scad=(base/'planechat_magsafe_esp32.scad').read_text()
-for k in ['magsafe_ring_d = 56','board_w = 28','board_l = 55','antenna_bump','lanyard']:
+for k in ['magsafe_ring_d = 56','board_w = 28','board_l = 55','antenna_bump','lanyard','magsafe_ring_id = 46','glue_channels','retention_lips','align_slot_l']:
     assert k in scad,k
 print('scad params OK')
