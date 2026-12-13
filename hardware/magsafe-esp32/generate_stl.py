@@ -77,11 +77,11 @@ class Mesh:
                 if x < cx: self.quad(P(r_out,a1),P(r_out,a0),P(r_in,a0),P(r_in,a1))
                 else: self.quad(P(r_out,a0),P(r_out,a1),P(r_in,a1),P(r_in,a0))
 
-def shell():
+def shell(cav=CAV):
     m = Mesh()
     m.prism(rrect(W, L, R), 0, FLOOR)                                  # floor
     m.ring_wall(rrect(W, L, R), rrect(W-2*WALL, L-2*WALL, R-WALL, cy=0),
-                FLOOR, FLOOR+CAV, gap=-L/2+1)                          # wall + USB gap
+                FLOOR, FLOOR+cav, gap=-L/2+1)                          # wall + USB gap
     # Dedicated MagSafe ring spot: raised pad, recessed pocket for standard
     # 56mm OD / 46mm ID / ~1.2mm ring, glue channels, retention lips.
     m.annulus(0, 6, 31.5, 28.3, -2.0, 0)                              # pad outer wall (pocket OD 56.6)
@@ -102,8 +102,32 @@ def shell():
     m.box(W/2-2, -L/2+12, 3, 4, 4, 4)                                 # loop neck
     return m
 
-def lid(zoff=0.0):
-    m = Mesh(); z = FLOOR + CAV + zoff
+def shell_magsafe_power():
+    """Qi/MagSafe-powered: deeper cavity, receiver-coil pocket centred on the
+    MagSafe ring centre (0,6), wiring channel to regulator bay, heat vents."""
+    m = shell(cav=14.5)
+    m.annulus(0, 6, 24, 21, FLOOR, FLOOR+1.6)          # coil pocket wall (~48mm coil)
+    m.annulus(0, 6, 21, 12, FLOOR, FLOOR+0.6)          # coil pocket floor/ferrite seat
+    m.box(-2, -30, FLOOR, 4, 20, 1.2)                  # wiring channel coil->regulator
+    m.box(18, -42, FLOOR, 16, 22, 2.0)                 # regulator/module bay rails area
+    m.box(18, -42, FLOOR+2.0, 16, 2, 2.0); m.box(18, -22, FLOOR+2.0, 16, 2, 2.0)
+    for i in range(6): m.box(-30+i*11, 34, FLOOR+8, 6, 10, 6.5)  # heat-vent pillars/gaps top
+    return m
+
+def shell_battery():
+    """Battery: thicker cavity, LiPo bay beside/under board area, switch slot
+    on right wall, charger bay at bottom, foam-pad recess."""
+    m = shell(cav=17.5)
+    m.box(-34, -44, FLOOR, 30, 62, 1.0)                # battery bay floor pad (<=30x62 cell)
+    m.box(-34, -44, FLOOR+1.0, 2, 62, 5.0); m.box(-6, -44, FLOOR+1.0, 2, 62, 5.0)  # bay walls
+    m.box(-34, 16, FLOOR+1.0, 30, 2, 5.0)              # bay end stop
+    m.box(16, -44, FLOOR, 18, 24, 2.0)                 # TP4056/IP5306 charger bay
+    m.box(W/2-3, -8, FLOOR+4, 3, 14, 5)                # switch slot surround (right wall)
+    m.box(-2, -46, FLOOR, 4, 10, 1.2)                  # wiring channel battery->charger
+    return m
+
+def lid(zoff=0.0, cav=CAV):
+    m = Mesh(); z = FLOOR + cav + zoff
     # slatted lid: perimeter frame + slats leaving vent gaps
     m.ring_wall(rrect(W, L, R), rrect(W-7, L-7, R-3.5), z, z+LID_T)
     for i in range(7):
@@ -139,3 +163,11 @@ if __name__ == '__main__':
     write_stl(both, 'assembly.stl')
     exp = Mesh(); exp.tris = shell().tris + lid(zoff=18).tris
     write_stl(exp, 'exploded.stl')
+    write_stl(shell_magsafe_power(), 'shell_magsafe_power.stl')
+    write_stl(lid(cav=14.5), 'lid_magsafe_power.stl')
+    both = Mesh(); both.tris = shell_magsafe_power().tris + lid(cav=14.5).tris
+    write_stl(both, 'assembly_magsafe_power.stl')
+    write_stl(shell_battery(), 'shell_battery.stl')
+    write_stl(lid(cav=17.5), 'lid_battery.stl')
+    both = Mesh(); both.tris = shell_battery().tris + lid(cav=17.5).tris
+    write_stl(both, 'assembly_battery.stl')

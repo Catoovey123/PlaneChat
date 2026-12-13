@@ -1,4 +1,4 @@
-solid planechat_shell
+solid shell
  facet normal 0.9969173073768616 0.07845909893512726 0.0
   outer loop
    vertex 38.0 37.0 0.0
@@ -19935,4 +19935,4 @@ solid planechat_shell
    vertex 36.0 -37.0 7.0
   endloop
  endfacet
-endsolid planechat_shell
+endsolid shell

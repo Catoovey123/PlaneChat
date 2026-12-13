@@ -20,14 +20,40 @@ One ESP32 relay can serve multiple nearby web users. Native PlaneChat
 applications can also perform this relay function without additional
 hardware.
 
+## Versions and parts lists
+
+Three versions, each with a full product/parts list (required parts,
+quantities, specs, approximate cost, where each part is used) in
+[`BOM.md`](BOM.md):
+
+1. **Base (USB powered)** — `shell.stl` + `lid.stl`, ~20.5 mm thick,
+   roughly A$20–45.
+2. **MagSafe-powered** — `shell_magsafe_power.stl` +
+   `lid_magsafe_power.stl`, ~24.5 mm. A Qi receiver coil in the case
+   harvests power from a MagSafe puck/Qi pad. It is powered by the
+   charger, not by the phone (iPhones do not reverse-charge
+   accessories), and it does not charge the phone.
+3. **Battery powered** — `shell_battery.stl` + `lid_battery.stl`,
+   ~27.5 mm, internal LiPo with charger/boost board and switch,
+   roughly 6–16 hours per charge depending on cell size. Read the
+   battery safety notes in `BOM.md` before building.
+
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| [`shell.stl`](shell.stl) | Main case body; print this file |
-| [`lid.stl`](lid.stl) | Snap-on lid; print this file |
-| [`assembly.stl`](assembly.stl) | Assembled model for viewing only |
+| [`BOM.md`](BOM.md) | Product/parts list for all three versions |
+| [`shell.stl`](shell.stl) | Base case body; print this file |
+| [`lid.stl`](lid.stl) | Base snap-on lid; print this file |
+| [`shell_magsafe_power.stl`](shell_magsafe_power.stl) | MagSafe-powered shell (coil pocket, wiring channel, regulator bay, heat vents) |
+| [`lid_magsafe_power.stl`](lid_magsafe_power.stl) | MagSafe-powered lid |
+| [`shell_battery.stl`](shell_battery.stl) | Battery shell (battery bay, charger bay, switch slot) |
+| [`lid_battery.stl`](lid_battery.stl) | Battery lid |
+| [`assembly.stl`](assembly.stl) | Assembled base model for viewing only |
+| [`assembly_magsafe_power.stl`](assembly_magsafe_power.stl) | Assembled MagSafe-powered model for viewing only |
+| [`assembly_battery.stl`](assembly_battery.stl) | Assembled battery model for viewing only |
 | [`exploded.stl`](exploded.stl) | Exploded model for viewing only |
+| [`generate_preview.py`](generate_preview.py) | Preview render script |
 | [`planechat_magsafe_esp32.scad`](planechat_magsafe_esp32.scad) | Parametric OpenSCAD source |
 | [`generate_stl.py`](generate_stl.py) | STL generation script |
 | [`test_stl.py`](test_stl.py) | STL validation script |
@@ -136,8 +162,9 @@ Print `shell.stl` and `lid.stl`. Do not print `assembly.stl` or
     [`../esp32-relay/`](../esp32-relay/README.md).
 13. Power the ESP32 through USB-C.
 
-The design does not include a battery. A battery must not be added
-without a suitable charging and protection circuit.
+The base design does not include a battery. For battery power use the
+battery version in [`BOM.md`](BOM.md), which includes a charger and
+protection circuit; never add a bare cell without one.
 
 ## Operating instructions
 

@@ -1,4 +1,4 @@
-solid planechat_lid
+solid lid
  facet normal 0.9969173073768616 0.07845909893512726 0.0
   outer loop
    vertex 38.0 37.0 12.5
@@ -7783,4 +7783,4 @@ solid planechat_lid
    vertex 17.0 29.612937927246094 14.996329307556152
   endloop
  endfacet
-endsolid planechat_lid
+endsolid lid

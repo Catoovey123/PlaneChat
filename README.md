@@ -429,6 +429,11 @@ includes:
 - Antenna clearance and an optional antenna housing channel
 - Printable `shell.stl` and `lid.stl` files
 - Parametric OpenSCAD source
+- Three versions with full product/parts lists in
+  [`hardware/magsafe-esp32/BOM.md`](hardware/magsafe-esp32/BOM.md):
+  base USB-powered, MagSafe-powered (Qi receiver coil powered by a
+  MagSafe puck/Qi pad, not by the phone), and battery-powered
+  (internal LiPo, charger/boost board, switch)
 
 Print `shell.stl` and `lid.stl`. The assembly and exploded STL files are
 for viewing only.

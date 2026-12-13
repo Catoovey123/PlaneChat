@@ -78,3 +78,28 @@ if(part=="shell"||part=="all"||part=="exploded"){ shell(); magsafe_pad(); rails(
 if(part=="lid") lid();
 if(part=="all") translate([0,0,floor_t+cavity_depth]) lid();
 if(part=="exploded") translate([0,0,floor_t+cavity_depth+18]) lid();
+
+// ---- Variants: variant = "base" | "magsafe_power" | "battery" ----
+variant = "base";
+coil_d = 48; coil_t = 2.0;            // Qi receiver coil, centred on ring centre y=6
+battery_w = 30; battery_l = 62; battery_t = 8;  // max LiPo cell, measure yours
+module variant_features() {
+  if (variant == "magsafe_power") {
+    // coil pocket + ferrite seat, wiring channel, regulator bay, heat vents
+    translate([0,6,floor_t]) difference(){ cylinder(d=coil_d,h=1.6); cylinder(d=coil_d-6,h=1.8); }
+    translate([-2,-30,floor_t]) cube([4,20,1.2]);          // wiring channel
+    translate([18,-42,floor_t]) cube([16,22,2]);           // regulator bay
+    for(i=[0:5]) translate([-30+i*11,34,floor_t+8]) cube([6,10,6.5]); // vent pillars
+  }
+  if (variant == "battery") {
+    translate([-34,-44,floor_t]) cube([battery_w,battery_l,1]); // battery bay pad
+    translate([-34,-44,floor_t+1]) cube([2,battery_l,5]);
+    translate([-6,-44,floor_t+1]) cube([2,battery_l,5]);
+    translate([16,-44,floor_t]) cube([18,24,2]);           // charger bay TP4056/IP5306
+    translate([outer_w/2-3,-8,floor_t+4]) cube([3,14,5]);  // switch slot surround
+    translate([-2,-46,floor_t]) cube([4,10,1.2]);          // wiring channel
+  }
+}
+// Cavity depth by variant: base 10.5, magsafe_power 14.5, battery 17.5
+// (set cavity_depth accordingly; generate_stl.py emits all three STL sets)
+variant_features();
