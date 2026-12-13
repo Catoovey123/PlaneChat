@@ -1,117 +1,510 @@
 # PlaneChat
 
-Offline Bluetooth chat for planes and anywhere without internet.
-No server, no accounts, no extra hardware needed. Native apps chat
-phone-to-phone over BLE (peripheral + central at once), queue
-encrypted when out of range, flush on reconnect.
+PlaneChat is an offline Bluetooth chat application for planes and other
+places without internet access. Nearby devices exchange text messages
+directly over Bluetooth Low Energy (BLE). PlaneChat requires no server,
+no account, and no internet connection.
 
-- **Native apps (primary)** — [`apps/ios`](apps/ios/README.md),
-  [`apps/mac`](apps/mac/README.md),
-  [`apps/android`](apps/android/README.md),
-  [`apps/windows`](apps/windows/README.md): each advertises and
-  scans at the same time, so two phones/computers talk directly.
-  A native app can also relay for a web page (below).
-- **Web app (secondary)** — [`apps/web/planechat.html`](apps/web/planechat.html)
-  is the whole app in one file (no external requests). Host it over
-  https and open in **Bluefy** on iPhone/iPad or Chrome/Edge on
-  desktop/Android. Source in [`apps/web/`](apps/web/README.md);
-  [`web/`](web/) is a synced mirror. PWA + Vercel deploy drop
-  included.
-- **Protocol** — [`docs/PROTOCOL.md`](docs/PROTOCOL.md) is the
-  contract every implementation (native apps in `apps/`, web)
-  must match. Reference codecs in [`shared/`](shared/README.md).
-  Optional: one ESP32 relay in a MagSafe case ([`hardware/`](hardware/magsafe-esp32/README.md)) can serve web/Bluefy users; native apps need no hardware.
+Native applications are the primary implementation. Each native app acts
+as both a BLE peripheral and a BLE central, allowing two phones or
+computers to discover each other and communicate directly. A web version
+is also provided for browsers that support Web Bluetooth.
 
-## Honest limits first
+## Features
 
-- A web page is a BLE **central only**: it connects out, it cannot
-  advertise. Two phones running only the web app cannot see each
-  other — the web page connects to a nearby **native PlaneChat
-  app** (peripheral), which can relay to other nearby devices.
-  Native-to-native is direct phone-to-phone where the OS allows.
-- iOS Safari has **no Web Bluetooth**. On iPhone/iPad use Bluefy
-  ([docs/BLUEFY.md](docs/BLUEFY.md)).
-- Keep the page in the foreground; iOS suspends background pages.
-  Queued messages are encrypted on-device and flush on reconnect.
-- Identity is self-asserted; messages are not end-to-end encrypted
-  over the air; a relay sees plaintext. Private mode (below) is a
-  gate, not encryption. [docs/SECURITY.md](docs/SECURITY.md).
+- Direct device-to-device text messaging over Bluetooth Low Energy
+- Native applications for iOS, macOS, Android, and Windows
+- Web application for Bluefy on iPhone/iPad and Chrome or Edge on
+  desktop and Android
+- Nearby passenger discovery
+- Store-and-forward relay through nearby native apps
+- Encrypted on-device storage for chats, drafts, identity, known peers,
+  and queued messages
+- Automatic message queueing when a peer is out of range, with delivery
+  attempted again after reconnection
+- Delivery receipts that distinguish peer acknowledgement from storage at
+  a relay
+- Optional private mode requiring a 5-digit key before another person can
+  message the user
+- Photo and video handoff through AirDrop on Apple platforms, Nearby
+  Share on Android, and Windows sharing on Windows
+- Optional ESP32 relay in a 3D-printed MagSafe case for web and Bluefy
+  users
 
-## Private mode
+## Platforms
 
-Turn on **Private mode** and people need your **5-digit key** to
-message you. Share the code (`PLANECHAT1:<peerId>:<key>` — also the
-exact text a QR code should encode), rotate the key any time, wrong
-keys are rate-limited with a cooldown. The key is never sent:
-senders prove knowledge via PBKDF2 + challenge proof
-([protocol](docs/PROTOCOL.md#private-mode-5-digit-key-gate)).
+| Platform | Implementation | Notes |
+| --- | --- | --- |
+| iOS | SwiftUI and CoreBluetooth | Direct phone-to-phone communication; AirDrop media handoff |
+| macOS | SwiftUI and CoreBluetooth | Direct device-to-device communication; AirDrop media handoff |
+| Android | Kotlin | Direct phone-to-phone communication; Nearby Share media handoff |
+| Windows | C# and WinForms | Direct device-to-device communication; Windows sharing media handoff |
+| Web | HTML, CSS, and JavaScript | Web Bluetooth central; connects to a native app or optional ESP32 relay |
 
-Honest limit: 5 digits is a convenience gate against random nearby
-strangers, not strong crypto.
+Native applications do not require additional hardware. The web version
+cannot advertise itself over Bluetooth, so it must connect to a nearby
+native PlaneChat app or to the optional ESP32 relay.
 
-## Photos & videos: AirDrop handoff
+## How it works
 
-Tap **＋**, choose a photo/video: on iPhone/iPad/Mac PlaneChat
-runs your **“PlaneChat AirDrop” Shortcut**
-(`shortcuts://run-shortcut?name=PlaneChat%20AirDrop`) or opens
-the share sheet with the exact file for AirDrop; Android/Windows
-use Nearby Share / share sheet (not AirDrop, labelled as such).
-An in-chat placeholder notes the handoff — PlaneChat can't
-confirm receipt. One-time Shortcut setup:
-[docs/AIRDROP.md](docs/AIRDROP.md).
+1. Each native app advertises the PlaneChat BLE service.
+2. Each native app also scans for other devices advertising that service.
+3. Connected devices exchange identity information using the PlaneChat
+   protocol.
+4. Messages are sent directly when possible.
+5. If the recipient is not directly reachable, a nearby native app may
+   store and forward the message.
+6. Messages that cannot be sent are stored in an encrypted on-device
+   queue and retried when a suitable connection becomes available.
 
-## Nearby discovery
+The wire protocol is documented in
+[`docs/PROTOCOL.md`](docs/PROTOCOL.md). Reference implementations and
+shared test vectors are in [`shared/`](shared/README.md).
 
-Tap **Find nearby PlaneChat app** and pick from the browser's
-service-filtered device list. Once connected to a relay, other
-phones connected to it appear via its directory. Previously paired
-devices get a reconnect shortcut where the browser supports it
-(Chrome does; Bluefy may not). A web page cannot scan silently —
-discovery always goes through the picker.
+## Tutorial
 
-## Quick start
+### 1. Choose an installation method
 
-1. Both people open the native PlaneChat app nearby — they
-   discover each other and chat phone-to-phone. Wi-Fi/data can
-   be off (Bluetooth on, app in foreground).
-2. Web instead? Host `apps/web/planechat.html` over https (or
-   deploy `apps/web/deploy/` to Vercel), open in Bluefy/Chrome,
-   tap **Find nearby PlaneChat app** and pick the other person's
-   native app. "Stored at relay" means their phone hasn't acked
-   yet — the receipt says so honestly.
+PlaneChat is currently distributed as source code. No prebuilt binaries
+are included in this repository.
+
+#### iOS
+
+Requirements:
+
+- A Mac with Xcode
+- XcodeGen
+
+Build and test:
 
 ```sh
-npm run build          # single file + deploy drop + web/ mirror
-npm run serve          # local dev at http://localhost:8000
-npm test               # JS + Python
-npm run test:cpp       # C++ codec host test
+cd apps/ios
+./scripts/build.sh
+./scripts/test.sh
 ```
 
-## Layout
+`project.yml` defines the Xcode project. `Package.swift` can also be
+used to build the core and application target with Swift Package Manager
+on a Mac.
 
+See [`apps/ios/README.md`](apps/ios/README.md) for platform details.
+
+#### macOS
+
+Requirements:
+
+- A Mac with the Swift toolchain
+
+Build and test:
+
+```sh
+cd apps/mac
+./scripts/build.sh
+./scripts/test.sh
 ```
-apps/ios|mac|android|windows/   native apps (primary, phone-to-phone)
-apps/web/     web app source + planechat.html + deploy/ (secondary)
-web/          synced mirror of apps/web
-shared/       protocol codecs (JS/Python/C++) + test vectors
-docs/         PROTOCOL · BLUEFY · AIRDROP · SECURITY · BUILDING · ci/
-hardware/     optional ESP32 relay + MagSafe case (web/Bluefy option)
-tests/        JS + Python + C++ tests
+
+The build script assembles `PlaneChat.app` and applies an ad-hoc
+signature.
+
+See [`apps/mac/README.md`](apps/mac/README.md) for platform details.
+
+#### Android
+
+Requirements:
+
+- JDK 17
+- Android SDK
+- Android SDK Platform 34
+
+Build the debug APK and run unit tests:
+
+```sh
+cd apps/android
+./build-apk.sh
 ```
 
-## MagSafe ESP32 case (optional, for web/Bluefy)
+The resulting APK can be installed on an Android device using Android
+Studio or `adb`.
 
-One ESP32 in a 3D-printed MagSafe case can relay for web/Bluefy users;
-native apps need no hardware. Dedicated recessed pocket for a standard
-**56 mm MagSafe ring** (glue channels, retention lips, alignment slot),
-antenna housing in the lid.
+See [`apps/android/README.md`](apps/android/README.md) for platform
+details.
 
-- Print: [`hardware/magsafe-esp32/shell.stl`](hardware/magsafe-esp32/shell.stl)
-  + [`lid.stl`](hardware/magsafe-esp32/lid.stl)
-- Source/instructions: [`hardware/magsafe-esp32/`](hardware/magsafe-esp32/README.md)
-  (OpenSCAD parametric, print settings, assembly)
-- Firmware: [`hardware/esp32-relay/`](hardware/esp32-relay/README.md)
+#### Windows
+
+Requirements:
+
+- Windows 10 version 2004 or later, or Windows 11
+- .NET 8 SDK
+
+Build from PowerShell:
+
+```powershell
+cd apps\windows
+.\build.ps1
+```
+
+Build a self-contained single-file executable:
+
+```powershell
+.\build.ps1 -SingleFile
+```
+
+Run the built-in protocol and private-key checks:
+
+```powershell
+.\build.ps1 -SelfTest
+```
+
+See [`apps/windows/README.md`](apps/windows/README.md) for platform
+details.
+
+#### Web
+
+The web application is available as a single self-contained file:
+
+[`apps/web/planechat.html`](apps/web/planechat.html)
+
+For Web Bluetooth, the page must be served over HTTPS or from
+`localhost`. A deployable copy is provided in `apps/web/deploy/`.
+
+Run the web version locally from the repository root:
+
+```sh
+npm run serve
+```
+
+Then open:
+
+```text
+http://localhost:8000
+```
+
+Build the single-file release, deployment drop, checksums, and web
+mirror:
+
+```sh
+npm run build
+```
+
+Browser requirements:
+
+- iPhone and iPad: Bluefy
+- Desktop and Android: Chrome or Edge
+- Safari does not support Web Bluetooth and cannot be used for PlaneChat
+  messaging
+
+See [`apps/web/README.md`](apps/web/README.md) and
+[`docs/BLUEFY.md`](docs/BLUEFY.md) for details.
+
+### 2. Start a first chat
+
+#### Native app to native app
+
+1. Install PlaneChat on both devices.
+2. Turn Bluetooth on for both devices.
+3. Open PlaneChat on both devices and keep it in the foreground.
+4. Grant Bluetooth permissions when requested.
+5. Wait for the other passenger to appear in the nearby list.
+6. Select the passenger and send a message.
+
+Wi-Fi and mobile data may be turned off. Bluetooth must remain on, and
+airline instructions for Bluetooth use must be followed.
+
+#### Web app to native app
+
+1. Open the native PlaneChat app on the other person's device.
+2. Open the HTTPS PlaneChat web address in Bluefy, Chrome, or Edge.
+3. Allow Bluetooth access when the browser requests it.
+4. Select **Find nearby PlaneChat app**.
+5. Choose the native app from the browser's device picker.
+6. Wait for the connection confirmation.
+7. Select a nearby passenger and send a message.
+
+Two devices running only the web version cannot discover each other
+because a web page cannot advertise over Bluetooth.
+
+### 3. Understand message status
+
+PlaneChat reports the state of each message:
+
+- **Queued:** the message is stored encrypted on the sending device and
+  has not yet been transmitted successfully.
+- **Stored at relay:** a nearby native app or relay has accepted the
+  message for forwarding, but the recipient's device has not acknowledged
+  it.
+- **Delivered:** the recipient's device has acknowledged the message.
+- **Private-mode rejected:** the recipient requires a 5-digit key and the
+  sender did not provide a valid proof.
+
+A message stored at a relay is not reported as delivered.
+
+### 4. Use private mode
+
+Private mode prevents other PlaneChat users from messaging an account
+unless they know its 5-digit key.
+
+#### Enable private mode
+
+1. Open PlaneChat settings.
+2. Enable **Private mode** or **Require my key**.
+3. Set a 5-digit key.
+4. Share the key or share code in person with the people who are allowed
+   to send messages.
+
+The share-code format is:
+
+```text
+PLANECHAT1:<peerId>:<5-digit-key>
+```
+
+The share code contains the key and must be treated as private
+information.
+
+#### Message a person using private mode
+
+1. Obtain the person's 5-digit key or complete share code.
+2. Enter it in PlaneChat when prompted, or save it under private-mode
+   settings.
+3. Send the message normally.
+
+The key itself is not transmitted. PlaneChat stores a verifier and sends
+a cryptographic proof for each message. Five incorrect attempts trigger
+a 60-second cooldown.
+
+#### Rotate the key
+
+Change the key in settings to invalidate the previous key. Existing
+share codes containing the old key will no longer work. Share the new
+code only with people who should retain access.
+
+Private mode is an access gate against nearby strangers. A 5-digit key
+has 100,000 possible combinations and is not a substitute for strong
+encryption or identity verification.
+
+### 5. Send a photo or video
+
+PlaneChat text messages travel over Bluetooth. Photos and videos are
+transferred using the operating system's nearby-sharing system because
+Bluetooth Low Energy is not suitable for large media files.
+
+#### iPhone, iPad, and Mac
+
+1. Open a conversation.
+2. Select the attachment button.
+3. Choose a photo or video.
+4. Select **Share sheet (AirDrop)** and choose the recipient in AirDrop,
+   or select **AirDrop via Shortcut** if the PlaneChat AirDrop Shortcut
+   has been configured.
+
+The share-sheet method transfers the selected file directly. The
+Shortcut method starts a Shortcut named **PlaneChat AirDrop**. Because a
+Shortcut URL cannot carry the selected file, the Shortcut asks the user
+to select the photo or video again.
+
+One-time Shortcut setup is documented in
+[`docs/AIRDROP.md`](docs/AIRDROP.md).
+
+#### Android
+
+1. Open a conversation.
+2. Select the attachment button.
+3. Choose a photo or video.
+4. Select **Nearby Share / share sheet** and choose the recipient or
+   application.
+
+Android does not support AirDrop.
+
+#### Windows
+
+1. Open a conversation.
+2. Select **Attach**.
+3. Choose a photo or video.
+4. In File Explorer, use **Share > Nearby sharing** and choose the
+   recipient.
+
+Windows does not support AirDrop.
+
+PlaneChat records a local placeholder after a media handoff. It cannot
+confirm that the recipient accepted the file.
+
+### 6. Use the optional ESP32 relay
+
+The ESP32 relay is optional. Native applications do not require it.
+
+One ESP32 can act as a Bluetooth peripheral for nearby web and Bluefy
+users. This is useful when no participant is running a native PlaneChat
+app that can relay web traffic.
+
+To use the relay:
+
+1. Flash the firmware in
+   [`hardware/esp32-relay/`](hardware/esp32-relay/README.md).
+2. Power the ESP32 through USB-C.
+3. Open PlaneChat in Bluefy, Chrome, or Edge.
+4. Select **Find nearby PlaneChat app**.
+5. Choose **PlaneChat Relay** from the device picker.
+
+A 3D-printed MagSafe case for the ESP32 is provided in
+[`hardware/magsafe-esp32/`](hardware/magsafe-esp32/README.md). The case
+includes:
+
+- A recessed pocket for a standard 56 mm MagSafe ring
+- Glue channels and retention lips for the ring
+- An alignment-magnet slot
+- A USB-C cutout
+- Ventilation slots
+- Antenna clearance and an optional antenna housing channel
+- Printable `shell.stl` and `lid.stl` files
+- Parametric OpenSCAD source
+
+Print `shell.stl` and `lid.stl`. The assembly and exploded STL files are
+for viewing only.
+
+## Development
+
+### Repository structure
+
+```text
+apps/
+  android/    Native Android application
+  ios/        Native iOS application
+  mac/        Native macOS application
+  web/        Web application source, single-file build, and deploy drop
+  windows/    Native Windows application
+docs/         Protocol, Bluefy, AirDrop, security, building, and CI docs
+hardware/     Optional ESP32 relay firmware and MagSafe case
+shared/       Reference protocol implementations and test vectors
+tests/        JavaScript, Python, and C++ tests
+web/          Generated mirror of apps/web
+```
+
+Generated files in `web/`, `apps/web/deploy/`, and
+`apps/web/planechat.html` should not be edited directly. Edit the web
+source in `apps/web/` and run the build command.
+
+### Tests
+
+Run JavaScript syntax checks:
+
+```sh
+npm run check
+```
+
+Run JavaScript and Python tests:
+
+```sh
+npm test
+```
+
+Run the C++ protocol test:
+
+```sh
+npm run test:cpp
+```
+
+Bluetooth behaviour is tested against a mock GATT peripheral using the
+PlaneChat protocol. Physical phone-to-phone testing requires two devices
+running the native applications.
+
+### Continuous integration
+
+CI templates are provided in [`docs/ci/`](docs/ci/README.md). They are
+not active by default. To enable the GitHub Actions template:
+
+```sh
+mkdir -p .github/workflows
+cp docs/ci/github-actions.yml.example .github/workflows/ci.yml
+```
+
+## Troubleshooting
+
+### No nearby passengers appear
+
+- Confirm Bluetooth is enabled on both devices.
+- Keep PlaneChat open in the foreground.
+- Grant Bluetooth scanning, advertising, and connection permissions.
+- Move the devices closer together.
+- Confirm that both devices are running PlaneChat.
+- For the web version, confirm that a native app or ESP32 relay is
+  nearby and advertising.
+
+### The web version reports that Web Bluetooth is unavailable
+
+- On iPhone or iPad, open the page in Bluefy rather than Safari.
+- On desktop or Android, use Chrome or Edge.
+- Serve the page over HTTPS or `localhost`.
+- Confirm that Bluetooth is enabled.
+
+### A private-mode message is rejected
+
+- Confirm that the 5-digit key is correct.
+- Ask whether the recipient has rotated the key.
+- Wait for the cooldown to finish after repeated incorrect attempts.
+- Enter the complete share code if the peer identifier does not match.
+
+### Messages remain queued
+
+- Keep PlaneChat in the foreground.
+- Move within Bluetooth range of the recipient, a native relay app, or
+  the ESP32 relay.
+- Reconnect through the device picker if the browser does not restore
+  the connection automatically.
+- Confirm that the recipient's app is open.
+
+### AirDrop does not appear
+
+- Confirm Wi-Fi and Bluetooth are enabled.
+- Keep both devices awake and nearby.
+- Check the recipient's AirDrop receiving setting.
+- Use the share-sheet method if the Shortcut method does not start.
+- Confirm that the Shortcut is named exactly **PlaneChat AirDrop**.
+
+### Data disappears after browser storage is cleared
+
+Web chats, queued messages, identity information, and encryption keys are
+stored in browser storage. Clearing site data deletes the encrypted data
+and its key. PlaneChat has no server copy from which the data can be
+restored.
+
+## Limitations and security
+
+PlaneChat is designed for nearby, casual communication. It is not a
+replacement for a secure messaging application.
+
+- Identity is self-asserted. A nearby user can claim another name or
+  peer identifier.
+- Messages are not end-to-end encrypted over Bluetooth.
+- A relay can read messages that it forwards.
+- Bluetooth metadata, including names, peer identifiers, timing, and
+  message sizes, may be visible to nearby scanners.
+- Private mode uses a 5-digit key and is a convenience gate, not strong
+  authentication.
+- The web version is a Bluetooth central only and cannot advertise.
+- iOS may suspend the web version when it is not in the foreground.
+- Native applications must remain open for reliable discovery and
+  relaying.
+- Media handoff receipt cannot be confirmed by PlaneChat.
+- The ESP32 firmware and MagSafe case are prototypes and have not been
+  validated as a finished hardware product.
+
+Local application data is encrypted at rest. The security model is
+documented in [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Documentation
+
+- [Protocol](docs/PROTOCOL.md)
+- [Building, testing, deploying, and CI](docs/BUILDING.md)
+- [Bluefy instructions](docs/BLUEFY.md)
+- [AirDrop Shortcut setup](docs/AIRDROP.md)
+- [Security model](docs/SECURITY.md)
+- [iOS application](apps/ios/README.md)
+- [macOS application](apps/mac/README.md)
+- [Android application](apps/android/README.md)
+- [Windows application](apps/windows/README.md)
+- [Web application](apps/web/README.md)
+- [ESP32 relay](hardware/esp32-relay/README.md)
+- [MagSafe ESP32 case](hardware/magsafe-esp32/README.md)
 
 ## Licence
 
-MIT — [LICENSE](LICENSE), copyright (c) 2026 Caspar.
+PlaneChat is licensed under the MIT Licence. See [`LICENSE`](LICENSE).
