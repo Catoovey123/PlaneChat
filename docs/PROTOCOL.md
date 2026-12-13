@@ -21,8 +21,9 @@ Bluetooth Low Energy only, no server, no accounts.
   Bluetooth cannot advertise, in any browser. iOS Safari has no Web
   Bluetooth at all.
 - A **peripheral** advertises the PlaneChat service and accepts
-  centrals: a native PlaneChat app, or optionally one ESP32
-  relay (`hardware/esp32-relay/`, frame passthrough) for web users.
+  centrals: a native PlaneChat app, or optionally one hardware
+  relay (ESP32 `hardware/esp32-relay/`, Raspberry Pi
+  `hardware/pi-relay/`) for web users. See "Hardware relays".
 - **Native apps are primary**: peripheral + central at once, so
   two phones talk directly phone-to-phone where the OS allows.
 - The web app is secondary: a web page connects out to a nearby
@@ -151,8 +152,8 @@ Rules:
   `auth`, dedupe `(from.peerId, id)`. Store-and-forward bounds
   (reference): 100/peer, 1-hour TTL, oldest dropped past
   cap, counted in stats — never silent.
-- Caps: `chat ack nack crc32 relay private directory`. Unknown caps
-  are ignored.
+- Caps: `chat ack nack crc32 relay private directory typing`.
+  Unknown caps are ignored.
 
 ## Private mode: 5-digit key gate
 
@@ -186,6 +187,59 @@ convenience gate against random nearby strangers, **not strong
 crypto**: captured salt+challenge+proof can be brute-forced offline
 (PBKDF2 only slows it), and identity remains self-asserted. See
 [SECURITY.md](SECURITY.md).
+
+## Hardware relays (ESP32 / Raspberry Pi)
+
+Optional infrastructure so web/Bluefy users (central-only) can reach
+each other without a native app in range. A native app relaying is
+still the no-extra-hardware path; hardware changes nothing about
+the wire format above.
+
+- **Identity:** both advertise local name `PlaneChat Relay` (pickers
+  filter on service UUID + that name) and hello/welcome with
+  `name:"PlaneChat Relay"`, caps including `relay` + `directory`,
+  `app:"planechat-esp32-relay"` / `"planechat-pi-relay"`, and
+  `peerId:"esp32-relay-<suffix>"` / `"pi-relay-<suffix>"` (stable
+  per device: ESP32 MAC suffix, Pi machine-id hash).
+- **Not a person:** clients must not list a hardware relay in
+  Nearby/conversations or offer to message it. People connected to
+  it appear via its `directory`; chat to them is addressed to their
+  peerId and routed/stored by the relay as usual. Chat addressed to
+  the relay's own peerId is dropped locally by the relay (ACK `0`,
+  nobody reads it) — UIs simply never offer it.
+- **Behaviour parity:** hello/welcome + directory, routing with
+  hops/dedupe, store-and-forward, ACK `0/1/2/3`, NACK resend,
+  ping/pong, private-destination early ACK `3` when `auth` is
+  absent. Typing frames are dropped whole (never relayed, stored
+  or ACKed). When a central joins/leaves, the relay pushes a fresh
+  `hello` (new directory snapshot) to the other identified centrals;
+  clients answer `welcome` as usual.
+- **Bounds:** Pi uses the reference bounds (100 stored/peer, 1-hour
+  TTL, 64 KiB envelopes). ESP32 is bounded-memory: ≤ 4 centrals,
+  envelopes ≤ 20 KiB (a 4000-char chat still fits), ≤ 16 stored per
+  peer / 32 total, 1-hour TTL; drops past cap are counted in stats
+  and the sender was already told ACK `2` (stored, not delivered),
+  never ACK `0`. `maxFrame` in its hello is the per-connection ATT
+  payload (MTU − 3, clamped 20–512); it re-hellos when MTU changes.
+- **Private relay:** the Pi relay can require the 5-digit key
+  itself (AUTH / per-message proof, same gate rules); the ESP32
+  relay is open (anyone in range may use it). Either way a private
+  *person* behind the relay still verifies their own proofs; the
+  relay cannot.
+- **Notify targeting:** ESP32 (NimBLE) notifies each central
+  individually. The Pi relay uses the BlueZ D-Bus GATT server,
+  whose notifications broadcast to all subscribed centrals, so
+  clients on a hardware-relay link must drop chat/auth addressed to
+  someone else **without ACKing or re-relaying it** (broadcast
+  spill), skip their own peerId in `directory`, and ignore `auth`
+  whose `for` is not them. A broadcast relay must allocate outbound
+  messageIds from one global space (not per central), or frames for
+  different centrals collide in every reassembler. Residual Pi limit: a broadcast ACK can
+  settle another central's in-flight message if both chose the
+  same messageId at the same moment — the message itself is still
+  routed/stored, but that sender's receipt may say Delivered early.
+- Chat text is plaintext inside the relay, like any relay. Follow
+  airline/crew instructions on Bluetooth use.
 
 ## Security summary
 

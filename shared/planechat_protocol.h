@@ -30,7 +30,21 @@ constexpr int MAX_HOPS = 4;
 enum Type : uint8_t {
   HELLO = 1, WELCOME = 2, CHAT = 3, ACK = 4, NACK = 5,
   PING = 6, PONG = 7, BYE = 8, AUTH = 9, AUTH_RESULT = 10,
+  TYPING = 11,
 };
+
+// Hardware relays (ESP32 / Raspberry Pi): advertised local name and
+// hello app ids. Infrastructure, not a person (docs/PROTOCOL.md).
+constexpr const char* RELAY_DEVICE_NAME = "PlaneChat Relay";
+constexpr const char* ESP32_RELAY_APP = "planechat-esp32-relay";
+constexpr const char* PI_RELAY_APP = "planechat-pi-relay";
+inline bool isHardwareRelayApp(const std::string& app) {
+  return app == ESP32_RELAY_APP || app == PI_RELAY_APP;
+}
+inline bool isHardwareRelayPeerId(const std::string& peerId) {
+  return peerId.rfind("esp32-relay-", 0) == 0 ||
+         peerId.rfind("pi-relay-", 0) == 0;
+}
 enum AckStatus : uint8_t {
   ACK_OK = 0, ACK_MALFORMED = 1, ACK_STORED_AT_RELAY = 2,
   ACK_PRIVATE_REJECTED = 3,
@@ -102,7 +116,7 @@ inline std::vector<uint8_t> encodeFrame(uint8_t type, uint32_t messageId,
                                         const uint8_t* payload, size_t len,
                                         uint16_t seq = 0, uint16_t total = 1,
                                         bool relayed = false) {
-  if (type < HELLO || type > AUTH_RESULT || messageId == 0) return {};
+  if (type < HELLO || type > TYPING || messageId == 0) return {};
   if (total < 1 || total > MAX_CHUNKS || seq >= total) return {};
   if (HEADER_BYTES + len + CRC_BYTES > MAX_FRAME_BYTES) return {};
   std::vector<uint8_t> f(HEADER_BYTES + len + CRC_BYTES);
@@ -144,7 +158,7 @@ inline DecodeResult decodeFrame(const uint8_t* data, size_t len) {
   uint8_t version = data[1] >> 4;
   uint8_t type = data[1] & 0x0F;
   if (version != VERSION) return fail("bad version");
-  if (type < HELLO || type > AUTH_RESULT) return fail("unknown frame type");
+  if (type < HELLO || type > TYPING) return fail("unknown frame type");
   uint32_t messageId = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) |
                        ((uint32_t)data[6] << 8) | data[7];
   uint16_t seq = (uint16_t)((data[8] << 8) | data[9]);

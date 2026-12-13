@@ -44,6 +44,17 @@ namespace PlaneChat.Protocol
         public const int MaxTextChars = 4000;
         public const int MaxHops = 4;
         public const string AppTag = "planechat-windows";
+        // Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md):
+        // advertised local name + hello app ids. Infrastructure,
+        // not a person: never listed in Nearby/conversations.
+        public const string RelayDeviceName = "PlaneChat Relay";
+        public static readonly string[] HardwareRelayApps =
+            { "planechat-esp32-relay", "planechat-pi-relay" };
+        public static bool IsHardwareRelay(string app, string peerId) =>
+            (app != null && Array.IndexOf(HardwareRelayApps, app) >= 0) ||
+            (peerId != null &&
+                (peerId.StartsWith("esp32-relay-") ||
+                 peerId.StartsWith("pi-relay-")));
         public static readonly string[] Caps =
             { "chat", "ack", "nack", "crc32", "relay", "private", "directory", "typing" };
 

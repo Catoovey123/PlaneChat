@@ -127,3 +127,16 @@ Written fresh for PlaneChat. **Not compiled**: authored on Linux with no
 Swift/Xcode toolchain, so expect to fix small compile errors on first
 build on a Mac. Core logic is covered by `Tests/PlaneChatCoreTests`,
 including the shared protocol test vectors.
+
+## Bluetooth relay (ESP32 / Raspberry Pi, optional)
+
+Settings (behind the avatar) has a **Bluetooth relay** section with
+status, **Connect to relay** and instructions. Power an ESP32
+(`../../hardware/esp32-relay/`) or Raspberry Pi
+(`../../hardware/pi-relay/`) relay — it advertises as
+**PlaneChat Relay** — and this app connects automatically; people
+connected to the relay appear in Nearby (tap a person, not the
+relay, which is never listed as a conversation). Mainly for web/
+Bluefy users who cannot advertise; native apps need no hardware.
+"Stored at relay" means the relay is holding the message, not that
+it is on their phone. Messages are plaintext inside the relay.

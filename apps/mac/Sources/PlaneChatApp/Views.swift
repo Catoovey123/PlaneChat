@@ -2283,6 +2283,15 @@ struct SettingsView: View {
                     Text("No pairing code: nearby PlaneChat devices find and connect to each other automatically over Bluetooth LE. Keep the app open on both devices — a locked phone may disappear from Nearby.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Bluetooth relay") {
+                    LabeledContent("Status", value: model.relayStatus)
+                    Button("Connect to relay") {
+                        model.connectRelay()
+                    }
+                    .frame(minHeight: Theme.tap)
+                    Text("Optional ESP32 / Raspberry Pi relay, so web users can reach each other without a native app nearby. Power the relay — it advertises as PlaneChat Relay — then tap Connect to relay; this app connects automatically and people on the relay appear in Nearby. Tap a person, not the relay. “Stored at relay” means the relay is holding the message; it is not on their phone yet. Messages are plaintext inside the relay. Follow airline and crew instructions on Bluetooth.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Privacy") {
                     LabeledContent("Status",
                                    value: model.profile.privateMode

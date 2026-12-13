@@ -450,7 +450,7 @@ apps/
   web/        Web application source, single-file build, and deploy drop
   windows/    Native Windows application
 docs/         Protocol, Bluefy, AirDrop, security, building, and CI docs
-hardware/     Optional ESP32 relay firmware and MagSafe case
+hardware/     Optional ESP32/Pi relays and case family (see hardware/README.md)
 shared/       Reference protocol implementations and test vectors
 tests/        JavaScript, Python, and C++ tests
 ```
@@ -585,7 +585,14 @@ documented in [`docs/SECURITY.md`](docs/SECURITY.md).
 - [Windows application](apps/windows/README.md)
 - [Web application](apps/web/README.md)
 - [ESP32 relay](hardware/esp32-relay/README.md)
+- [Hardware overview](hardware/README.md)
 - [MagSafe ESP32 case](hardware/magsafe-esp32/README.md)
+- [ESP32 plain case](hardware/esp32-plain-case/README.md)
+- [Pi relay](hardware/pi-relay/README.md)
+- [Pi Zero MagSafe case](hardware/pi-zero-magsafe-case/README.md)
+- [Pi Zero plain case](hardware/pi-zero-plain-case/README.md)
+- [Pi PC case](hardware/pi-pc-case/README.md)
+- [MacBook Pro 2020 shell](hardware/macbook-pro-2020-shell/README.md)
 
 ## Licence
 

@@ -12,6 +12,10 @@ final class AppModel: ObservableObject {
     @Published var peers: [Peer] = []
     @Published var messages: [ChatMessage] = []
     @Published var bluetoothStatus = "Bluetooth not started yet"
+    /// Hardware relay (ESP32/Pi) status for Settings. The relay is
+    /// infrastructure, not a peer: it never enters `peers`.
+    @Published var relayStatus = "Not connected to a relay"
+    private var relayPeerID: String?
     /// Chosen identity (name, avatar colour, private mode), persisted
     /// in the encrypted store. Before the first-open sheet is saved
     /// this is a placeholder and is NOT persisted (see persist()).
@@ -149,6 +153,20 @@ final class AppModel: ObservableObject {
         bluetooth.onFrameData = { [weak self] data in
             Task { @MainActor in self?.handleFrameData(data) }
         }
+        bluetooth.onRelayAdvertised = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.relayPeerID == nil else { return }
+                self.relayStatus =
+                    "PlaneChat Relay nearby — connecting automatically…"
+            }
+        }
+        bluetooth.onRelayGone = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.relayPeerID = nil
+                self.relayStatus = "Relay disconnected — searching…"
+            }
+        }
         if !needsOnboarding {
             bluetoothStatus = "Starting Bluetooth…"
             bluetooth.start(displayName: displayName)
@@ -256,6 +274,18 @@ final class AppModel: ObservableObject {
             bluetoothStarted = true
         }
         sendHello(kind: "hello")
+    }
+
+    /// Settings > Bluetooth relay > Connect to relay. Native apps
+    /// scan/connect automatically (no picker), so this (re)starts
+    /// Bluetooth and re-hellos; a powered ESP32/Pi advertising
+    /// "PlaneChat Relay" is picked up like any PlaneChat peripheral
+    /// and its directory people appear in Nearby.
+    func connectRelay() {
+        if relayPeerID == nil {
+            relayStatus = "Searching for PlaneChat Relay…"
+        }
+        connectBluetooth()
     }
 
     /// Finish onboarding and land on the clean Nearby screen. Called
@@ -670,6 +700,32 @@ final class AppModel: ObservableObject {
         case .hello, .welcome:
             guard let hello = try? JSONDecoder().decode(HelloEnvelope.self, from: data),
                   hello.peerId != deviceID, Peer.isValidPeerID(hello.peerId) else { return }
+            if PlaneProtocol.isHardwareRelay(app: hello.app,
+                                             peerId: hello.peerId) {
+                // Infrastructure, not a person: status + directory
+                // only, never a peer/conversation.
+                relayPeerID = hello.peerId
+                let people = (hello.directory ?? []).filter {
+                    $0.peerId != deviceID
+                        && !PlaneProtocol.isHardwareRelay(
+                            app: nil, peerId: $0.peerId)
+                }
+                relayStatus = "Connected to PlaneChat Relay · "
+                    + (people.count == 1
+                        ? "1 person via relay"
+                        : "\(people.count) people via relay")
+                for entry in people
+                where peers.first(where: { $0.id == entry.peerId }) == nil {
+                    upsertPeer(Peer(id: entry.peerId, name: entry.name,
+                                    platform: "via relay",
+                                    lastSeen: Date(), isConnected: false,
+                                    privateInfo: entry.`private`,
+                                    avatarColorIndex: entry.avatarColor))
+                }
+                if type == .hello { sendHello(kind: "welcome") }
+                flushQueue()
+                return
+            }
             let existing = peers.first { $0.id == hello.peerId }
             let peer = Peer(id: hello.peerId, name: String(hello.name.prefix(64)),
                             platform: hello.app, rssi: existing?.rssi,
@@ -677,7 +733,10 @@ final class AppModel: ObservableObject {
                             privateInfo: hello.`private`, maxFrame: max(20, hello.maxFrame),
                             avatarColorIndex: hello.avatarColor ?? existing?.avatarColorIndex)
             upsertPeer(peer)
-            for entry in hello.directory ?? [] where entry.peerId != deviceID {
+            for entry in hello.directory ?? []
+            where entry.peerId != deviceID
+                && !PlaneProtocol.isHardwareRelay(app: nil,
+                                                  peerId: entry.peerId) {
                 if peers.first(where: { $0.id == entry.peerId }) == nil {
                     upsertPeer(Peer(id: entry.peerId, name: entry.name, platform: "via relay",
                                     lastSeen: Date(), isConnected: false,
@@ -694,6 +753,9 @@ final class AppModel: ObservableObject {
                 sendAck(wireMessageId: wireMessageId, status: .malformed)
                 return
             }
+            // Nobody messages the relay itself; drop without a chat.
+            if PlaneProtocol.isHardwareRelay(app: nil,
+                                             peerId: from.peerId) { return }
             // Relayed frame for someone else: drop without ACKing.
             if let to = chat.to, to != deviceID, to != "*" { return }
             if !queue.markSeen(chat.id) {
@@ -842,6 +904,8 @@ final class AppModel: ObservableObject {
         onboardingStep = .profile
         needsOnboarding = true
         bluetoothStatus = "Bluetooth not started yet"
+        relayPeerID = nil
+        relayStatus = "Not connected to a relay"
         isUnlocked = true
         rejectedPeerIDs = []
         bluetooth.updateDisplayName("PlaneChat")

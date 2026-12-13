@@ -12,6 +12,12 @@ drop with no duplicate single file. Edit source here, run
   +/camera/mic/send composer, dark/light, SF type, iPhone 390x844).
   Pairing, Nearby (AirDrop-style), account/profile and privacy live
   behind the avatar/settings menu (compose opens it too). No sample peers.
+- Settings (behind the avatar) has a **Bluetooth relay** section:
+  connect to an ESP32/Raspberry Pi relay advertising as
+  **PlaneChat Relay** (picker filtered to relays), see status and
+  who is via the relay, with setup instructions. The relay is
+  never listed as a person/chat; its directory people appear in
+  Nearby. A nearby native app can relay with no hardware.
 - Private mode: 5-digit key gate, share code, rotation.
 - Encrypted on-device storage + offline queue (AES-256-GCM).
 - PWA manifest + service worker (Chrome/Android/desktop install;

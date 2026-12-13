@@ -3,8 +3,9 @@
 // Bluefy on iOS, Chrome/Edge on desktop/Android. iOS Safari has no
 // Web Bluetooth — detectBluetooth() says so and there is no fake
 // fallback transport. A web page cannot advertise, so this connects
-// to a peripheral (native app); two web pages relay via
-// a native app relay. Spec: docs/PROTOCOL.md.
+// to a peripheral: a native app, or a hardware relay (ESP32/Pi,
+// "PlaneChat Relay") via pair({ relayOnly: true }) from Settings.
+// Spec: docs/PROTOCOL.md.
 //
 // Injected { bluetooth } so tests drive a mock GATT peripheral.
 
@@ -16,9 +17,11 @@ import {
   encodeAckPayload, decodeAckPayload, encodeNackPayload,
   decodeNackPayload, createReassembler, shortHash,
   createPrivateGate, privateProof, isValidPrivateKey,
+  RELAY_DEVICE_NAME, isHardwareRelayPeer,
 } from "./protocol.js";
 
-export { SERVICE_UUID, INBOX_UUID, OUTBOX_UUID };
+export { SERVICE_UUID, INBOX_UUID, OUTBOX_UUID, RELAY_DEVICE_NAME,
+         isHardwareRelayPeer };
 
 export function detectBluetooth({ nav, isSecureContext } = {}) {
   const n = nav || (typeof navigator !== "undefined" ? navigator : {});
@@ -99,7 +102,8 @@ export function createTransport({
       connected: !!(device?.gatt?.connected),
       ready: status === "ready",
       deviceName: device ? (device.name || "Unnamed device") : null,
-      peer: peer ? { ...peer } : null,
+      peer: peer ? { ...peer,
+                     hardwareRelay: isHardwareRelayPeer(peer) } : null,
       frameBytes, reconnectAttempt,
       hasDevice: !!device, userDisconnected, authStatus,
       privateRequired: !!(peer?.private),
@@ -125,7 +129,7 @@ export function createTransport({
       } catch (err) {
         if (typeof inbox.writeValue !== "function") throw err;
         writeWithResponse = false;
-        log("writeValueWithResponse rejected; using writeValue.");
+        log("write fallback: writeValue.");
       }
     }
     if (typeof inbox.writeValue === "function") {
@@ -191,7 +195,7 @@ export function createTransport({
           }
           if (result.status === ACK_STATUS.PRIVATE_REJECTED) {
             throw new Error(
-              "Private mode: key proof rejected (wrong key or cooldown)");
+              "Private mode: key rejected");
           }
           throw new Error(`peer rejected message (ack ${result.status})`);
         }
@@ -280,7 +284,12 @@ export function createTransport({
     peer = {
       peerId: hello.peerId, name: hello.name, app: hello.app,
       caps: hello.caps, relay: hello.caps.includes("relay"),
-      private: hello.private, directory: hello.directory,
+      private: hello.private,
+      // Directory: never list ourselves or the relay itself.
+      directory: hello.directory.filter((entry) =>
+        entry.peerId !== identity.peerId &&
+        entry.peerId !== hello.peerId &&
+        !isHardwareRelayPeer(entry)),
       identified: true,
       deviceName: device ? (device.name || "Unnamed device") : null,
     };
@@ -288,7 +297,7 @@ export function createTransport({
     log(`Peer: ${hello.name} (${hello.peerId}), ${frameBytes}-byte frames` +
         `${peer.relay ? ", relay" : ""}` +
         `${hello.directory.length
-          ? `, ${hello.directory.length} nearby via directory` : ""}.`);
+          ? `, ${hello.directory.length} via directory` : ""}.`);
     if (helloWaiter) {
       const waiter = helloWaiter;
       helloWaiter = null;
@@ -349,7 +358,8 @@ export function createTransport({
       sendControl(TYPE.PONG, frame.messageId, new Uint8Array(0));
       return;
     }
-    if (frame.type === TYPE.PONG || frame.type === TYPE.BYE) return;
+    if (frame.type === TYPE.PONG || frame.type === TYPE.BYE ||
+        frame.type === TYPE.TYPING) return; // typing: direct-only
 
     const result = reassembler.push(frame);
     if (result.status === "duplicate") {
@@ -386,6 +396,7 @@ export function createTransport({
       return;
     }
     if (frame.type === TYPE.AUTH) {
+      if (env.for && env.for !== identity.peerId) return;
       (async () => {
         const g = myGate();
         const fromId = typeof env.from === "string" ? env.from
@@ -428,7 +439,7 @@ export function createTransport({
     if (frame.type === TYPE.CHAT) {
       const msg = validateChat(env);
       if (msg?.to && msg.to !== "*" && msg.to !== identity.peerId) {
-        log("Ignored relayed message addressed to another peer.");
+        log("Ignored message for another peer.");
         return;
       }
       if (!msg) {
@@ -488,7 +499,7 @@ export function createTransport({
       return;
     }
     if (wasReady && device) {
-      log("Bluetooth disconnected. Auto-reconnecting; queue is safe.");
+      log("Disconnected. Reconnecting; queue safe.");
       scheduleReconnect();
     } else {
       setStatus("disconnected");
@@ -517,7 +528,7 @@ export function createTransport({
     }
     if (!destroyed && !userDisconnected && device === target &&
         epoch === connectEpoch) {
-      log("Gave up auto-reconnecting. Tap Reconnect or pair again.");
+      log("Reconnect failed. Tap Reconnect.");
       setStatus("disconnected");
     }
   }
@@ -567,7 +578,7 @@ export function createTransport({
       if (epoch === connectEpoch && !isReconnect) setStatus("error");
       throw new Error(
         `Bluetooth connect failed: ${err.message || err}. Check the ` +
-        "their PlaneChat app is open, in range, and advertising.");
+        "their app is open and in range.");
     }
     reconnectAttempt = 0;
     setStatus("identifying");
@@ -588,7 +599,7 @@ export function createTransport({
     const identified = await helloDone;
     if (epoch !== connectEpoch) return state();
     if (!identified && !peer?.identified) {
-      log("No hello back — unidentified, 20-byte frames.");
+      log("No hello back — 20-byte frames.");
     }
     if (device?.gatt?.connected) setStatus("ready");
     return state();
@@ -599,26 +610,31 @@ export function createTransport({
   return {
     state,
     isReady,
-    async pair({ acceptAllDevices = false } = {}) {
+    async pair({ acceptAllDevices = false, relayOnly = false } = {}) {
       if (!bluetooth?.requestDevice) {
         throw new Error(detectBluetooth({ nav: {} }).message);
       }
       setStatus("pairing");
-      log(acceptAllDevices
-        ? "Opening device picker (all nearby BLE devices)…"
-        : "Opening device picker (PlaneChat apps only)…");
+      log(`Opening device picker (${relayOnly ? RELAY_DEVICE_NAME
+        : acceptAllDevices ? "all BLE" : "PlaneChat apps"} only)…`);
       let dev;
       try {
-        dev = await bluetooth.requestDevice(acceptAllDevices
-          ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID] }
-          : { filters: [{ services: [SERVICE_UUID] }],
-              optionalServices: [SERVICE_UUID] });
+        dev = await bluetooth.requestDevice(relayOnly
+          ? { filters: [{ services: [SERVICE_UUID],
+                          namePrefix: RELAY_DEVICE_NAME }],
+              optionalServices: [SERVICE_UUID] }
+          : acceptAllDevices
+            ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID] }
+            : { filters: [{ services: [SERVICE_UUID] }],
+                optionalServices: [SERVICE_UUID] });
       } catch (err) {
         setStatus(device?.gatt?.connected ? "ready" : "idle");
         if (err?.name === "NotFoundError") {
-          throw new Error(
-            "No device chosen, or no PlaneChat app is " +
-            "advertising nearby. Check it is on and in range.");
+          throw new Error(relayOnly
+            ? `No ${RELAY_DEVICE_NAME} in range. Power the ESP32/Pi ` +
+              "and try again."
+            : "No device chosen, or no PlaneChat app is " +
+              "advertising nearby.");
         }
         throw new Error(`Bluetooth pairing failed: ${err.message || err}`);
       }
@@ -656,7 +672,7 @@ export function createTransport({
       frameBytes = MIN_FRAME_BYTES;
       reassembler.reset();
       setStatus("disconnected");
-      log("Disconnected. Queued messages stay encrypted on this device.");
+      log("Disconnected. Queue stays encrypted.");
     },
     async sendChat({ id, text, to = null, privateTarget = null }) {
       if (!isReady()) throw new Error("Bluetooth peer is not connected");

@@ -15,6 +15,12 @@ final class BluetoothService: NSObject {
     var onPeerSeen: ((_ rssi: Int) -> Void)?
     var onLinkChange: ((_ connected: Bool) -> Void)?
     var onStateChange: ((String) -> Void)?
+    /// Advertised "PlaneChat Relay" seen / its link dropped. The
+    /// model turns this into Settings relay status; connecting is
+    /// the same automatic scan/connect as any PlaneChat peripheral.
+    var onRelayAdvertised: (() -> Void)?
+    var onRelayGone: (() -> Void)?
+    private var relayPeripheralIDs: Set<UUID> = []
 
     // Created lazily in start(): merely creating a CoreBluetooth
     // manager triggers the system Bluetooth permission prompt, and
@@ -155,6 +161,13 @@ extension BluetoothService: CBCentralManagerDelegate {
     }
     func centralManager(_ manager: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let localName = advertisementData[CBAdvertisementDataLocalNameKey]
+            as? String
+        if localName == PlaneProtocol.relayDeviceName
+            || peripheral.name == PlaneProtocol.relayDeviceName {
+            relayPeripheralIDs.insert(peripheral.identifier)
+            onRelayAdvertised?()
+        }
         onPeerSeen?(RSSI.intValue)
         if links[peripheral.identifier] == nil {
             links[peripheral.identifier] = peripheral
@@ -169,6 +182,9 @@ extension BluetoothService: CBCentralManagerDelegate {
                         error: Error?) {
         remoteInbox[peripheral.identifier] = nil
         links[peripheral.identifier] = nil
+        if relayPeripheralIDs.remove(peripheral.identifier) != nil {
+            onRelayGone?()
+        }
         onLinkChange?(false)
     }
     func centralManager(_ manager: CBCentralManager, didFailToConnect peripheral: CBPeripheral,

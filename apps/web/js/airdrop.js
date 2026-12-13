@@ -83,13 +83,11 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
       primary: "shortcut",
       actions: [
         { id: "shortcut", label: "AirDrop via Shortcut",
-          note: "Runs your “PlaneChat AirDrop” Shortcut. " +
-            "A Shortcut URL can't carry the file, so your Shortcut " +
-            "picks it (setup in docs/AIRDROP.md)." },
+          note: "Runs your Shortcut; it picks the file (docs/AIRDROP.md)." },
         { id: "share", label: "Share sheet (AirDrop)",
           note: canShareFiles
-            ? "Share sheet — tap AirDrop, then their device."
-            : "Can't share here; use Shortcut or Photos/Files.",
+            ? "Share sheet — tap AirDrop."
+            : "Can't share here; use Photos/Files.",
           disabled: !canShareFiles },
       ],
     };
@@ -113,7 +111,7 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
         { id: "share", label: "Windows share / Nearby sharing",
           note: canShareFiles
             ? "Windows nearby sharing — not AirDrop."
-            : "Can't share here; right-click file in Explorer → Share (not AirDrop).",
+            : "Can't share here; Explorer → Share (not AirDrop).",
           disabled: !canShareFiles },
       ],
     };
@@ -123,7 +121,7 @@ export function handoffPlan({ platform, canShareFiles = false } = {}) {
     actions: [
       { id: "share", label: "Share sheet",
         note: canShareFiles
-          ? "Hand the file to the system share sheet."
+          ? "System share sheet."
           : "Can't share here; use your files app.",
         disabled: !canShareFiles },
     ],

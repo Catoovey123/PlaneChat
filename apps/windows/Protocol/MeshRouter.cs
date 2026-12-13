@@ -29,7 +29,9 @@ namespace PlaneChat.Protocol
 
         private sealed class Link
         {
-            public string LinkId, PeerId, Label;
+            public string LinkId, PeerId, Label, App;
+            public bool IsHardwareRelay =>
+                PlaneChatProtocol.IsHardwareRelay(App, PeerId);
             public int PeerMaxFrame = PlaneChatProtocol.MinFrameBytes;
             public int OurMaxFrame = PlaneChatProtocol.MinFrameBytes;
             public PlaneChatProtocol.PrivateInfo Private;
@@ -72,6 +74,9 @@ namespace PlaneChat.Protocol
                 { l.SignalDbm = dbm; peerId = l.PeerId; }
             if (peerId != null) PassengerSignal?.Invoke(peerId, dbm);
         }
+        // Hardware relay status for Settings: (relay peerId or
+        // null, people in its directory). Relay is never a passenger.
+        public event Action<string, int> RelayStatus;
         public event Action<IncomingText> TextReceived;
         public event Action<string, bool> TypingReceived;
         public event Action<string> Log;
@@ -107,7 +112,8 @@ namespace PlaneChat.Protocol
             // Directory: other identified peers currently connected to us.
             var directory = new List<PlaneChatProtocol.DirectoryEntry>();
             lock (_lock) foreach (var l in _links.Values)
-                if (l.PeerId != null && (forLink == null || l.LinkId != forLink.LinkId))
+                if (l.PeerId != null && !l.IsHardwareRelay &&
+                    (forLink == null || l.LinkId != forLink.LinkId))
                     directory.Add(new PlaneChatProtocol.DirectoryEntry {
                         PeerId = l.PeerId, Name = l.Label, Private = l.Private });
             return PlaneChatProtocol.MakeHello(welcome, MyId, MyLabel,
@@ -141,13 +147,17 @@ namespace PlaneChat.Protocol
         public void LinkDown(string linkId)
         {
             string peerId = null;
+            bool wasRelay = false;
             lock (_lock) if (_links.TryGetValue(linkId, out Link l))
             {
                 peerId = l.PeerId;
+                wasRelay = l.IsHardwareRelay;
                 foreach (var t in l.Waiting.Values) t.TrySetCanceled();
                 _links.Remove(linkId);
             }
-            if (peerId != null && !IsNearby(peerId)) PassengerLeft?.Invoke(peerId);
+            if (wasRelay) RelayStatus?.Invoke(null, 0);
+            if (peerId != null && !wasRelay && !IsNearby(peerId))
+                PassengerLeft?.Invoke(peerId);
         }
 
         public void OnPacket(string linkId, byte[] raw)
@@ -208,13 +218,27 @@ namespace PlaneChat.Protocol
             var info = PlaneChatProtocol.ReadHello(env);
             if (info == null) return;
             lock (_lock) { link.PeerId = info.PeerId; link.Label = info.Name;
+                           link.App = info.App;
                            link.PeerMaxFrame = info.MaxFrame;
                            link.Private = info.Private; }
-            Log?.Invoke("nearby: " + info.Name + " (" + info.PeerId + ")");
-            PassengerNearby?.Invoke(info.PeerId, info.Name, info.Private);
-            if (link.SignalDbm != null)
-                PassengerSignal?.Invoke(info.PeerId, link.SignalDbm.Value);
-            if (info.Directory.Count > 0) DirectorySeen?.Invoke(info.Directory);
+            var people = info.Directory.FindAll(e =>
+                e.PeerId != MyId &&
+                !PlaneChatProtocol.IsHardwareRelay(null, e.PeerId));
+            if (link.IsHardwareRelay)
+            {
+                // Infrastructure, not a person: status + directory.
+                Log?.Invoke("relay: " + info.Name + " (" + info.PeerId +
+                            "), " + people.Count + " people via relay");
+                RelayStatus?.Invoke(info.PeerId, people.Count);
+            }
+            else
+            {
+                Log?.Invoke("nearby: " + info.Name + " (" + info.PeerId + ")");
+                PassengerNearby?.Invoke(info.PeerId, info.Name, info.Private);
+                if (link.SignalDbm != null)
+                    PassengerSignal?.Invoke(info.PeerId, link.SignalDbm.Value);
+            }
+            if (people.Count > 0) DirectorySeen?.Invoke(people);
             if (replyWelcome)
                 _ = SendEnvelopeAsync(link.LinkId, FrameType.Welcome,
                                       HelloEnvelope(true, link), waitAck: false);
@@ -231,6 +255,9 @@ namespace PlaneChat.Protocol
                 proof = env["proof"]?.GetValue<string>();
             }
             catch { }
+            // Broadcast spill from a hardware relay (BlueZ notify):
+            // auth for someone else is theirs to verify.
+            if (fromLink.IsHardwareRelay && forId != MyId) return;
             if (forId != MyId || fromId == null)
             {
                 // Auth for someone behind us: forward if we can, else drop.
@@ -257,6 +284,12 @@ namespace PlaneChat.Protocol
             if (chat == null)
             { await SendAckAsync(fromLink.LinkId, frameId, AckStatus.Malformed); return; }
             string srcId = chat.FromId ?? fromLink.PeerId ?? "unknown";
+            // Chat from the relay itself, or broadcast spill for
+            // someone else on a hardware-relay link: drop without
+            // ACKing or re-relaying (relay already routed it).
+            if (PlaneChatProtocol.IsHardwareRelay(null, srcId)) return;
+            if (fromLink.IsHardwareRelay && chat.To != null &&
+                chat.To != MyId && chat.To != "*") return;
             string key = srcId + "\n" + chat.Id;
             lock (_lock)
             {
@@ -478,8 +511,14 @@ namespace PlaneChat.Protocol
         { lock (_lock) foreach (var l in _links.Values)
             if (l.PeerId == peerId) return l.LinkId; return null; }
         private string AnyLinkId()
-        { lock (_lock) foreach (var l in _links.Values)
-            if (l.PeerId != null) return l.LinkId; return null; }
+        { lock (_lock) {
+            // Via hardware relay first (it routes/stores), else any
+            // identified link (native relay phone).
+            foreach (var l in _links.Values)
+                if (l.IsHardwareRelay) return l.LinkId;
+            foreach (var l in _links.Values)
+                if (l.PeerId != null) return l.LinkId;
+            return null; } }
         private List<string> OtherLinkIds(string exclude)
         { lock (_lock) { var ids = new List<string>();
             foreach (var l in _links.Values)

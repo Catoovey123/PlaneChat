@@ -262,6 +262,20 @@ final class PlaneChatCoreTests: XCTestCase {
         XCTAssertEqual(PlaneProtocol.outboxUUID, "706C616E-6563-4841-5400-000000000003")
     }
 
+    func testHardwareRelayIdentification() {
+        XCTAssertEqual(PlaneProtocol.relayDeviceName, "PlaneChat Relay")
+        XCTAssertTrue(PlaneProtocol.isHardwareRelay(
+            app: "planechat-esp32-relay", peerId: "esp32-relay-a1b2c3"))
+        XCTAssertTrue(PlaneProtocol.isHardwareRelay(
+            app: "planechat-pi-relay", peerId: "pi-relay-a1b2c3"))
+        XCTAssertTrue(PlaneProtocol.isHardwareRelay(
+            app: nil, peerId: "pi-relay-a1b2c3"))
+        XCTAssertFalse(PlaneProtocol.isHardwareRelay(
+            app: "planechat-ios", peerId: "ios-a1b2c3"))
+        XCTAssertFalse(PlaneProtocol.isHardwareRelay(
+            app: nil, peerId: nil))
+    }
+
     func testMessagesPresentation() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 0)!

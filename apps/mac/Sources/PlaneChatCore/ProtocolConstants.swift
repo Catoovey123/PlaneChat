@@ -19,4 +19,16 @@ public enum PlaneProtocol {
     public static let maxRetries = 3
     public static let queueTTL: TimeInterval = 60 * 60
     public static let caps = ["chat", "ack", "nack", "crc32", "private", "typing"]
+    /// Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md):
+    /// advertised local name + hello app ids. Infrastructure, not a
+    /// person: never listed in Nearby/conversations.
+    public static let relayDeviceName = "PlaneChat Relay"
+    public static let hardwareRelayApps = ["planechat-esp32-relay",
+                                           "planechat-pi-relay"]
+    public static func isHardwareRelay(app: String?, peerId: String?) -> Bool {
+        if let app, hardwareRelayApps.contains(app) { return true }
+        guard let peerId else { return false }
+        return peerId.hasPrefix("esp32-relay-")
+            || peerId.hasPrefix("pi-relay-")
+    }
 }

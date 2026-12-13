@@ -116,6 +116,8 @@ export function sanitizeState(raw) {
           ? p.deviceName.slice(0, 64) : "",
         identified: p.identified === true,
         relay: p.relay === true,
+        ...(typeof p.app === "string" && p.app
+          ? { app: p.app.slice(0, 64) } : {}),
         ...(p.viaRelay === true ? { viaRelay: true } : {}),
         ...(/^#[0-9a-f]{6}$/i.test(p.color || "")
           ? { color: p.color.toLowerCase() } : {}),

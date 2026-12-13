@@ -5,7 +5,8 @@
 
 import {
   generatePrivateKey, randomHex, derivePrivateVerifier,
-  formatShareCode, parseShareCode,
+  formatShareCode, parseShareCode, isHardwareRelayPeer,
+  RELAY_DEVICE_NAME,
 } from "./protocol.js";
 import { createTransport, detectBluetooth } from "./transport.js";
 import {
@@ -93,6 +94,24 @@ export function distanceLabel(peer, live = false) {
   return peer?.viaRelay ? "Nearby · via relay" : "Seen nearby";
 }
 export const profileNeedsSetup = (identity) => !identity?.setup;
+// Hardware relay (ESP32/Pi) is infrastructure, not a person: never
+// listed in Nearby/conversations, never a chat. People behind it
+// arrive via its directory and are messaged as usual.
+export const peopleOnly = (peers) =>
+  (peers || []).filter((peer) => !isHardwareRelayPeer(peer));
+export function relayStatusLabel(bleState) {
+  const peer = bleState?.peer;
+  const n = peer?.directory?.length || 0;
+  const via = `${n} ${n === 1 ? "person" : "people"} via relay`;
+  if (bleState?.status === "ready" && peer?.hardwareRelay)
+    return `Connected to ${RELAY_DEVICE_NAME} (${peer.peerId}) · ${via}.`;
+  if (peer?.hardwareRelay && bleState?.status !== "disconnected" &&
+      bleState?.status !== "idle")
+    return `Connecting to ${RELAY_DEVICE_NAME}…`;
+  if (bleState?.status === "ready" && peer?.relay)
+    return `Via ${peer.name} (app relay) · ${via}.`;
+  return "Not connected to a relay.";
+}
 export const BLUEFY_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 export function shouldShowBluefy(support, dismissedAt, now = Date.now()) {
   return !support?.available &&
@@ -123,18 +142,18 @@ export function validateProfile({ name, color, key } = {}) {
              : PROFILE_COLORS[0] };
 }
 function barsHtml(level) {
-  return `<span class="bars" aria-hidden="true">${[1, 2, 3, 4]
-    .map((n) => `<i${n <= level ? ' class="on"' : ""}></i>`).join("")}</span>`;
+  return `<span class="bars" aria-hidden=true>${[1, 2, 3, 4]
+    .map((n) => `<i${n <= level ? ' class=on' : ""}></i>`).join("")}</span>`;
 }
 export function renderPerson({ id, name, color, meta, level, active,
                                index = 0, attr }) {
   const label = `${name || "PlaneChat peer"} — ${meta}`;
-  return `<button type="button" class="person${active ? " active" : ""}" style="--i:${index}" ${attr}="${escapeHtml(id)}" aria-label="${escapeHtml(label)}"><span class="avatar" style="background:${colorForPeer({ id, name, color })}" aria-hidden="true">${escapeHtml(initialsFor(name))}</span><span class="person-name">${escapeHtml(name || "PlaneChat peer")}</span><span class="person-meta">${barsHtml(level)}${escapeHtml(meta)}</span></button>`;
+  return `<button class="person${active ? " active" : ""}" style="--i:${index}" ${attr}="${escapeHtml(id)}" aria-label="${escapeHtml(label)}"><span class=avatar style="background:${colorForPeer({ id, name, color })}" aria-hidden=true>${escapeHtml(initialsFor(name))}</span><span class=person-name>${escapeHtml(name || "PlaneChat peer")}</span><span class=person-meta>${barsHtml(level)}${escapeHtml(meta)}</span></button>`;
 }
 // Nearby people as AirDrop-style avatar circles; tap to message.
 // No code needed unless that person is private (gated in openChat).
 export function renderPeers(peers, liveId, activeId) {
-  return (peers || []).map((peer, i) => {
+  return peopleOnly(peers).map((peer, i) => {
     const live = peer.id === liveId;
     const meta = [distanceLabel(peer, live),
       peer.private ? "private · key required" : null,
@@ -148,7 +167,7 @@ export function renderPeers(peers, liveId, activeId) {
 
 export function renderMessages(messages) {
   if (!messages.length) {
-    return `<p class="muted empty">No messages yet. Say hello — ` +
+    return `<p class="muted empty">No messages yet. ` +
       `it queues encrypted if they're unreachable.</p>`;
   }
   const lastOut = messages.map((m, i) => m.dir === "out" ? i : -1)
@@ -162,7 +181,7 @@ export function renderMessages(messages) {
       : last ? "last" : "mid";
     const stamp = stampLabel(m);
     const head = stamp && stamp !== prevStamp
-      ? `<div class="stamp"><b>${escapeHtml(stamp.split(" ")[0])}</b>` +
+      ? `<div class=stamp><b>${escapeHtml(stamp.split(" ")[0])}</b>` +
         `${escapeHtml(stamp.slice(stamp.split(" ")[0].length))}</div>`
       : "";
     prevStamp = stamp || prevStamp;
@@ -180,7 +199,7 @@ export function renderMessages(messages) {
 // time + chevron, unread dot. Sorted newest first; search filters.
 export function renderChats(peers, messages, activeId, query = "") {
   const q = String(query).trim().toLowerCase();
-  return (peers || []).map((peer) => {
+  return peopleOnly(peers).map((peer) => {
     const msgs = messages?.[peer.id] || [];
     const last = msgs[msgs.length - 1];
     return { peer, last,
@@ -193,18 +212,18 @@ export function renderChats(peers, messages, activeId, query = "") {
     .sort((a, b) => b.sort - a.sort)
     .map(({ peer, last, preview }) =>
       `<div class="crow${peer.id === activeId ? " active" : ""}" data-row="${escapeHtml(peer.id)}">` +
-      `<div class="crow-actions">` +
-      `<button type="button" class="mute" data-mute="${escapeHtml(peer.id)}">${peer.muted ? "Unmute" : "Mute"}</button>` +
-      `<button type="button" class="del" data-del="${escapeHtml(peer.id)}">Delete</button></div>` +
-      `<button type="button" class="crow-main" data-open="${escapeHtml(peer.id)}" ` +
+      `<div class=crow-actions>` +
+      `<button class=mute data-mute="${escapeHtml(peer.id)}">${peer.muted ? "Unmute" : "Mute"}</button>` +
+      `<button class=del data-del="${escapeHtml(peer.id)}">Delete</button></div>` +
+      `<button class=crow-main data-open="${escapeHtml(peer.id)}" ` +
       `aria-label="${escapeHtml(peer.name || "PlaneChat peer")}">` +
       (peer.unread ? `<span class="dot" aria-label="Unread"></span>` : "") +
-      `<span class="minus" aria-hidden="true">−</span>` +
-      `<span class="avatar" aria-hidden="true">${escapeHtml(initialsFor(peer.name))}</span>` +
-      `<span class="crow-body"><span class="crow-top">` +
-      `<span class="crow-name">${escapeHtml(peer.name || "PlaneChat peer")}${peer.muted ? " 🔕" : ""}</span>` +
-      `<span class="crow-time">${escapeHtml(last?.time || "")}</span></span>` +
-      `<span class="crow-preview">${escapeHtml(preview)}</span></span>` +
+      `<span class=minus aria-hidden=true>−</span>` +
+      `<span class=avatar aria-hidden=true>${escapeHtml(initialsFor(peer.name))}</span>` +
+      `<span class=crow-body><span class=crow-top>` +
+      `<span class=crow-name>${escapeHtml(peer.name || "PlaneChat peer")}${peer.muted ? " 🔕" : ""}</span>` +
+      `<span class=crow-time>${escapeHtml(last?.time || "")}</span></span>` +
+      `<span class=crow-preview>${escapeHtml(preview)}</span></span>` +
       `</button></div>`).join("");
 }
 
@@ -256,7 +275,9 @@ async function init() {
     cameraInput: "cameraInput", attachMenu: "attachMenu",
     attachPhoto: "attachPhotoBtn", attachCamera: "attachCameraBtn",
     airdrop: "airdropBtn", settingsDone: "settingsDoneBtn",
-    typing: "typing",
+    typing: "typing", relayStatus: "relayStatus",
+    relayConnect: "relayConnectBtn",
+    relayDisconnect: "relayDisconnectBtn",
   })) e[k] = $(id);
 
   const deviceCrypto = createDeviceCrypto();
@@ -330,6 +351,15 @@ async function init() {
       .includes(bleState.status);
     e.pair.disabled = e.onboardPair.disabled =
       !support.available || !ble || busy;
+    e.relayConnect.disabled = !support.available || !ble || busy ||
+      !!(bleState.connected && bleState.peer?.hardwareRelay);
+    e.relayConnect.textContent = bleState.peer?.hardwareRelay &&
+        bleState.connected
+      ? "Connected to relay" : "Connect to relay";
+    e.relayDisconnect.disabled =
+      !(bleState.peer?.hardwareRelay &&
+        (bleState.connected || bleState.status === "reconnecting"));
+    e.relayStatus.textContent = relayStatusLabel(bleState);
     e.pair.textContent = bleState.hasDevice
       ? "Find different people" : "Find nearby people";
     e.disconnect.disabled =
@@ -369,9 +399,9 @@ async function init() {
     e.radar.classList.toggle("searching", searching);
     e.radarHint.textContent = busy
       ? "Searching for nearby people…"
-      : (state.peers || []).length
+      : peopleOnly(state.peers).length
         ? "Tap a person to message them."
-        : "No one nearby yet — tap Find nearby people.";
+        : "No one nearby yet.";
   }
   function syncComposer() {
     const has = !!e.input.value.trim() && !e.input.disabled;
@@ -424,7 +454,7 @@ async function init() {
     e.input.disabled = locked;
     e.send.disabled = locked;
     e.input.placeholder = locked
-      ? "Private — enter their 5-digit key in Settings" : "Message";
+      ? "Private — enter their key in Settings" : "Message";
     syncComposer();
   }
   function renderPrivate() {
@@ -438,7 +468,7 @@ async function init() {
     if (!e.privStatus.dataset.sticky) {
       e.privStatus.textContent = m?.enabled
         ? "Private: people need your 5-digit key."
-        : "Private mode off: anyone paired/relayed can message you.";
+        : "Private off: anyone nearby can message you.";
     }
   }
   function renderAll() {
@@ -462,7 +492,7 @@ async function init() {
     e.sheetAvatar.textContent = initialsFor(e.sheetName.value);
     e.sheetAvatar.style.background = sheetColor;
     e.sheetColors.innerHTML = PROFILE_COLORS.map((c) =>
-      `<button type="button" class="swatch" data-color="${c}" ` +
+      `<button class=swatch data-color="${c}" ` +
       `style="background:${c}" aria-label="Avatar colour ${c}" ` +
       `aria-pressed="${c === sheetColor}"></button>`).join("");
     e.sheetKey.disabled = !e.sheetPrivate.checked;
@@ -498,7 +528,7 @@ async function init() {
       ? `Keep key ${state.privateMode.key}, or type a new one`
       : "Leave blank to generate one";
     e.sheetHint.textContent = first
-      ? "Nearby people can message you — no code needed."
+      ? "Nearby people can message you."
       : "";
     e.sheetCancel.hidden = first;
     e.profileStep.hidden = false; e.pairStep.hidden = true;
@@ -708,7 +738,7 @@ async function init() {
   }
 
   function upsertPeer({ peerId, name, deviceName, identified, relay,
-                        viaRelay, color, rssi, distanceM,
+                        viaRelay, color, rssi, distanceM, app,
                         private: priv, privateKnown }) {
     const chatId = chatIdFor(peerId);
     const list = state.peers || (state.peers = []);
@@ -716,6 +746,7 @@ async function init() {
     const record = {
       id: chatId, name, deviceName: deviceName || "",
       identified: !!identified, relay: !!relay, viaRelay: !!viaRelay,
+      ...(app ? { app } : {}),
       ...(isProfileColor(color) ? { color } : {}),
       ...(Number.isFinite(rssi) ? { rssi } : {}),
       ...(Number.isFinite(distanceM) ? { distanceM } : {}),
@@ -747,7 +778,15 @@ async function init() {
     syncWakeLock();
     if (next.peer &&
         (next.status === "ready" || next.status === "identifying")) {
-      const chatId = upsertPeer({ ...next.peer, privateKnown: true });
+      // Hardware relay is not a person: no peer record, no chat
+      // auto-open. Its directory people are upserted below.
+      const chatId = next.peer.hardwareRelay
+        ? null
+        : upsertPeer({ ...next.peer, privateKnown: true });
+      if (next.peer.hardwareRelay &&
+          isHardwareRelayPeer(peerRecord(activeChatId))) {
+        activeChatId = null;
+      }
       // Nearby discovery via relay directory.
       for (const entry of next.peer.directory || []) {
         upsertPeer({
@@ -760,7 +799,7 @@ async function init() {
         });
       }
       if (next.status === "ready") {
-        if (!activeChatId) {
+        if (!activeChatId && chatId) {
           activeChatId = chatId;
           e.input.value = state.drafts[chatId] || "";
         }
@@ -772,6 +811,9 @@ async function init() {
   }
 
   function onBleMessage({ id, text, peer, from }) {
+    if (from && isHardwareRelayPeer(from)) {
+      return;
+    }
     const relayed = from && from.peerId !== peer.peerId;
     const chatId = upsertPeer(relayed
       ? { peerId: from.peerId, name: from.name, identified: true,
@@ -920,7 +962,7 @@ async function init() {
   function openHandoff(file) {
     const kind = mediaKind(file);
     if (!kind) {
-      log("That file isn't a photo or video — PlaneChat only " +
+      log("Not a photo/video — PlaneChat only " +
         "hands off photos/videos this way.");
       e.attachInput.value = ""; e.cameraInput.value = "";
       return;
@@ -932,8 +974,8 @@ async function init() {
       `${kind === "photo" ? "Photo" : "Video"}: ${file.name}` +
       `${formatBytes(file.size) ? ` (${formatBytes(file.size)})` : ""}`;
     e.handoffActions.innerHTML = plan.actions.map((a) =>
-      `<button type="button" data-handoff="${escapeHtml(a.id)}"` +
-      `${a.id === plan.primary ? ' class="primary"' : ""}` +
+      `<button data-handoff="${escapeHtml(a.id)}"` +
+      `${a.id === plan.primary ? ' class=primary' : ""}` +
       `${a.disabled ? " disabled" : ""}>${escapeHtml(a.label)}</button>`,
     ).join("");
     e.handoffNote.textContent =
@@ -986,6 +1028,14 @@ async function init() {
   });
   on(e.disconnect,"click", async () => {
     await ble?.disconnect();
+  });
+  on(e.relayConnect,"click", async () => {
+    if (!ble) return;
+    try { await ble.pair({ relayOnly: true }); }
+    catch (err) { log(err.message); renderBle(); }
+  });
+  on(e.relayDisconnect,"click", async () => {
+    if (bleState.peer?.hardwareRelay) await ble?.disconnect();
   });
   on(e.reconnect,"click", async () => {
     try { await ble?.reconnect(); }
@@ -1189,8 +1239,8 @@ async function init() {
   });
   on(e.clear,"click", async () => {
     if (!window.confirm(
-      "Clear all PlaneChat data on this device? Chats, drafts, " +
-      "queue, identity, keys and the encryption key are wiped.")) return;
+      "Clear all PlaneChat data? Chats, drafts, " +
+      "queue, identity and keys are wiped.")) return;
     epoch += 1;
     clearTimeout(saveTimer);
     saveTimer = null;
@@ -1249,7 +1299,7 @@ async function init() {
       });
     grantedDevices = await ble.listGrantedDevices();
     if (grantedDevices.length) {
-      log(`${grantedDevices.length} previously paired device(s) found.`);
+      log(`${grantedDevices.length} paired device(s) found.`);
     }
   } else {
     log(support.message);

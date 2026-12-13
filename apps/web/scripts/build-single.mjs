@@ -56,7 +56,13 @@ function assertNoNameCollisions(parts) {
 const minCss = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/\s+/g, " ").replace(/\s*([{}:;,>])\s*/g, "$1")
   .replace(/;}/g, "}").replace(/(^|[:\s(,])0\./g, "$1.")
-  .replace(/\b0(px|em|rem)\b/g, "0").trim();
+  .replace(/\b0(px|em|rem)\b/g, "0")
+  .replace(/#ffffff\b/gi, "#fff").replace(/#000000\b/gi, "#000")
+  .replace(/font-weight:700/g, "font-weight:bold")
+  .replace(/font-weight:400/g, "font-weight:normal")
+  .replace(/outline:none/g, "outline:0")
+  .replace(/background:transparent/g, "background:0 0")
+  .trim();
 // Tokenizer minifier: keeps string/template/regex literals verbatim,
 // drops comments and whitespace that the grammar does not need.
 // No identifier mangling, so generated code stays debuggable.
@@ -139,7 +145,12 @@ function minJs(s) {
     if (/[A-Za-z_$]/.test(c)) {
       let end = i + 1;
       while (/[\w$]/.test(s[end] || "")) end += 1;
-      push("word", s.slice(i, end)); i = end; continue;
+      let word = s.slice(i, end);
+      // true/false -> !0/!1 (word tokens only; strings verbatim,
+      // and no source uses them as property names/keys).
+      if (prev?.text !== "." && word === "true") word = "!0";
+      else if (prev?.text !== "." && word === "false") word = "!1";
+      push("word", word); i = end; continue;
     }
     if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(s[i + 1] || ""))) {
       const m = s.slice(i).match(
@@ -187,21 +198,18 @@ export function buildSingleFile() {
     .replace(/<link rel="apple-touch-icon"[^>]*>\n/, "")
     .replace(/<!--[^]*?-->/g, "").replace(/>\s+</g, "><")
     .replace(/\s{2,}/g, " ")
-    .replace(/ (class|id|role|lang|for|maxlength|placeholder|pattern|inputmode|autocomplete|accept|aria-label|aria-modal|aria-labelledby|aria-expanded|aria-live|aria-pressed)="([A-Za-z0-9_./:#-]+)"/g, " $1=$2");
+    .replace(/ (class|id|role|lang|for|type|name|maxlength|placeholder|pattern|inputmode|autocomplete|accept|aria-label|aria-modal|aria-labelledby|aria-expanded|aria-live|aria-pressed)="([A-Za-z0-9_./:#*,-]+)"/g, " $1=$2");
   const cssLinks = CSS_ORDER
     .map((rel) => `<link rel="stylesheet" href="${rel}">`).join("\n");
   if (!html.includes(cssLinks)) throw new Error("css links not found");
   html = html.replace(cssLinks, `<style>\n${css}\n</style>`);
-  const scriptTag = '<script type="module" src="js/app.js"></script>';
+  const scriptTag = '<script type=module src="js/app.js"></script>';
   if (!html.includes(scriptTag)) throw new Error("script tag not found");
   html = html.replace(scriptTag,
     `<script>\n"use strict";\n(() => {\n${js}\n})();\n</script>`);
 
 
-  const banner = `<!-- PlaneChat v${version} single-file. ` +
-    `Generated, do not edit. No external requests on load. ` +
-    `Bluefy/Chrome; Safari has no Web Bluetooth. -->
-`;
+  const banner = `<!-- PlaneChat v${version} generated. -->\n`;
   html = html.replace("<!DOCTYPE html>", `<!DOCTYPE html>\n${banner}`);
   const urls = html.match(/https?:\/\/[^"'\s]+/g) || [];
   if (urls.some((u) => !u.startsWith(
@@ -229,8 +237,8 @@ function main() {
   const deploy = path.join(root, "deploy");
   mkdirSync(path.join(deploy, "icons"), { recursive: true });
   const deployIndex = html.replace(
-    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">',
-    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">\n' +
+    '<meta name=theme-color media="(prefers-color-scheme: dark)" content="#000000">',
+    '<meta name=theme-color media="(prefers-color-scheme: dark)" content="#000000">\n' +
     '<link rel="manifest" href="manifest.webmanifest">\n' +
     '<link rel="icon" href="icons/icon.svg" type="image/svg+xml">\n' +
     '<link rel="apple-touch-icon" href="icons/icon-192.png">');

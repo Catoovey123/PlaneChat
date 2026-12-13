@@ -118,6 +118,9 @@ class MainActivity : Activity() {
     private var lastTypingSentAt = 0L
     private var pendingSharePassengerId: String? = null
     private var bleStarted = false
+    // Hardware relay (ESP32/Pi) status for Settings; the relay is
+    // infrastructure and never appears as a passenger/chat.
+    private var relayStatus = "Not connected to a relay"
     // Onboarding step 2 dialog state (permission result updates it).
     private var bluetoothStepStatus: TextView? = null
     private var bluetoothStepAttempted = false
@@ -233,6 +236,16 @@ class MainActivity : Activity() {
                     }, 6_000)
                 } else typingIds.remove(fromId)
                 if (inThread && selectedId == fromId) refresh()
+            }
+        }
+        router.onRelayStatus = { relayPeerId, people ->
+            runOnUiThread {
+                relayStatus = if (relayPeerId == null)
+                    "Relay disconnected — searching…"
+                else "Connected to PlaneChat Relay ($relayPeerId) · " +
+                    if (people == 1) "1 person via relay"
+                    else "$people people via relay"
+                if (tab == "Settings") refresh()
             }
         }
         router.onLog = { msg -> runOnUiThread { statusView.text = msg } }
@@ -1412,6 +1425,30 @@ class MainActivity : Activity() {
         flow.addView(note("Chats, outbox and key hashes are encrypted on " +
             "this phone (AES-256-GCM, Android Keystore). Bluetooth " +
             "traffic itself is not encrypted."))
+        flow.addView(heading("Bluetooth relay"))
+        flow.addView(note("Optional ESP32 / Raspberry Pi relay, so web " +
+            "users can reach each other without a native app nearby. " +
+            "Status: $relayStatus"))
+        flow.addView(Button(this).apply {
+            text = "Connect to relay"; isAllCaps = false
+            settingsRow()
+            setOnClickListener {
+                relayStatus = "Searching for PlaneChat Relay…"
+                requestBlePermissions(); bleStarted = true; startBle()
+                router.reHelloAll()
+                refresh()
+            }
+        })
+        flow.addView(note("Power the ESP32 or Pi — it advertises as " +
+            "PlaneChat Relay — then tap Connect to relay. This app " +
+            "connects automatically and people on the relay appear " +
+            "in Nearby; tap a person, not the relay. Everyone who " +
+            "wants to chat connects to the same relay. " +
+            "\u201CStored at relay\u201D means the relay is holding " +
+            "the message; it is not on their phone yet. Private " +
+            "people still need their 5-digit key. Messages are " +
+            "plaintext inside the relay. Follow airline and crew " +
+            "instructions on Bluetooth."))
         flow.addView(heading("Private mode"))
         flow.addView(Switch(this).apply {
             text = "Require my key"; settingsRow()

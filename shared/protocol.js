@@ -21,8 +21,27 @@ export const MAX_HOPS = 4;
 
 export const TYPE = Object.freeze({
   HELLO: 1, WELCOME: 2, CHAT: 3, ACK: 4, NACK: 5,
-  PING: 6, PONG: 7, BYE: 8, AUTH: 9, AUTH_RESULT: 10,
+  PING: 6, PONG: 7, BYE: 8, AUTH: 9, AUTH_RESULT: 10, TYPING: 11,
 });
+
+// Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md): both
+// advertise this exact local name so pickers can filter for them,
+// and hello with a hardware app id + relay peerId prefix. A hardware
+// relay is infrastructure, not a person: clients never list or
+// message it as a peer; people behind it arrive via its directory.
+export const RELAY_DEVICE_NAME = "PlaneChat Relay";
+export const HARDWARE_RELAY_APPS = Object.freeze([
+  "planechat-esp32-relay", "planechat-pi-relay",
+]);
+export function isHardwareRelayPeer(peer) {
+  if (!peer || typeof peer !== "object") return false;
+  const id = String(peer.peerId || peer.id || "").replace(/^pc:/, "");
+  // Name arm is pre-hello only (a person could choose that name).
+  return HARDWARE_RELAY_APPS.includes(peer.app) ||
+    /^(esp32|pi)-relay-/.test(id) ||
+    (!peer.app && (peer.deviceName || peer.name) === RELAY_DEVICE_NAME &&
+     (peer.relay === true || peer.identified !== true));
+}
 const TYPE_NAMES = Object.fromEntries(
   Object.entries(TYPE).map(([k, v]) => [v, k]));
 
@@ -405,7 +424,7 @@ const bytesToHex = (bytes) =>
   [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 function subtle() {
   if (!globalThis.crypto?.subtle) {
-    throw new Error("WebCrypto unavailable: cannot derive key verifier");
+    throw new Error("WebCrypto unavailable");
   }
   return globalThis.crypto.subtle;
 }

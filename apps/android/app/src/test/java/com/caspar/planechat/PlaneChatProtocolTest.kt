@@ -133,6 +133,20 @@ class PlaneChatProtocolTest {
         assertEquals(null, state.onboardingDone)
     }
 
+    @Test fun hardwareRelayIdentification() {
+        assertEquals("PlaneChat Relay",
+            PlaneChatProtocol.RELAY_DEVICE_NAME)
+        assertTrue(PlaneChatProtocol.isHardwareRelay(
+            "planechat-esp32-relay", "esp32-relay-a1b2c3"))
+        assertTrue(PlaneChatProtocol.isHardwareRelay(
+            "planechat-pi-relay", "pi-relay-a1b2c3"))
+        assertTrue(PlaneChatProtocol.isHardwareRelay(
+            null, "pi-relay-a1b2c3"))
+        assertFalse(PlaneChatProtocol.isHardwareRelay(
+            "planechat-android", "android-a1b2c3"))
+        assertFalse(PlaneChatProtocol.isHardwareRelay(null, null))
+    }
+
     @Test fun typingEnvelope() {
         assertEquals(11, FrameType.TYPING.code)
         assertEquals("typing:3",

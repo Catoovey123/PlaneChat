@@ -43,6 +43,8 @@ namespace PlaneChat
         private FlowLayoutPanel _nearbyFlow;
         private RadarControl _radar;
         private Label _nearbyHint, _settingsName, _settingsSub;
+        private Label _relayStatusLabel;
+        private string _relayStatusText = "Not connected to a relay";
         private Panel _settingsAvatar, _headerAvatar;
         private readonly HashSet<string> _seenNearby = new HashSet<string>();
         private readonly HashSet<string> _typingIds = new HashSet<string>();
@@ -193,6 +195,16 @@ namespace PlaneChat
                 if (_typingIds.Count > 0)
                 { _typingIds.Clear(); RefreshThread(); }
             };
+            _router.RelayStatus += (relayPeerId, people) => Ui(() =>
+            {
+                _relayStatusText = relayPeerId == null
+                    ? "Relay disconnected — searching…"
+                    : "Connected to PlaneChat Relay (" + relayPeerId +
+                      ") · " + (people == 1 ? "1 person via relay"
+                                             : people + " people via relay");
+                if (_relayStatusLabel != null)
+                    _relayStatusLabel.Text = _relayStatusText;
+            });
             _router.Log += msg => Ui(() => _status.Text = msg);
             _ble = new NearbyBle(_router);
             _ble.Log += msg => Ui(() => _status.Text = msg);
@@ -633,6 +645,36 @@ namespace PlaneChat
                 "this PC (AES-256-GCM, key wrapped by Windows DPAPI). Bluetooth " +
                 "traffic itself is not encrypted."));
 
+            flow.Controls.Add(Heading("Bluetooth relay"));
+            flow.Controls.Add(Note("Optional ESP32 / Raspberry Pi relay, " +
+                "so web users can reach each other without a native " +
+                "app nearby."));
+            _relayStatusLabel = Note(_relayStatusText);
+            _relayStatusLabel.Font = new Font("Segoe UI", 10f,
+                FontStyle.Bold);
+            _relayStatusLabel.ForeColor = Ink;
+            flow.Controls.Add(_relayStatusLabel);
+            var relayConnect = FlatButton("Connect to relay");
+            relayConnect.Click += (s, e) =>
+            {
+                _relayStatusText = "Searching for PlaneChat Relay…";
+                _relayStatusLabel.Text = _relayStatusText;
+                StartBle();
+                _router.ReHelloAll();
+            };
+            flow.Controls.Add(relayConnect);
+            flow.Controls.Add(Note("Power the ESP32 or Pi — it " +
+                "advertises as PlaneChat Relay — then click Connect " +
+                "to relay. This app connects automatically and people " +
+                "on the relay appear in Nearby; click a person, not " +
+                "the relay. Everyone who wants to chat connects to " +
+                "the same relay. \u201CStored at relay\u201D means " +
+                "the relay is holding the message; it is not on " +
+                "their phone yet. Private people still need their " +
+                "5-digit key. Messages are plaintext inside the " +
+                "relay. Follow airline and crew instructions on " +
+                "Bluetooth."));
+
             flow.Controls.Add(Heading("Privacy"));
             _privateToggle = new CheckBox { Text = "Require my key",
                 AutoSize = true, Checked = _gate.Enabled, ForeColor = Ink,
@@ -1072,6 +1114,8 @@ namespace PlaneChat
                     () => SelectPassenger(p.Id, askKey: true));
                 _nearbyFlow.Controls.Add(cell);
             }
+            if (_relayStatusLabel != null)
+                _relayStatusLabel.Text = _relayStatusText;
             if (_settingsName != null)
             {
                 _settingsName.Text = _state.MyLabel;

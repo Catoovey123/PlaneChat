@@ -38,9 +38,34 @@ MAX_CHUNKS = 8192
 MAX_TEXT_CHARS = 4000
 MAX_HOPS = 4
 
-HELLO, WELCOME, CHAT, ACK, NACK, PING, PONG, BYE, AUTH, AUTH_RESULT = range(1, 11)
+HELLO, WELCOME, CHAT, ACK, NACK, PING, PONG, BYE, AUTH, AUTH_RESULT, \
+    TYPING = range(1, 12)
 TYPE_NAMES = {1: "HELLO", 2: "WELCOME", 3: "CHAT", 4: "ACK", 5: "NACK",
-              6: "PING", 7: "PONG", 8: "BYE", 9: "AUTH", 10: "AUTH_RESULT"}
+              6: "PING", 7: "PONG", 8: "BYE", 9: "AUTH", 10: "AUTH_RESULT",
+              11: "TYPING"}
+
+# Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md): both
+# advertise this exact local name and hello with a hardware app id +
+# relay peerId prefix. A hardware relay is infrastructure, not a
+# person: clients never list/message it as a peer.
+RELAY_DEVICE_NAME = "PlaneChat Relay"
+HARDWARE_RELAY_APPS = ("planechat-esp32-relay", "planechat-pi-relay")
+
+
+def is_hardware_relay_peer(peer) -> bool:
+    if not isinstance(peer, dict):
+        return False
+    if peer.get("app") in HARDWARE_RELAY_APPS:
+        return True
+    peer_id = str(peer.get("peerId") or peer.get("id") or "")
+    if peer_id.startswith("pc:"):
+        peer_id = peer_id[3:]
+    if peer_id.startswith(("esp32-relay-", "pi-relay-")):
+        return True
+    name = peer.get("deviceName") or peer.get("name") or ""
+    return (not peer.get("app") and name == RELAY_DEVICE_NAME
+            and (peer.get("relay") is True
+                 or peer.get("identified") is not True))
 
 ACK_OK = 0
 ACK_MALFORMED = 1
@@ -456,7 +481,6 @@ class _Central:
     name: str = ""
     central_max_frame: int = MIN_FRAME_BYTES
     reassembler: Reassembler = field(default_factory=Reassembler)
-    next_message_id: int = 1
     outbox: deque = field(default_factory=deque)
     in_flight: dict | None = None
     private: dict | None = None
@@ -466,10 +490,6 @@ class _Central:
     def send_frame_bytes(self) -> int:
         return clamp_frame_bytes(min(self.att_payload, self.central_max_frame))
 
-    def alloc_message_id(self) -> int:
-        mid = self.next_message_id
-        self.next_message_id = (self.next_message_id + 1) & 0xFFFFFFFF or 1
-        return mid
 
 
 class RelayCore:
@@ -501,6 +521,10 @@ class RelayCore:
         self.store_ttl_s = store_ttl_s
         self.max_stored_per_peer = max_stored_per_peer
         self.centrals: dict[object, _Central] = {}
+        # One messageId space for all centrals: broadcast-notify
+        # transports (BlueZ D-Bus) show every central every frame,
+        # so per-central ids would collide in their reassemblers.
+        self._next_message_id = 1
         self.stored: dict[str, deque] = {}
         self._seen: deque = deque()
         self._seen_set: set = set()
@@ -533,6 +557,8 @@ class RelayCore:
             for item in reversed(pending):
                 if item and item.get("store_key"):
                     self._store(item["store_key"], item["envelope"], front=True)
+            if c.peer_id:
+                self._push_directory(exclude=None)
 
     def update_att_payload(self, conn_id, att_payload):
         c = self.centrals.get(conn_id)
@@ -559,8 +585,20 @@ class RelayCore:
                     "challenge": self._private["challenge"]}
         return make_hello(self.peer_id, self.name,
                           clamp_frame_bytes(c.att_payload), app=self.app,
-                          kind=kind, caps=["relay"], private=priv,
+                          kind=kind, caps=["relay", "directory"], private=priv,
                           directory=self._directory(exclude=c))
+
+    def _push_directory(self, exclude):
+        """Directory is a snapshot; when someone joins/leaves, push a
+        fresh hello to the other identified centrals so Nearby does
+        not wait for a manual re-hello. Clients reply welcome, which
+        does not re-trigger this (only identity changes do)."""
+        for other in list(self.centrals.values()):
+            if other is exclude or not other.peer_id:
+                continue
+            self._queue_envelope(other, HELLO,
+                                 self._hello_env(other, kind="hello"),
+                                 expect_ack=False)
 
     def rotate_private_key(self, new_key):
         salt, challenge = secrets.token_hex(16), secrets.token_hex(16)
@@ -601,7 +639,9 @@ class RelayCore:
         if c.in_flight is not None or not c.outbox:
             return
         item = c.outbox.popleft()
-        message_id = c.alloc_message_id()
+        message_id = self._next_message_id
+        self._next_message_id = \
+            (self._next_message_id + 1) & 0xFFFFFFFF or 1
         frames = chunk_message(item["type"], message_id,
                                encode_envelope(item["envelope"]),
                                c.send_frame_bytes())
@@ -792,6 +832,9 @@ class RelayCore:
             return
         if frame.type in (PONG, BYE):
             return
+        if frame.type == TYPING:
+            # Typing is direct-only: never relayed, stored or ACKed.
+            return
         result = c.reassembler.push(frame)
         if result["status"] == "duplicate":
             if frame.type == CHAT:
@@ -827,6 +870,9 @@ class RelayCore:
             if not hello:
                 self._log("ignored malformed hello")
                 return
+            identity_changed = (c.peer_id != hello["peerId"]
+                                or c.name != hello["name"]
+                                or c.private != hello.get("private"))
             c.peer_id = hello["peerId"]
             c.name = hello["name"]
             c.central_max_frame = hello["maxFrame"]
@@ -835,10 +881,26 @@ class RelayCore:
             if frame.type == HELLO:
                 self._queue_envelope(c, WELCOME, self._hello_env(c),
                                      expect_ack=False)
+            if identity_changed:
+                self._push_directory(exclude=c)
             if not self._private or c.authed:
                 self._flush_stored(c)
             return
         if frame.type == AUTH:
+            # Auth addressed to a private person behind the relay is
+            # forwarded for them to verify (the relay has no verifier
+            # for them); only auth for the relay itself is answered
+            # here. Answering "not-required" for someone else's gate
+            # would unlock the sender's composer on a lie.
+            target_id = env.get("for")
+            if isinstance(target_id, str) and target_id != self.peer_id:
+                target = self._central_for_peer(target_id)
+                if target is not None and target is not c:
+                    self._queue_envelope(target, AUTH, env,
+                                         expect_ack=False)
+                else:
+                    self.stats["dropped"] += 1
+                return
             gate = self._gate_for(c)
             if gate is None:
                 res = {"ok": True, "reason": "not-required"}

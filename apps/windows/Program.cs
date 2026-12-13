@@ -158,6 +158,16 @@ namespace PlaneChat
             Check("username in persisted state, onboarding unset",
                 cacheState.MyLabel == "Caspar" &&
                 cacheState.OnboardingDone == null);
+            Check("hardware relay identification",
+                PlaneChatProtocol.RelayDeviceName == "PlaneChat Relay" &&
+                PlaneChatProtocol.IsHardwareRelay(
+                    "planechat-esp32-relay", "esp32-relay-a1b2c3") &&
+                PlaneChatProtocol.IsHardwareRelay(
+                    "planechat-pi-relay", "pi-relay-a1b2c3") &&
+                PlaneChatProtocol.IsHardwareRelay(null, "pi-relay-a1b2c3") &&
+                !PlaneChatProtocol.IsHardwareRelay(
+                    "planechat-windows", "windows-a1b2c3") &&
+                !PlaneChatProtocol.IsHardwareRelay(null, null));
             Console.WriteLine(ok ? "ALL PASS" : "FAILURES");
             return ok;
         }

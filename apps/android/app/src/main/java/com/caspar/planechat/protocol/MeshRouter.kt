@@ -27,6 +27,9 @@ class MeshRouter(val myId: String, var myLabel: String,
     private class Link(val linkId: String, var ourMaxFrame: Int) {
         var peerId: String? = null
         var label: String? = null
+        var app: String? = null
+        val isHardwareRelay: Boolean
+            get() = PlaneChatProtocol.isHardwareRelay(app, peerId)
         var peerMaxFrame: Int = PlaneChatProtocol.MIN_FRAME_BYTES
         var priv: PlaneChatProtocol.PrivateInfo? = null
         var signalDbm: Int? = null // BLE RSSI, guest links only
@@ -68,6 +71,9 @@ class MeshRouter(val myId: String, var myLabel: String,
     var onTextReceived: ((IncomingText) -> Unit)? = null
     var onTyping: ((fromId: String, typing: Boolean) -> Unit)? = null
     var onLog: ((String) -> Unit)? = null
+    // Hardware relay status for Settings: (relay peerId or null,
+    // people in its directory). Relay is never a passenger.
+    var onRelayStatus: ((relayPeerId: String?, people: Int) -> Unit)? = null
 
     fun isNearby(peerId: String): Boolean = synchronized(lock) {
         links.values.any { it.peerId == peerId }
@@ -84,7 +90,8 @@ class MeshRouter(val myId: String, var myLabel: String,
     private fun helloEnvelope(welcome: Boolean, forLink: Link?): JSONObject {
         val directory = synchronized(lock) {
             links.values
-                .filter { it.peerId != null && it.linkId != forLink?.linkId }
+                .filter { it.peerId != null && it.linkId != forLink?.linkId &&
+                    !it.isHardwareRelay }
                 .map { PlaneChatProtocol.DirectoryEntry(
                     it.peerId!!, it.label ?: "Passenger", it.priv) }
         }
@@ -112,14 +119,18 @@ class MeshRouter(val myId: String, var myLabel: String,
     }
     fun linkDown(linkId: String) {
         var peerId: String? = null
+        var wasRelay = false
         synchronized(lock) {
             links.remove(linkId)?.let { link ->
                 peerId = link.peerId
+                wasRelay = link.isHardwareRelay
                 link.waiting.values.forEach { it.latch.countDown() }
             }
         }
+        if (wasRelay) onRelayStatus?.invoke(null, 0)
         val gone = peerId
-        if (gone != null && !isNearby(gone)) onPassengerLeft?.invoke(gone)
+        if (gone != null && !wasRelay && !isNearby(gone))
+            onPassengerLeft?.invoke(gone)
     }
 
     fun onPacket(linkId: String, raw: ByteArray) {
@@ -181,12 +192,24 @@ class MeshRouter(val myId: String, var myLabel: String,
         val info = PlaneChatProtocol.readHello(env) ?: return
         synchronized(lock) {
             link.peerId = info.peerId; link.label = info.name
+            link.app = info.app
             link.peerMaxFrame = info.maxFrame; link.priv = info.priv
         }
-        onLog?.invoke("nearby: ${info.name} (${info.peerId})")
-        onPassengerNearby?.invoke(info.peerId, info.name, info.priv)
-        link.signalDbm?.let { onPassengerSignal?.invoke(info.peerId, it) }
-        if (info.directory.isNotEmpty()) onDirectorySeen?.invoke(info.directory)
+        val people = info.directory.filter {
+            it.peerId != myId &&
+                !PlaneChatProtocol.isHardwareRelay(null, it.peerId)
+        }
+        if (link.isHardwareRelay) {
+            // Infrastructure, not a person: status + directory only.
+            onLog?.invoke("relay: ${info.name} (${info.peerId}), " +
+                "${people.size} people via relay")
+            onRelayStatus?.invoke(info.peerId, people.size)
+        } else {
+            onLog?.invoke("nearby: ${info.name} (${info.peerId})")
+            onPassengerNearby?.invoke(info.peerId, info.name, info.priv)
+            link.signalDbm?.let { onPassengerSignal?.invoke(info.peerId, it) }
+        }
+        if (people.isNotEmpty()) onDirectorySeen?.invoke(people)
         if (replyWelcome) worker.execute {
             sendEnvelope(link.linkId, FrameType.WELCOME,
                          helloEnvelope(true, link), false)
@@ -198,6 +221,9 @@ class MeshRouter(val myId: String, var myLabel: String,
         val forId = env.optString("for", "")
         val fromId = env.optString("from", "")
         val proof = env.optString("proof", "")
+        // Broadcast spill from a hardware relay (BlueZ notify):
+        // auth for someone else is theirs to verify; do not forward.
+        if (fromLink.isHardwareRelay && forId != myId) return
         if (forId != myId || fromId.isEmpty()) {
             linkIdFor(forId)?.let { target ->
                 sendEnvelope(target, FrameType.AUTH, env, false)
@@ -223,6 +249,12 @@ class MeshRouter(val myId: String, var myLabel: String,
             sendAck(fromLink.linkId, frameId, AckStatus.MALFORMED); return
         }
         val srcId = chat.fromId ?: fromLink.peerId ?: "unknown"
+        // Chat from the relay itself, or broadcast spill addressed
+        // to someone else on a hardware-relay link: drop without
+        // ACKing or re-relaying (the relay already routed it).
+        if (PlaneChatProtocol.isHardwareRelay(null, srcId)) return
+        if (fromLink.isHardwareRelay && chat.to != null &&
+            chat.to != myId && chat.to != "*") return
         val key = srcId + "\n" + chat.id
         synchronized(lock) {
             if (key in seen) {
@@ -411,7 +443,10 @@ class MeshRouter(val myId: String, var myLabel: String,
         links.values.firstOrNull { it.peerId == peerId }?.linkId
     }
     private fun anyLinkId(): String? = synchronized(lock) {
-        links.values.firstOrNull { it.peerId != null }?.linkId
+        // Via hardware relay first (it routes/stores), else any
+        // identified link (native relay phone).
+        (links.values.firstOrNull { it.isHardwareRelay }
+            ?: links.values.firstOrNull { it.peerId != null })?.linkId
     }
     private fun otherLinkIds(exclude: String): List<String> = synchronized(lock) {
         links.values.filter { it.linkId != exclude && it.peerId != null }

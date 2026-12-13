@@ -36,6 +36,16 @@ object PlaneChatProtocol {
     const val MAX_TEXT_CHARS = 4000
     const val MAX_HOPS = 4
     const val APP_TAG = "planechat-android"
+    // Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md):
+    // advertised local name + hello app ids. Infrastructure, not a
+    // person: never listed in Nearby/conversations.
+    const val RELAY_DEVICE_NAME = "PlaneChat Relay"
+    val HARDWARE_RELAY_APPS = listOf(
+        "planechat-esp32-relay", "planechat-pi-relay")
+    fun isHardwareRelay(app: String?, peerId: String?): Boolean =
+        app in HARDWARE_RELAY_APPS ||
+            (peerId != null && (peerId.startsWith("esp32-relay-") ||
+                peerId.startsWith("pi-relay-")))
     val CAPS = listOf("chat", "ack", "nack", "crc32", "relay", "private", "directory", "typing")
 
     fun clampFrameBytes(n: Int): Int =
