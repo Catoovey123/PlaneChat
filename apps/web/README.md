@@ -18,7 +18,7 @@ drop with no duplicate single file. Edit source here, run
   who is via the relay, with setup instructions. The relay is
   never listed as a person/chat; its directory people appear in
   Nearby. A nearby native app can relay with no hardware.
-- Private mode: 5-digit key gate, share code, rotation.
+- Private mode: 10-character letters/numbers key gate (case doesn't matter; legacy 5-digit peer keys still accepted), share code, rotation.
 - Encrypted on-device storage + offline queue (AES-256-GCM).
 - PWA manifest + service worker (Chrome/Android/desktop install;
   Bluefy/Safari limits in ../../docs/BLUEFY.md).

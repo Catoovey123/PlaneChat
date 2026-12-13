@@ -2,30 +2,84 @@ import Foundation
 import CryptoKit
 import CommonCrypto
 
-/// The 5-digit private key gate (docs/PROTOCOL.md "Private mode").
+/// The private key gate (docs/PROTOCOL.md "Private mode").
 ///
-/// "Someone needs your key to message you." The key itself is never sent
-/// or stored: we keep a PBKDF2 verifier in the Keychain, advertise a
-/// public salt+challenge in hello, and senders prove knowledge with
+/// "Someone needs your key to message you." New keys are exactly 10
+/// letters/numbers (A-Za-z0-9, no symbols or spaces), case-insensitive
+/// and normalised to uppercase before PBKDF2, storage, sharing or
+/// display. Legacy exactly-5-digit keys are accepted only when
+/// entering/verifying a peer's old key or parsing a share code (and
+/// when unlocking an existing stored verifier); they are never
+/// accepted when setting/rotating your own key or in onboarding.
+/// The key itself is never sent or stored: we keep a PBKDF2 verifier
+/// in the Keychain, advertise a public salt+challenge in hello, and
+/// senders prove knowledge with
 /// SHA256("planechat-private-v1:" + verifier + ":" + challenge + ":" + context).
 ///
-/// Honest limit: 5 digits = 100,000 possibilities. This is a convenience
-/// gate against random nearby strangers, not strong crypto — captured
+/// Honest limit: a new key has 36^10 possibilities, but a legacy
+/// 5-digit key still has only 100,000. This is a convenience gate
+/// against random nearby strangers, not strong crypto — captured
 /// salt+challenge+proof can be brute-forced offline (PBKDF2 only slows
 /// it), identity is self-asserted, and chat text is plaintext on the
 /// radio unless BLE link encryption is negotiated. Never reuse an
-/// important PIN as this key.
+/// important password or PIN as this key.
 public enum PrivateKey {
     public static let iterations = 60_000
+
+    /// ASCII-uppercase a key (a-z -> A-Z; everything else unchanged,
+    /// so legacy 5-digit keys pass through exactly as before).
+    public static func normalize(_ key: String) -> String {
+        String(key.map { ch -> Character in
+            guard let value = ch.asciiValue, (97...122).contains(value)
+            else { return ch }
+            return Character(UnicodeScalar(value - 32))
+        })
+    }
+
+    /// NEW key format only: exactly 10 chars, A-Za-z0-9.
     public static func isValid(_ key: String) -> Bool {
-        key.count == 5 && key.allSatisfy { $0.isNumber && $0.isASCII }
+        key.count == 10 && key.allSatisfy { ch in
+            guard let value = ch.asciiValue else { return false }
+            return (48...57).contains(value) || (65...90).contains(value)
+                || (97...122).contains(value)
+        }
+    }
+
+    /// Legacy key format: exactly 5 digits.
+    public static func isLegacy(_ key: String) -> Bool {
+        key.count == 5 && key.allSatisfy { ch in
+            guard let value = ch.asciiValue else { return false }
+            return (48...57).contains(value)
+        }
+    }
+
+    /// Accepted for entering/verifying a peer's key and for parsing
+    /// share codes: a new key, or a peer's legacy 5-digit key.
+    /// NOT for setting/rotating your own key or onboarding.
+    public static func isAccepted(_ key: String) -> Bool {
+        isValid(key) || isLegacy(key)
+    }
+
+    /// Generate a new key: 10 chars from A-Z0-9. Rejection sampling
+    /// (bytes >= 252 = 7*36 are discarded) over the secure system
+    /// RNG, so every character is unbiased.
+    public static func generate() -> String {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        var result = ""
+        result.reserveCapacity(10)
+        while result.count < 10 {
+            let byte = UInt8.random(in: 0...255)
+            guard byte < 252 else { continue }
+            result.append(alphabet[Int(byte) % 36])
+        }
+        return result
     }
 
     /// PBKDF2-HMAC-SHA256(key, saltBytes, 60000, 32 bytes), hex.
     public static func verifier(key: String, saltHex: String) -> String {
         let salt = Data(hex: saltHex)
         var derived = Data(count: 32)
-        let password = Array(key.utf8)
+        let password = Array(normalize(key).utf8)
         _ = derived.withUnsafeMutableBytes { derivedBytes in
             salt.withUnsafeBytes { saltBytes in
                 CCKeyDerivationPBKDF(
@@ -114,18 +168,21 @@ public struct RateLimiter: Codable, Equatable {
     public mutating func recordSuccess() { failures = 0; lockedUntil = nil }
 }
 
-/// Share code, exact text a QR code encodes: PLANECHAT1:<peerId>:<5 digits>
+/// Share code, exact text a QR code encodes:
+/// PLANECHAT1:<peerId>:<10 letters/numbers, uppercase>
+/// (a legacy 5-digit key still parses, for old share codes).
 public enum ShareCode {
     public static func make(peerId: String, key: String) -> String {
-        "PLANECHAT1:\(peerId):\(key)"
+        "PLANECHAT1:\(peerId):\(PrivateKey.normalize(key))"
     }
     public static func parse(_ text: String) -> (peerId: String, key: String)? {
         let parts = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "PLANECHAT1",
-              Peer.isValidPeerID(String(parts[1])), PrivateKey.isValid(String(parts[2]))
+              Peer.isValidPeerID(String(parts[1])),
+              PrivateKey.isAccepted(String(parts[2]))
         else { return nil }
-        return (String(parts[1]), String(parts[2]))
+        return (String(parts[1]), PrivateKey.normalize(String(parts[2])))
     }
 }
 

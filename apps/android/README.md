@@ -17,7 +17,8 @@ private mode.
   on and hold them for absent passengers.
 - **First-open onboarding (2 steps):** a Liquid Glass-style sheet
   first asks for your username, avatar initials/colour, and optional
-  private mode (type a 5-digit key or leave blank to generate one —
+  private mode (type a 10-character key — letters/numbers, case
+  doesn't matter — or leave blank to generate one —
   a generated key/share code is shown once in step 2), then a
   pairing/Bluetooth step: there is no pairing code, nearby devices
   connect automatically, and **Allow Bluetooth & connect** is what
@@ -38,7 +39,7 @@ private mode.
   the middle; people pop in as avatar circles with name and rough
   signal/distance from BLE RSSI (`●●●○ Close · ~2 m`, always `~` —
   seats/bodies skew it). Tap a circle to message: no code needed
-  unless they show 🔒, then their 5-digit key is asked for first and
+  unless they show 🔒, then their key is asked for first and
   sending stays gated. Signal is only known for peers this device
   discovered by scanning; relayed/inbound peers show just "Nearby".
   Recent chats stay listed below when out of range. This is the
@@ -58,12 +59,17 @@ private mode.
   delivered yet.
 - **Encrypted storage:** state JSON in `filesDir/state.enc`,
   AES-256-GCM with an Android Keystore key. `allowBackup=false`.
-- **Private mode:** "Require my key" toggle in Settings — others need your
-  5-digit key to message you, proven without sending it
+- **Private mode:** "Require my key" toggle in Settings — others need
+  your 10-character key (exactly 10 letters/numbers, case doesn't
+  matter, no symbols or spaces) to message you, proven without
+  sending it
   (PBKDF2 verifier + SHA-256 proof per docs/PROTOCOL.md; ACK 3 /
   auth-result on failure, 5 failures → 60 s cooldown). Set/rotate
   in Settings, share code `PLANECHAT1:<peerId>:<key>` face-to-face.
-  To message a private passenger, enter their key/share code once;
+  To message a private passenger, enter their key/share code once
+  (a peer's old 5-digit key/share code is still accepted there, and
+  an existing stored legacy verifier keeps working — but setting/
+  rotating your own key or onboarding requires the new format);
   only a verifier is cached in encrypted storage.
 
 ## Photos/videos: Nearby Share / share sheet (not AirDrop)
@@ -108,8 +114,8 @@ Keep both mirrors byte-identical to the doc + vectors.
   keep PlaneChat open in the cabin. (A `connectedDevice` foreground
   service is the known next step, deliberately not half-added.)
 - Bluetooth traffic is **plaintext**, identities self-asserted.
-  Private mode is a privacy screen (5 digits = 100k combos), not
-  encryption or proof of identity.
+  Private mode is a privacy screen (a legacy 5-digit key is only
+  100k combos), not encryption or proof of identity.
 
 ## Build
 
@@ -128,7 +134,7 @@ as Windows `PlaneChat.exe --selftest`.
 ```
 app/src/main/java/com/caspar/planechat/
   MainActivity.kt        sleek minimal native UI + private gate dialogs
-  PrivateKeyGate.kt      5-digit key hash / lockout
+  PrivateKeyGate.kt      private key hash / lockout
   media/MediaHandoff.kt  photo/video share-sheet handoff (not AirDrop)
   model/Models.kt        passengers, messages, outbox, state JSON
   protocol/PlaneChatProtocol.kt  <- wire constants + codec (align here)

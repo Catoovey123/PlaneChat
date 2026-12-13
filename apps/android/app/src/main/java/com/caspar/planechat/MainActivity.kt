@@ -1446,7 +1446,7 @@ class MainActivity : Activity() {
             "wants to chat connects to the same relay. " +
             "\u201CStored at relay\u201D means the relay is holding " +
             "the message; it is not on their phone yet. Private " +
-            "people still need their 5-digit key. Messages are " +
+            "people still need their key. Messages are " +
             "plaintext inside the relay. Follow airline and crew " +
             "instructions on Bluetooth."))
         flow.addView(heading("Private mode"))
@@ -1465,8 +1465,10 @@ class MainActivity : Activity() {
                 save(); refresh()
             }
         })
-        flow.addView(note("Require my key: others need your 5-digit key " +
-            "to message you. They prove it without sending the key; " +
+        flow.addView(note("Require my key: others need your " +
+            "10-character key (letters/numbers, case doesn't " +
+            "matter) to message you. They prove it without " +
+            "sending the key; " +
             "only a verifier is stored. Share face-to-face, rotate any " +
             "time. Convenience gate, not strong crypto."))
         flow.addView(Button(this).apply {
@@ -1538,7 +1540,7 @@ class MainActivity : Activity() {
 
     // ---------- first-open / edit profile (Liquid Glass sheet) ----------
     // Username, avatar initials+colour, optional private mode with an
-    // optional 5-digit key (blank = generate, or keep current when
+    // optional 10-character key (blank = generate, or keep current when
     // editing). Persisted in encrypted state; edit later in Settings.
     private fun showProfileSheet(firstOpen: Boolean) {
         var chosenColor = state.avatarColorIndex
@@ -1639,11 +1641,12 @@ class MainActivity : Activity() {
         sheet.addView(privateSwitch)
         val keyBox = EditText(this).apply {
             hint = if (gate.enabled)
-                "5-digit key (blank keeps current)"
-                else "5-digit key (optional — blank generates one)"
-            inputType = InputType.TYPE_CLASS_NUMBER or
-                InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            filters = arrayOf(InputFilter.LengthFilter(5))
+                "10 letters/numbers (blank keeps current)"
+                else "10 letters/numbers (optional — blank generates one)"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters = arrayOf(InputFilter.LengthFilter(10))
             gravity = Gravity.CENTER; textSize = 18f
             background = rounded(groupedBg, 12)
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -1661,7 +1664,9 @@ class MainActivity : Activity() {
         }
         sheet.addView(TextView(this).apply {
             text = "Off: anyone nearby can message you, no code. " +
-                "On: only people you give the key to."
+                "On: only people you give the key to. Key: exactly " +
+                "10 letters/numbers, case doesn't matter, no " +
+                "symbols or spaces."
             textSize = 12f; setTextColor(muted); gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(4))
         })
@@ -1689,7 +1694,9 @@ class MainActivity : Activity() {
                         error.text = "Pick a name first."
                     privateSwitch.isChecked && key.isNotEmpty() &&
                         !PrivateKeyGate.isKeyFormat(key) ->
-                        error.text = "Key must be exactly 5 digits."
+                        error.text = "Key must be exactly 10 " +
+                            "letters/numbers — case doesn't matter, " +
+                            "no symbols or spaces."
                     else -> {
                         state.myLabel = name
                         state.avatarColorIndex = chosenColor
@@ -1775,8 +1782,8 @@ class MainActivity : Activity() {
                 "people nearby and connects automatically — no " +
                 "pairing code, no account, no internet. " +
                 if (gate.enabled)
-                    "Private mode is on: people need your 5-digit " +
-                        "key before they can message you."
+                    "Private mode is on: people need your " +
+                        "10-character key before they can message you."
                 else "Anyone nearby can tap your name and message " +
                     "you, no code needed."
             textSize = 13f; setTextColor(muted)
@@ -1784,7 +1791,8 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(10))
         })
         if (generatedKey != null) sheet.addView(TextView(this).apply {
-            text = "Your private key is:  $generatedKey\nShare code:  " +
+            text = "Your private key is:  " +
+                "${PrivateKeyGate.normalize(generatedKey)}\nShare code:  " +
                 "${gate.shareCode(generatedKey)}\nGive it face-to-face " +
                 "to people who may message you. Shown only this once; " +
                 "only a verifier is stored."
@@ -1871,7 +1879,7 @@ class MainActivity : Activity() {
     private fun showGeneratedKey(key: String) {
         AlertDialog.Builder(this)
             .setTitle("Your private key")
-            .setMessage("Your key is:  $key\nShare code:  " +
+            .setMessage("Your key is:  ${PrivateKeyGate.normalize(key)}\nShare code:  " +
                 "${gate.shareCode(key)}\n\nGive it face-to-face to " +
                 "people who may message you. Shown only this once; " +
                 "only a verifier is stored.")
@@ -1884,10 +1892,13 @@ class MainActivity : Activity() {
         else enterPeerKeyDialog(p) { ok -> if (ok) then() }
     }
     private fun enterPeerKeyDialog(p: Passenger, done: (Boolean) -> Unit) {
-        pinDialog("Enter ${p.label}'s 5-digit key") { pin, error ->
+        pinDialog("Enter ${p.label}'s key",
+                  "10 letters/numbers, or old 5-digit key") { pin, error ->
             when {
-                !PrivateKeyGate.isKeyFormat(pin) -> {
-                    error.text = "Key must be exactly 5 digits."; false
+                !PrivateKeyGate.isAccepted(pin) -> {
+                    error.text = "Key must be 10 letters/numbers " +
+                        "(case doesn't matter), or an old 5-digit key."
+                    false
                 }
                 !gate.rememberPeerKey(p, pin) -> {
                     error.text = "No salt from ${p.label} yet — wait until nearby."
@@ -1898,9 +1909,12 @@ class MainActivity : Activity() {
         }
     }
     private fun setMyKeyDialog() {
-        pinDialog("Your new 5-digit key") { pin, error ->
+        pinDialog("Your new key",
+                  "10 letters/numbers — case doesn't matter") { pin, error ->
             if (!PrivateKeyGate.isKeyFormat(pin)) {
-                error.text = "Key must be exactly 5 digits."; false
+                error.text = "Key must be exactly 10 letters/numbers " +
+                    "— case doesn't matter, no symbols or spaces."
+                false
             } else { applyMyKey(pin); true }
         }
     }
@@ -1909,7 +1923,8 @@ class MainActivity : Activity() {
         save(); router.reHelloAll(); refresh()
         AlertDialog.Builder(this)
             .setTitle("Share this key")
-            .setMessage("Your key is now:  $key\nShare code:  " +
+            .setMessage("Your key is now:  " +
+                "${PrivateKeyGate.normalize(key)}\nShare code:  " +
                 "${gate.shareCode(key)}\n\nShare face-to-face. Shown " +
                 "only this once; only a verifier is stored. Old " +
                 "key/proofs no longer work.")
@@ -1917,16 +1932,18 @@ class MainActivity : Activity() {
     }
 
     // onSubmit returns true to close, false to stay open with error set.
-    private fun pinDialog(title: String,
+    private fun pinDialog(title: String, hint: String,
                           onSubmit: (String, TextView) -> Boolean) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(12), dp(24), dp(4))
         }
         val pin = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or
-                InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            filters = arrayOf(InputFilter.LengthFilter(5))
+            this.hint = hint
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters = arrayOf(InputFilter.LengthFilter(10))
             gravity = Gravity.CENTER; textSize = 22f; minimumHeight = dp(56)
         }
         val error = TextView(this).apply {

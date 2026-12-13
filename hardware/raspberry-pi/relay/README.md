@@ -43,15 +43,31 @@ Options: `--adapter hci0` (default), `--name` (keep the default
 
 ### Private relay (optional)
 
-Require the 5-digit key to use the relay at all:
+Require a private key to use the relay at all. Set a new key of
+exactly 10 characters, letters and numbers only (`A-Za-z0-9`, no
+symbols or spaces). Keys are case-insensitive and normalised to
+uppercase, so people can enter the relay key in any case:
 
 ```sh
-PLANECHAT_RELAY_KEY=12345 python3 hardware/raspberry-pi/relay/planechat_pi_relay.py
+PLANECHAT_RELAY_KEY=A1B2C3D4E5 python3 hardware/raspberry-pi/relay/planechat_pi_relay.py
 ```
 
+(Use your own randomly chosen key, not that example, and don't reuse
+an important password.) The key is read from the environment only —
+never pass it on the command line, where `ps` would show it.
+
+Legacy compatibility: an existing 5-digit `PLANECHAT_RELAY_KEY` is
+still accepted so an already-configured relay keeps working, but the
+relay logs a warning at startup — rotate it to a 10-character key.
+People can likewise still enter the relay's old 5-digit key until
+you rotate it.
+
 Share the key face-to-face. This gates the relay only; a private
-person behind the relay still needs their own key. 5 digits is a
-convenience gate, not strong crypto (see `../../docs/SECURITY.md`).
+person behind the relay still needs their own key. Even at
+36^10 ≈ 3.7e15 canonical combinations (case-insensitive, so 36
+symbols per character) a human-chosen key is a convenience gate,
+not strong crypto, and relayed text is plaintext inside the relay
+(see `../../docs/SECURITY.md`).
 
 ### Run at boot (systemd)
 

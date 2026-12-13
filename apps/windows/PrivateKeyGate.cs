@@ -1,7 +1,7 @@
 // PrivateKeyGate.cs — PlaneChat private mode per docs/PROTOCOL.md.
 // "Someone needs your key to message you." My hello carries
 // private:{required,salt,challenge}; senders prove they know my
-// 5-digit key without sending it:
+// key without sending it:
 //   verifier = PBKDF2-HMAC-SHA256(key, saltBytes, 60000, 32) hex
 //   proof    = SHA256("planechat-private-v1:"+verifier+":"+challenge
 //                     +":"+context) hex
@@ -12,10 +12,17 @@
 // Wrong/missing proof: drop + ACK 3 / auth-result ok:false.
 // 5 failures -> 60 s cooldown, even correct proofs rejected.
 // Rotation: new key+salt+challenge, re-hello; old proofs die.
-// Share code: PLANECHAT1:<peerId>:<5 digits> (QR text).
-// Honest limit: 5 digits = 100k combos; captured salt+challenge+proof
-// can be brute-forced offline (PBKDF2 slows it). Convenience gate
-// against nearby strangers, not strong crypto.
+// Share code: PLANECHAT1:<peerId>:<10 letters/numbers, uppercase>
+// (QR text). New keys: exactly 10 chars A-Za-z0-9 (no symbols/
+// spaces), case-insensitive, normalised to uppercase before
+// PBKDF2/storage/share/display; generated keys are 10 chars from
+// A-Z0-9. Legacy exactly-5-digit keys are accepted only when
+// entering/verifying a peer's old key or parsing a share code (and
+// an existing stored legacy verifier keeps working); never when
+// setting/rotating my own key or in onboarding.
+// Honest limit: a legacy key is still only 100k combos; captured
+// salt+challenge+proof can be brute-forced offline (PBKDF2 slows
+// it). Convenience gate against nearby strangers, not strong crypto.
 using System;
 using System.Security.Cryptography;
 using System.Text;
@@ -48,12 +55,40 @@ namespace PlaneChat
                 Salt = _state.MyPrivateSalt,
                 Challenge = _state.MyPrivateChallenge } : null;
 
+        // ASCII-uppercase (a-z -> A-Z; legacy digits unchanged).
+        public static string Normalize(string key)
+        {
+            if (key == null) return null;
+            char[] chars = key.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+                if (chars[i] >= 'a' && chars[i] <= 'z')
+                    chars[i] = (char)(chars[i] - 32);
+            return new string(chars);
+        }
+        // NEW key format only: exactly 10 chars, A-Za-z0-9.
         public static bool IsKeyFormat(string key) =>
+            key != null && Regex.IsMatch(key, "^[A-Za-z0-9]{10}$");
+        // Legacy key format: exactly 5 digits.
+        public static bool IsLegacy(string key) =>
             key != null && Regex.IsMatch(key, "^[0-9]{5}$");
-        public static string GenerateKey() =>
-            RandomNumberGenerator.GetInt32(0, 100_000).ToString("D5");
+        // Accepted for a peer's key / share code: new or legacy.
+        // NOT for setting/rotating my own key or onboarding.
+        public static bool IsAccepted(string key) =>
+            IsKeyFormat(key) || IsLegacy(key);
+        // GetInt32(from, to) is unbiased (rejection sampling
+        // internally), so each of the 36 chars is uniform.
+        public static string GenerateKey()
+        {
+            const string alphabet =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            char[] chars = new char[10];
+            for (int i = 0; i < chars.Length; i++)
+                chars[i] = alphabet[
+                    RandomNumberGenerator.GetInt32(0, alphabet.Length)];
+            return new string(chars);
+        }
         public string ShareCode(string key) =>
-            "PLANECHAT1:" + _state.MyId + ":" + key;
+            "PLANECHAT1:" + _state.MyId + ":" + Normalize(key);
 
         public static bool TryParseShareCode(string text, out string peerId,
                                              out string key)
@@ -63,13 +98,14 @@ namespace PlaneChat
             var parts = text.Trim().Split(':');
             if (parts.Length != 3 || parts[0] != "PLANECHAT1") return false;
             peerId = PlaneChatProtocol.CleanPeerId(parts[1]);
-            key = parts[2];
-            return peerId != null && IsKeyFormat(key);
+            key = Normalize(parts[2]);
+            return peerId != null && IsAccepted(key);
         }
 
         // Set/rotate my key. Caller shows share code once, discards key.
         public bool SetMyKey(string key)
         {
+            // Own key: NEW format only, never a legacy 5-digit key.
             if (!IsKeyFormat(key)) return false;
             _state.MyPrivateSalt = RandomHex16();
             _state.MyPrivateVerifier = VerifierHex(key, _state.MyPrivateSalt);
@@ -90,7 +126,8 @@ namespace PlaneChat
         // Cache a peer's verifier from a key they shared with me.
         public bool RememberPeerKey(Passenger peer, string key)
         {
-            if (peer == null || !IsKeyFormat(key) ||
+            // Peer's key: new format, or their legacy 5-digit key.
+            if (peer == null || !IsAccepted(key) ||
                 string.IsNullOrEmpty(peer.PrivateSalt)) return false;
             _state.PeerVerifiers ??= new System.Collections.Generic
                 .Dictionary<string, string>();
@@ -170,7 +207,8 @@ namespace PlaneChat
         public static string VerifierHex(string key, string saltHex)
         {
             byte[] salt = Convert.FromHexString(saltHex);
-            byte[] hash = Rfc2898DeriveBytes.Pbkdf2(key, salt, Iterations,
+            byte[] hash = Rfc2898DeriveBytes.Pbkdf2(Normalize(key), salt,
+                Iterations,
                 HashAlgorithmName.SHA256, 32);
             return Convert.ToHexString(hash).ToLowerInvariant();
         }

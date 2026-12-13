@@ -141,9 +141,25 @@ int main(int argc, char** argv) {
         "correct key rejected during cooldown");
   CHECK(gate.recordAttempt(true, 1000 + PRIVATE_COOLDOWN_MS + 1),
         "correct key accepted after cooldown");
-  CHECK(isValidPrivateKey("12345"), "valid key");
-  CHECK(!isValidPrivateKey("1234"), "short key invalid");
-  CHECK(!isValidPrivateKey("1234a"), "non-digit key invalid");
+  // New keys: 10 chars A-Za-z0-9, case-insensitive, normalised.
+  CHECK(isValidPrivateKey("A7K9QX2M4P"), "new key valid");
+  CHECK(isValidPrivateKey("a7k9qx2m4p"), "lowercase new key valid");
+  CHECK(isAcceptedPrivateKey("a7K9qX2M4p"), "mixed-case accepted");
+  CHECK(normalizePrivateKey("a7K9qX2M4p") == "A7K9QX2M4P",
+        "new key normalised to uppercase");
+  // Legacy 5-digit: accepted for existing keys, not a valid new key.
+  CHECK(!isValidPrivateKey("12345"), "legacy is not a new key");
+  CHECK(isLegacyPrivateKey("12345"), "legacy key recognised");
+  CHECK(isAcceptedPrivateKey("12345"), "legacy key accepted");
+  CHECK(normalizePrivateKey("12345") == "12345", "legacy unchanged");
+  // Symbols, spaces, wrong lengths: neither.
+  CHECK(!isAcceptedPrivateKey("A7K9QX2M4!"), "symbol key invalid");
+  CHECK(!isAcceptedPrivateKey("A7K9 QX2M4"), "space key invalid");
+  CHECK(!isAcceptedPrivateKey("A7K9QX2M4"), "short key invalid");
+  CHECK(!isAcceptedPrivateKey("A7K9QX2M4PX"), "long key invalid");
+  CHECK(!isAcceptedPrivateKey("1234"), "short legacy invalid");
+  CHECK(normalizePrivateKey("A7K9QX2M4!").empty(),
+        "invalid key normalises to empty");
 
   if (failures) {
     std::printf("%d failure(s)\n", failures);

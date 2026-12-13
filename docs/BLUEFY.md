@@ -32,9 +32,13 @@ dismissed for 7 days).
 5. Wait for "Connected to …" (hello/welcome), then chat. Other
    phones connected to that app appear under Nearby via its
    directory — tap **Chat** to message them through the relay.
-6. Private peer? Paste their share code (or 5-digit key) under
-   Private mode and Save. Want privacy yourself? Turn Private mode
-   on and share your code.
+6. Private peer? Paste their share code (or bare key) under
+   Private mode and Save — a new 10-character letters-and-numbers
+   key (case doesn't matter), or their legacy 5-digit key / old
+   share code if they haven't rotated yet. Want privacy yourself?
+   Turn Private mode on, set or generate a 10-character key (no
+   symbols or spaces; don't reuse an important password), and share
+   your code.
 
 ## Queue, reconnect, PWA honesty
 
@@ -69,7 +73,10 @@ One-time Shortcut setup and honest limits (Bluefy may block
 - **Slow / 20-byte frames** — MTU didn't negotiate up (some BlueZ
   setups). Correct but slow for long messages; log shows frame size.
 - **Drops when switching apps** — expected on iOS. Queue is safe.
-- **Private key rejected** — check the 5 digits; after 5 wrong
-  tries there's a 60-second cooldown. Ask them if they rotated.
+- **Private key rejected** — check the key: exactly 10 letters
+  and/or numbers, no symbols or spaces (case doesn't matter), or
+  their legacy 5-digit key if they haven't rotated. After 5 wrong
+  tries there's a 60-second cooldown. Ask them if they rotated —
+  old keys and old share codes stop working after rotation.
 - **Data gone after clearing site data** — encrypted state + key
   live in browser storage; clearing wipes both. No server copy.

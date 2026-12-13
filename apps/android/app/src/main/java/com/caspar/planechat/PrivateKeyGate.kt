@@ -1,7 +1,7 @@
 package com.caspar.planechat
 
 // PrivateKeyGate.kt — PlaneChat private mode per docs/PROTOCOL.md.
-// Others need my 5-digit key to message me; they prove it without
+// Others need my key to message me; they prove it without
 // sending it: verifier=PBKDF2-HMAC-SHA256(key,salt,60000,32) hex,
 // proof=SHA256("planechat-private-v1:"+verifier+":"+challenge+":"+
 // context) hex. Contexts "<target>:<sender>" (auth) and
@@ -9,8 +9,16 @@ package com.caspar.planechat
 // Peer keys I was given are cached as verifiers in encrypted state.
 // 5 failures -> 60s cooldown (even correct proofs rejected).
 // Rotation: new key+salt+challenge, re-hello. Share code:
-// PLANECHAT1:<peerId>:<5 digits>. Honest limit: 100k combos,
-// offline brute-force possible; convenience gate, not strong crypto.
+// PLANECHAT1:<peerId>:<10 letters/numbers, uppercase>.
+// New keys: exactly 10 chars A-Za-z0-9 (no symbols/spaces),
+// case-insensitive, normalised to uppercase before PBKDF2/storage/
+// share/display; generated keys are 10 chars from A-Z0-9.
+// Legacy exactly-5-digit keys are accepted only when entering/
+// verifying a peer's old key or parsing a share code (and an
+// existing stored legacy verifier keeps working); never when
+// setting/rotating my own key or in onboarding.
+// Honest limit: a legacy key is still only 100k combos and offline
+// brute-force is possible; convenience gate, not strong crypto.
 import com.caspar.planechat.model.AppState
 import com.caspar.planechat.model.Passenger
 import com.caspar.planechat.protocol.PlaneChatProtocol
@@ -24,15 +32,45 @@ class PrivateKeyGate(private val state: AppState) {
         const val ITERATIONS = 60_000
         const val FAILURES_BEFORE_COOLDOWN = 5
         const val COOLDOWN_SECONDS = 60
-        private val KEY_REGEX = Regex("^[0-9]{5}$")
+        private val KEY_REGEX = Regex("^[A-Za-z0-9]{10}$")
+        private val LEGACY_REGEX = Regex("^[0-9]{5}$")
+        private const val GENERATED_ALPHABET =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+        /** ASCII-uppercase (a-z -> A-Z; legacy digits unchanged). */
+        fun normalize(key: String): String =
+            key.map { if (it in 'a'..'z') it - 32 else it }
+                .joinToString("")
+
+        /** NEW key format only: exactly 10 chars, A-Za-z0-9. */
         fun isKeyFormat(key: String?): Boolean =
             key != null && KEY_REGEX.matches(key)
-        fun generateKey(): String =
-            SecureRandom().nextInt(100_000).toString().padStart(5, '0')
+
+        /** Legacy key format: exactly 5 digits. */
+        fun isLegacy(key: String?): Boolean =
+            key != null && LEGACY_REGEX.matches(key)
+
+        /** Accepted for a peer's key / share code: new or legacy.
+         *  NOT for setting/rotating my own key or onboarding. */
+        fun isAccepted(key: String?): Boolean =
+            isKeyFormat(key) || isLegacy(key)
+
+        // SecureRandom.nextInt(bound) is unbiased (rejection
+        // sampling internally), so each of the 36 chars is uniform.
+        fun generateKey(): String {
+            val random = SecureRandom()
+            return buildString(10) {
+                repeat(10) {
+                    append(GENERATED_ALPHABET[
+                        random.nextInt(GENERATED_ALPHABET.length)])
+                }
+            }
+        }
 
         fun verifierHex(key: String, saltHex: String): String {
             val salt = hexToBytes(saltHex)
-            val spec = PBEKeySpec(key.toCharArray(), salt, ITERATIONS, 256)
+            val spec = PBEKeySpec(normalize(key).toCharArray(), salt,
+                                  ITERATIONS, 256)
             val hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
                 .generateSecret(spec).encoded
             return bytesToHex(hash)
@@ -53,8 +91,8 @@ class PrivateKeyGate(private val state: AppState) {
             val parts = text.trim().split(":")
             if (parts.size != 3 || parts[0] != "PLANECHAT1") return null
             val peerId = PlaneChatProtocol.cleanPeerId(parts[1]) ?: return null
-            if (!isKeyFormat(parts[2])) return null
-            return peerId to parts[2]
+            if (!isAccepted(parts[2])) return null
+            return peerId to normalize(parts[2])
         }
     }
 
@@ -70,9 +108,11 @@ class PrivateKeyGate(private val state: AppState) {
         get() = if (enabled) PlaneChatProtocol.PrivateInfo(
             true, state.myPrivateSalt, state.myPrivateChallenge) else null
 
-    fun shareCode(key: String): String = "PLANECHAT1:${state.myId}:$key"
+    fun shareCode(key: String): String =
+        "PLANECHAT1:${state.myId}:${normalize(key)}"
 
     fun setMyKey(key: String): Boolean {
+        // Own key: NEW format only, never a legacy 5-digit key.
         if (!isKeyFormat(key)) return false
         state.myPrivateSalt = randomHex16()
         state.myPrivateVerifier = verifierHex(key, state.myPrivateSalt!!)
@@ -90,7 +130,8 @@ class PrivateKeyGate(private val state: AppState) {
     }
 
     fun rememberPeerKey(peer: Passenger, key: String): Boolean {
-        if (!isKeyFormat(key) || peer.privateSalt.isNullOrEmpty()) return false
+        // Peer's key: new format, or their legacy 5-digit key.
+        if (!isAccepted(key) || peer.privateSalt.isNullOrEmpty()) return false
         state.peerVerifiers[peer.id] = verifierHex(key, peer.privateSalt!!)
         return true
     }

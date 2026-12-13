@@ -81,6 +81,22 @@ class PlaneChatProtocolTest {
 
     @Test fun privateVector() {
         val verifier = PrivateKeyGate.verifierHex(
+            "A7K9QX2M4P", "00112233445566778899aabbccddeeff")
+        assertEquals(
+            "c769754001218a35666afa227342c3b501eb0844607dc0d01c304af42e8d9633",
+            verifier)
+        // Case-insensitive: lowercase derives the same verifier.
+        assertEquals(verifier, PrivateKeyGate.verifierHex(
+            "a7k9qx2m4p", "00112233445566778899aabbccddeeff"))
+        assertEquals(
+            "c11960511479f22a488698c2b908cac10acd387017dc89e52414fb3c036e2941",
+            PrivateKeyGate.proofHex(verifier,
+                "ffeeddccbbaa99887766554433221100",
+                "companion-pi-1:phone-8f3ka"))
+    }
+
+    @Test fun legacyPrivateVectorStillVerifies() {
+        val verifier = PrivateKeyGate.verifierHex(
             "12345", "00112233445566778899aabbccddeeff")
         assertEquals(
             "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d",
@@ -90,6 +106,50 @@ class PlaneChatProtocolTest {
             PrivateKeyGate.proofHex(verifier,
                 "ffeeddccbbaa99887766554433221100",
                 "companion-pi-1:phone-8f3ka"))
+    }
+
+    @Test fun privateKeyFormatsAndShareCode() {
+        assertTrue(PrivateKeyGate.isKeyFormat("A7K9QX2M4P"))
+        assertTrue(PrivateKeyGate.isKeyFormat("a7k9qx2m4p"))
+        assertFalse(PrivateKeyGate.isKeyFormat("12345"))
+        assertFalse(PrivateKeyGate.isKeyFormat("A7K9QX2M4"))
+        assertFalse(PrivateKeyGate.isKeyFormat("A7K9QX2M4PX"))
+        assertFalse(PrivateKeyGate.isKeyFormat("A7K9QX2M4!"))
+        assertFalse(PrivateKeyGate.isKeyFormat("A7K9QX2M P"))
+        assertFalse(PrivateKeyGate.isKeyFormat(null))
+        assertTrue(PrivateKeyGate.isLegacy("04213"))
+        assertFalse(PrivateKeyGate.isLegacy("0421a"))
+        assertTrue(PrivateKeyGate.isAccepted("A7K9QX2M4P"))
+        assertTrue(PrivateKeyGate.isAccepted("04213"))
+        assertFalse(PrivateKeyGate.isAccepted("4213"))
+        assertEquals("A7K9QX2M4P", PrivateKeyGate.normalize("a7k9qx2m4p"))
+        assertEquals("04213", PrivateKeyGate.normalize("04213"))
+        repeat(50) {
+            val generated = PrivateKeyGate.generateKey()
+            assertEquals(10, generated.length)
+            assertTrue(PrivateKeyGate.isKeyFormat(generated))
+            assertEquals(generated, PrivateKeyGate.normalize(generated))
+        }
+        // Share codes: new keys normalise, legacy keys still parse.
+        assertEquals("phone-8f3ka" to "A7K9QX2M4P",
+            PrivateKeyGate.tryParseShareCode(
+                "PLANECHAT1:phone-8f3ka:a7k9qx2m4p"))
+        assertEquals("phone-8f3ka" to "04213",
+            PrivateKeyGate.tryParseShareCode(
+                "PLANECHAT1:phone-8f3ka:04213"))
+        assertEquals(null, PrivateKeyGate.tryParseShareCode(
+            "PLANECHAT1:phone-8f3ka:4213"))
+        // Own key: new format only. Peer's key: legacy accepted.
+        val gate = PrivateKeyGate(AppState())
+        assertFalse(gate.setMyKey("04213"))
+        assertTrue(gate.setMyKey("a7k9qx2m4p"))
+        val peer = com.caspar.planechat.model.Passenger(
+            "phone-8f3ka", "Sam", privateRequired = true,
+            privateSalt = "00112233445566778899aabbccddeeff",
+            privateChallenge = "ffeeddccbbaa99887766554433221100")
+        assertTrue(gate.rememberPeerKey(peer, "04213"))
+        assertTrue(gate.rememberPeerKey(peer, "a7k9qx2m4p"))
+        assertFalse(gate.rememberPeerKey(peer, "4213"))
     }
 
     @Test fun mediaHandoffIsNotAirDropAndNeverClaimsReceipt() {

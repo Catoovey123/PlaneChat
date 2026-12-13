@@ -30,7 +30,12 @@ test("single file self-contained, honest limits, private mode", () => {
   assert.match(html, /Bluefy/);
   assert.match(html, /cannot advertise itself/);
   assert.match(html, /Private mode/);
-  assert.match(html, /5-digit/);
+  assert.match(html, /10-character key/);
+  assert.match(html, /5-digit/); // legacy peer keys still accepted
+  assert.match(html, /maxlength=10/);
+  assert.match(html, /autocapitalize="characters"/);
+  assert.ok(!html.includes("inputmode=numeric"),
+    "key inputs are not numeric-only");
   assert.ok(!/sample peer|simulated/i.test(html),
     "no sample/simulated chats in fresh PlaneChat");
 });
@@ -65,7 +70,7 @@ test("PWA + deploy drop (no duplicates)", () => {
   assert.ok(!existsSync(webRoot + "deploy/planechat.html"),
     "no duplicate single file in deploy drop");
   assert.ok(!existsSync(repoRoot + "web"), "no duplicate web/ mirror");
-  assert.ok(Buffer.byteLength(html) < 110000,
+  assert.ok(Buffer.byteLength(html) < 112000,
     `single file size budget: ${Buffer.byteLength(html)} bytes`);
   assert.match(html, /safe-area-inset-top/);
   assert.match(html, /100dvh/);

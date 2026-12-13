@@ -4,8 +4,8 @@ import CryptoKit
 /// Encrypted local storage: the whole snapshot (peers, messages, queue)
 /// is one AES-256-GCM sealed file. The device key is generated once and
 /// kept in the Keychain by the app; it never leaves the device and is
-/// unrelated to the 5-digit key, so storage stays strong even though
-/// the gate key is short.
+/// unrelated to the private key, so storage stays strong even
+/// though the gate key is short (and legacy keys shorter still).
 public final class EncryptedStore {
     private let fileURL: URL
     private let key: SymmetricKey

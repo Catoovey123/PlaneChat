@@ -222,7 +222,7 @@ test("long message chunking + NACK resend", async () => {
   await transport.disconnect();
 });
 
-test("private relay app: wrong key rejected, right key accepted", async () => {
+test("private relay app: legacy key, wrong rejected, right accepted", async () => {
   const mock = mockPeripheral({ privateKey: "12345" });
   let key = "99999";
   const events = [];
@@ -250,6 +250,22 @@ test("private relay app: wrong key rejected, right key accepted", async () => {
   assert.equal(res.acked, true);
   assert.ok(events.some((e) => e.kind === "rejected"));
   assert.ok(events.some((e) => e.kind === "authed"));
+  await transport.disconnect();
+});
+
+test("private relay app: new key entered lowercase accepted", async () => {
+  const mock = mockPeripheral({ privateKey: "A7K9QX2M4P" });
+  const { transport } = makeTransport(mock, {
+    getPeerKey: () => "a7k9qx2m4p",
+  });
+  await transport.pair();
+  for (let i = 0; i < 100 &&
+       transport.state().authStatus !== "authenticated"; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(transport.state().authStatus, "authenticated");
+  const res = await transport.sendChat({ id: "p3", text: "secret" });
+  assert.equal(res.acked, true);
   await transport.disconnect();
 });
 
@@ -298,13 +314,18 @@ test("encrypted store round-trip + sanitize + reconcile", async () => {
   state.privateMode = {
     enabled: true, key: "12345", salt: "a".repeat(32),
     verifier: "b".repeat(64), challenge: "c".repeat(32) };
+  state.peerKeys = { "peer-legacy": "12345",
+                     "peer-new": "a7k9qx2m4p",
+                     "peer-symbol": "A7K9QX2M4!" };
   assert.equal((await store.save(state)).saved, true);
   const raw = [...backing.values()][0];
   assert.ok(!raw.includes("hello"), "ciphertext only in storage");
   const loaded = await store.load();
   assert.equal(loaded.restored, true);
   assert.equal(loaded.state.identity.peerId, "phone-1");
-  assert.equal(loaded.state.privateMode.key, "12345");
+  assert.equal(loaded.state.privateMode.key, "12345"); // legacy kept
+  assert.deepEqual(loaded.state.peerKeys,
+    { "peer-legacy": "12345", "peer-new": "A7K9QX2M4P" });
   const reconciled = reconcileState(loaded.state);
   assert.equal(reconciled.queue.length, 1);
   assert.equal(reconciled.messages["pc:peer-1"][0].status, "queued");

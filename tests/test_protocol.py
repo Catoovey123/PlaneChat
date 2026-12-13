@@ -190,7 +190,8 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(b.messages[-1]["text"], "everyone")
 
     def test_private_relay_gate_and_cooldown(self):
-        core, sent, local, _logs, clock = make_core(private_key="12345")
+        core, sent, local, _logs, clock = make_core(
+            private_key="A7K9QX2M4P")
         a = FakeCentral(core, "a", "phone-a1", "Caspar")
         a.hello(); wire(sent, a)
         welcome = a.welcomes[-1]
@@ -204,16 +205,16 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(local, [])
         # Wrong key AUTH attempts -> cooldown after max.
         for _ in range(P.PRIVATE_MAX_ATTEMPTS):
-            a.auth("99999", salt, challenge)
+            a.auth("Z9Y8X7W6V5", salt, challenge)
             wire(sent, a)
         self.assertEqual(a.auth_results[-1]["reason"], "cooldown")
-        # Correct key during cooldown still rejected.
-        a.auth("12345", salt, challenge)
+        # Correct key (lowercase) during cooldown still rejected.
+        a.auth("a7k9qx2m4p", salt, challenge)
         wire(sent, a)
         self.assertFalse(a.auth_results[-1]["ok"])
         # After cooldown, correct key works and chat flows.
         clock[0] += P.PRIVATE_COOLDOWN_S + 1
-        a.auth("12345", salt, challenge)
+        a.auth("a7k9qx2m4p", salt, challenge)
         wire(sent, a)
         self.assertTrue(a.auth_results[-1]["ok"])
         a.chat("with key", msg_id="x2")
@@ -232,6 +233,7 @@ class RelayTests(unittest.TestCase):
         wire(sent, a, b)
         self.assertEqual(a.acks[-1][1], P.ACK_PRIVATE_REJECTED)
         self.assertEqual(b.messages, [])
+        # Legacy 5-digit peer key proof still verifies.
         auth = P.private_proof("12345", salt, challenge,
                                "phone-b1:phone-a1:d2")
         a.chat("with proof", to="phone-b1", msg_id="d2", auth=auth)
@@ -239,17 +241,66 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(b.messages[-1]["text"], "with proof")
         self.assertEqual(b.messages[-1]["auth"], auth)
 
+    def test_private_key_formats(self):
+        for key in ("A7K9QX2M4P", "a7k9qx2m4p", "a7K9qX2M4p",
+                    "0123456789"):
+            self.assertTrue(P.is_valid_private_key(key), key)
+            self.assertTrue(P.is_accepted_private_key(key), key)
+            self.assertFalse(P.is_legacy_private_key(key), key)
+            self.assertEqual(P.normalize_private_key(key), key.upper())
+        self.assertTrue(P.is_legacy_private_key("12345"))
+        self.assertTrue(P.is_accepted_private_key("12345"))
+        self.assertFalse(P.is_valid_private_key("12345"))
+        self.assertEqual(P.normalize_private_key("12345"), "12345")
+        for key in ("A7K9QX2M4!", "A7K9-QX2M4", "A7K9 QX2M4",
+                    " A7K9QX2M4P", "A7K9QX2M4", "A7K9QX2M4PX",
+                    "1234", "123456", "", None, 12345):
+            self.assertFalse(P.is_valid_private_key(key), key)
+            self.assertFalse(P.is_accepted_private_key(key), key)
+            self.assertIsNone(P.normalize_private_key(key), key)
+        for _ in range(200):
+            self.assertRegex(P.generate_private_key(), r"^[A-Z0-9]{10}$")
+        salt = "00" * 16
+        # Mixed case derives the uppercase verifier; legacy derives.
+        self.assertEqual(
+            P.derive_private_verifier("a7k9qx2m4p", salt, 1),
+            P.derive_private_verifier("A7K9QX2M4P", salt, 1))
+        self.assertTrue(P.derive_private_verifier("12345", salt, 1))
+        for bad in ("A7K9QX2M4!", "A7K9 QX2M4", "1234"):
+            with self.assertRaises(ValueError):
+                P.derive_private_verifier(bad, salt, 1)
+
     def test_share_code_and_rotation(self):
+        # New keys canonicalise; existing legacy keys still format/parse.
+        self.assertEqual(P.format_share_code("phone-1", "a7k9qx2m4p"),
+                         "PLANECHAT1:phone-1:A7K9QX2M4P")
+        self.assertEqual(
+            P.parse_share_code("PLANECHAT1:phone-1:a7K9qX2M4p"),
+            {"peerId": "phone-1", "key": "A7K9QX2M4P"})
+        self.assertEqual(P.parse_share_code("a7k9qx2m4p"),
+                         {"peerId": None, "key": "A7K9QX2M4P"})
         self.assertEqual(P.format_share_code("phone-1", "12345"),
                          "PLANECHAT1:phone-1:12345")
         self.assertEqual(P.parse_share_code("PLANECHAT1:phone-1:12345"),
                          {"peerId": "phone-1", "key": "12345"})
+        self.assertEqual(P.parse_share_code("12345"),
+                         {"peerId": None, "key": "12345"})
         self.assertIsNone(P.parse_share_code("nope"))
+        self.assertIsNone(
+            P.parse_share_code("PLANECHAT1:phone-1:A7K9QX2M4!"))
+        self.assertIsNone(P.parse_share_code("A7K9 QX2M4"))
+        self.assertIsNone(P.format_share_code("phone-1", "A7K9QX2M4!"))
+        # Loaded legacy own key works, but rotating to a legacy or
+        # symbol key is rejected; rotating to a new key works.
         core, sent, _local, _logs, _clock = make_core(private_key="11111")
         a = FakeCentral(core, "a", "phone-a1", "Caspar")
         a.hello(); wire(sent, a)
         old = a.welcomes[-1]["private"]
-        core.rotate_private_key("22222")
+        with self.assertRaises(ValueError):
+            core.rotate_private_key("22222")
+        with self.assertRaises(ValueError):
+            core.rotate_private_key("C3D4E5F6G!")
+        core.rotate_private_key("c3d4e5f6g7")
         wire(sent, a)
         # Re-hello carries new salt/challenge; old proof fails.
         new_hello = a.welcomes[-1]
@@ -257,6 +308,10 @@ class RelayTests(unittest.TestCase):
         a.auth("11111", old["salt"], old["challenge"])
         wire(sent, a)
         self.assertFalse(a.auth_results[-1]["ok"])
+        a.auth("C3D4E5F6G7", new_hello["private"]["salt"],
+               new_hello["private"]["challenge"])
+        wire(sent, a)
+        self.assertTrue(a.auth_results[-1]["ok"])
 
 
 if __name__ == "__main__":

@@ -61,12 +61,12 @@
     }
   ],
   "private": {
-    "key": "12345",
+    "key": "A7K9QX2M4P",
     "salt": "00112233445566778899aabbccddeeff",
     "challenge": "ffeeddccbbaa99887766554433221100",
     "context": "relay-phone-1:phone-8f3ka",
     "iterations": 60000,
-    "verifier": "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d",
-    "proof": "69edb6c7add7a74b82df5385d218fcbfef4a6c1fa25b470470203a6f08555b54"
+    "verifier": "c769754001218a35666afa227342c3b501eb0844607dc0d01c304af42e8d9633",
+    "proof": "67893fde961bb778ae6daf3ce007485367cd58a941ea23d6e3ab88d0fbcd2822"
   }
 }

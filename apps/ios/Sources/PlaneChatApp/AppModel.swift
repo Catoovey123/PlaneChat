@@ -220,6 +220,8 @@ final class AppModel: ObservableObject {
         let key = newKey?.trimmingCharacters(in: .whitespaces) ?? ""
         if privateMode {
             if !key.isEmpty {
+                // Own key (onboarding or rotate): NEW format only,
+                // never a legacy 5-digit key.
                 guard PrivateKey.isValid(key) else { return false }
             } else {
                 guard gateRecord != nil else { return false }
@@ -264,7 +266,7 @@ final class AppModel: ObservableObject {
     /// CoreBluetooth managers (first time = system permission prompt)
     /// and start scanning + advertising under the chosen name. There
     /// is no pairing code: nearby PlaneChat devices connect
-    /// automatically; private mode's 5-digit code is separate.
+    /// automatically; private mode's key is separate.
     func connectBluetooth() {
         if bluetoothStarted {
             bluetooth.updateDisplayName(displayName)
@@ -305,6 +307,7 @@ final class AppModel: ObservableObject {
     /// Set or rotate: new key + new salt + new challenge, re-hello so
     /// peers pick up the new public info. Old proofs stop working at once.
     func setPrivateKey(_ key: String) -> Bool {
+        // Own key: NEW format only, never a legacy 5-digit key.
         guard PrivateKey.isValid(key) else { return false }
         applyPrivateKey(key)
         profile.privateMode = true
@@ -314,6 +317,7 @@ final class AppModel: ObservableObject {
     }
 
     private func applyPrivateKey(_ key: String) {
+        let key = PrivateKey.normalize(key)
         let record = GateRecord(key: key)
         gateRecord = record
         hasPrivateKey = true
@@ -338,8 +342,10 @@ final class AppModel: ObservableObject {
     func unlock(with key: String) -> Bool {
         lockWait = rateLimiter.waitRemaining()
         guard lockWait <= 0, let record = gateRecord else { return false }
+        // Existing stored verifier: a legacy 5-digit key still
+        // unlocks (matches() normalises, legacy unchanged).
         if record.matches(key: key) {
-            sessionKey = key
+            sessionKey = PrivateKey.normalize(key)
             isUnlocked = true
             rateLimiter.recordSuccess()
             persistRateLimiter()
@@ -371,17 +377,19 @@ final class AppModel: ObservableObject {
             || (sessionKey != nil && !rejectedPeerIDs.contains(peer.id))
     }
 
-    /// Enter a private peer's 5-digit code. Sends AUTH; the composer
-    /// unlocks only when their auth-result comes back ok, so a wrong
+    /// Enter a private peer's key (10 letters/numbers, case
+    /// doesn't matter, or their legacy 5-digit key). Sends AUTH;
+    /// the composer unlocks only when their auth-result comes back ok, so a wrong
     /// code is told to you here instead of silently queueing messages
     /// they will reject. The code is kept in memory for this session
     /// (per-message proofs still need it) and never persisted.
     func submitPeerCode(_ code: String, for peer: Peer) {
         guard peer.isPrivate, let info = peer.privateInfo else { return }
-        guard PrivateKey.isValid(code) else {
-            authFeedback[peer.id] = "Enter their 5-digit code."
+        guard PrivateKey.isAccepted(code) else {
+            authFeedback[peer.id] = "Enter their 10-character key (letters/numbers, case doesn't matter) — or their old 5-digit key."
             return
         }
+        let code = PrivateKey.normalize(code)
         peerKeys[peer.id] = code
         rejectedPeerIDs.remove(peer.id)
         authFeedback[peer.id] = nil
@@ -839,7 +847,7 @@ final class AppModel: ObservableObject {
                 rejectedPeerIDs.insert(peerID)
                 authFeedback[peerID] = result.reason == "cooldown"
                     ? "Too many wrong tries on their device. Wait a minute and try again."
-                    : "That code didn't work for them. Ask for their 5-digit code and enter it here."
+                    : "That key didn't work for them. Ask for their 10-character key (or old 5-digit key) and enter it here."
             }
         case .typing:
             guard let typing = try? JSONDecoder().decode(

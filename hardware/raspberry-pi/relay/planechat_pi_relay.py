@@ -21,8 +21,12 @@ Honest limits (docs/PROTOCOL.md "Hardware relays"):
 Run (Raspberry Pi OS): see README.md in this folder.
   sudo apt install bluez python3-dbus python3-gi
   python3 planechat_pi_relay.py [--adapter hci0] [--name "PlaneChat Relay"]
-Private relay key (optional): PLANECHAT_RELAY_KEY=12345 in the
-environment — never on the command line (visible in ps).
+Private relay key (optional): PLANECHAT_RELAY_KEY=A1B2C3D4E5 in the
+environment — never on the command line (visible in ps). New keys
+are exactly 10 letters/numbers (A-Za-z0-9, no symbols or spaces),
+case-insensitive and normalised to uppercase. A legacy 5-digit key
+is still accepted so an existing relay keeps working, with a
+startup warning to rotate to a 10-character key.
 """
 
 from __future__ import annotations
@@ -30,13 +34,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import sys
 import time
 
-# Find shared/protocol.py: repo checkout (../../shared), a copy next
-# to this script (single-folder install), or $PLANECHAT_SHARED.
+# Find shared/protocol.py: repo checkout (../../../shared), a copy
+# next to this script (single-folder install), or $PLANECHAT_SHARED.
 _here = os.path.dirname(os.path.abspath(__file__))
 for _candidate in (os.environ.get("PLANECHAT_SHARED"),
+                   os.path.join(_here, "..", "..", "..", "shared"),
                    os.path.join(_here, "..", "..", "shared"), _here):
     if _candidate and os.path.isfile(os.path.join(_candidate,
                                                   "protocol.py")):
@@ -46,6 +52,58 @@ import protocol as P  # noqa: E402  (shared/protocol.py)
 
 APP_TAG = "planechat-pi-relay"
 ANON_CENTRAL = "unknown-central"  # WriteValue without a device option
+
+# New private keys: exactly 10 letters/numbers, case-insensitive,
+# normalised to uppercase (canonical alphabet A-Z0-9). Legacy keys
+# from older PlaneChat versions are 5 digits; an existing relay gate
+# using one keeps working, but it should be rotated (see
+# relay_key_from_env). No symbols or spaces in either format.
+_NEW_KEY_RE = re.compile(r"[A-Za-z0-9]{10}")
+_LEGACY_KEY_RE = re.compile(r"[0-9]{5}")
+
+
+def is_legacy_relay_key(key) -> bool:
+    """True for an old-style 5-digit key (accepted, rotate advised)."""
+    return isinstance(key, str) and bool(_LEGACY_KEY_RE.fullmatch(key))
+
+
+def normalize_relay_key(key) -> str:
+    """Canonical form of a relay key, or raise ValueError.
+
+    A new 10-character letters-and-numbers key is normalised to
+    uppercase; a legacy 5-digit key is returned unchanged. Anything
+    else (wrong length, symbols, spaces) is rejected.
+    """
+    if is_legacy_relay_key(key):
+        return key
+    if isinstance(key, str) and _NEW_KEY_RE.fullmatch(key):
+        return key.upper()
+    raise ValueError(
+        "private key must be exactly 10 letters/numbers "
+        "(A-Za-z0-9, no symbols or spaces); a legacy 5-digit key "
+        "is still accepted but should be rotated")
+
+
+def relay_key_from_env(environ=None, log=print):
+    """PLANECHAT_RELAY_KEY from the environment, canonicalised.
+
+    Returns None when unset/empty (open relay). A legacy 5-digit key
+    still works but logs a warning to rotate; the key itself is
+    never logged. An invalid key exits with a clear message.
+    """
+    env = os.environ if environ is None else environ
+    raw = env.get("PLANECHAT_RELAY_KEY") or None
+    if raw is None:
+        return None
+    try:
+        key = normalize_relay_key(raw)
+    except ValueError as exc:
+        raise SystemExit(f"PLANECHAT_RELAY_KEY: {exc}") from exc
+    if is_legacy_relay_key(key):
+        log("WARNING: PLANECHAT_RELAY_KEY is a legacy 5-digit key. "
+            "It still works, but rotate it to a new 10-character "
+            "letters-and-numbers key (A-Za-z0-9) when you can.")
+    return key
 
 
 def default_peer_id() -> str:
@@ -77,6 +135,10 @@ class PiRelay:
                  private_key=None, log=print, now=time.monotonic):
         self._notify = notify
         self._log = log
+        if private_key is not None:
+            # Canonicalise (uppercase new keys; legacy 5-digit keys
+            # pass through) so proofs entered in any case verify.
+            private_key = normalize_relay_key(private_key)
         self.core = P.RelayCore(
             peer_id=peer_id or default_peer_id(), name=name,
             app=APP_TAG, private_key=private_key,
@@ -321,9 +383,9 @@ def main(argv=None):
                         help='advertised name (default "PlaneChat Relay"; '
                              "clients filter on this exact name)")
     args = parser.parse_args(argv)
-    key = os.environ.get("PLANECHAT_RELAY_KEY") or None
-    if key is not None and not P.is_valid_private_key(key):
-        raise SystemExit("PLANECHAT_RELAY_KEY must be exactly 5 digits")
+    # New 10-char key normalised to uppercase; legacy 5-digit key
+    # accepted with a rotate warning; anything else exits clearly.
+    key = relay_key_from_env()
     run_bluez(adapter_name=args.adapter, name=args.name,
               private_key=key)
 

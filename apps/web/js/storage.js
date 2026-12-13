@@ -6,6 +6,8 @@
 // localStorage. Only ciphertext is persisted. If WebCrypto is
 // unavailable we refuse to persist rather than store plaintext.
 
+import { normalizePrivateKey } from "./protocol.js";
+
 export const STORAGE_KEY = "planechat-state-v1";
 const DB_NAME = "planechat-keys";
 const KEY_ID = "device-key-v1";
@@ -135,22 +137,24 @@ export function sanitizeState(raw) {
       });
     }
   }
+  // Stored keys: keep an existing legacy 5-digit own/peer key,
+  // normalise a new 10-char key to uppercase, drop anything else.
   const pm = raw.privateMode;
-  if (pm && /^[0-9]{5}$/.test(pm.key || "") &&
+  const pmKey = pm ? normalizePrivateKey(pm.key) : null;
+  if (pm && pmKey &&
       /^[0-9a-f]{32}$/.test(pm.salt || "") &&
       /^[0-9a-f]{64}$/.test(pm.verifier || "") &&
       /^[0-9a-f]{32}$/.test(pm.challenge || "")) {
     out.privateMode = {
-      enabled: pm.enabled === true, key: pm.key, salt: pm.salt,
+      enabled: pm.enabled === true, key: pmKey, salt: pm.salt,
       verifier: pm.verifier, challenge: pm.challenge,
     };
   }
   if (raw.peerKeys && typeof raw.peerKeys === "object") {
     for (const [peerId, key] of
          Object.entries(raw.peerKeys).slice(0, MAX_PEERS)) {
-      if (isId(peerId) && /^[0-9]{5}$/.test(key || "")) {
-        out.peerKeys[peerId] = key;
-      }
+      const cleanKey = normalizePrivateKey(key);
+      if (isId(peerId) && cleanKey) out.peerKeys[peerId] = cleanKey;
     }
   }
   return out;

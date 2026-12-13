@@ -153,7 +153,7 @@ namespace PlaneChat
         public List<Passenger> Passengers { get; set; } = new List<Passenger>();
         public List<ChatMessage> Messages { get; set; } = new List<ChatMessage>();
         public List<OutboxItem> Outbox { get; set; } = new List<OutboxItem>();
-        // Private mode: others need my 5-digit key to message me.
+        // Private mode: others need my 10-character key to message me.
         // Only the PBKDF2 verifier is stored, never the key.
         public bool PrivateModeEnabled { get; set; }
         public string MyPrivateSalt { get; set; }

@@ -62,9 +62,12 @@ Follow airline and crew instructions on Bluetooth use in flight.
   chat fits), 16 stored messages per person / 32 total, 1-hour
   store TTL. Stored mail is in RAM and vanishes on power loss;
   senders were told "stored at relay", never "delivered".
-- Open relay: anyone in Bluetooth range may use it (the Pi relay
-  can require a 5-digit key; this firmware cannot). A private
-  person behind the relay still needs their own key — proofs are
+- Open relay: anyone in Bluetooth range may use it. This firmware
+  has no private key of its own and cannot require one (the Pi relay
+  can: a new 10-character letters-and-numbers key, with a legacy
+  5-digit relay key still accepted until rotated). A private person
+  behind the relay still needs their own key — a 10-character key,
+  or their legacy 5-digit key until they rotate — and proofs are
   forwarded for them to verify.
 - Relayed messages are plaintext inside the relay. See
   [`../../docs/SECURITY.md`](../../../docs/SECURITY.md).

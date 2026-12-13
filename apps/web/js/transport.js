@@ -16,7 +16,7 @@ import {
   decodeEnvelope, makeHello, validateHello, makeChat, validateChat,
   encodeAckPayload, decodeAckPayload, encodeNackPayload,
   decodeNackPayload, createReassembler, shortHash,
-  createPrivateGate, privateProof, isValidPrivateKey,
+  createPrivateGate, privateProof, isAcceptedPrivateKey,
   RELAY_DEVICE_NAME, isHardwareRelayPeer,
 } from "./protocol.js";
 
@@ -254,9 +254,9 @@ export function createTransport({
   async function authenticatePeer() {
     if (!peer?.private) { authStatus = "not-required"; return; }
     const key = getPeerKey(peer.peerId);
-    if (!isValidPrivateKey(key)) {
+    if (!isAcceptedPrivateKey(key)) {
       authStatus = "needs-key";
-      log(`${peer.name} is private — enter their 5-digit key.`);
+      log(`${peer.name} is private — enter their key.`);
       privateEvent({ kind: "needs-key", peerId: peer.peerId });
       setStatus(status);
       return;
@@ -308,7 +308,7 @@ export function createTransport({
         { expectAck: false }).catch(() => {});
     }
     if (hello.private) {
-      log(`${hello.name} is in private mode (5-digit key required).`);
+      log(`${hello.name} is in private mode (key required).`);
       authenticatePeer();
     } else if (authStatus !== "authenticated") {
       authStatus = "not-required";
@@ -688,8 +688,8 @@ export function createTransport({
               key: getPeerKey(peer.peerId) }
           : null);
       if (target) {
-        if (!isValidPrivateKey(target.key)) {
-          throw new Error("Private mode: enter their 5-digit key " +
+        if (!isAcceptedPrivateKey(target.key)) {
+          throw new Error("Private mode: enter their key " +
             "first; message kept in queue");
         }
         auth = await privateProof(

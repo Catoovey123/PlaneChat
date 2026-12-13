@@ -75,10 +75,32 @@ struct PrivateGateState {
   void rotate() { failures = 0; cooldownUntilMs = 0; }
 };
 
+// New keys: exactly 10 chars [A-Za-z0-9], case-insensitive,
+// normalised to uppercase. Legacy exactly-5-digit keys are accepted
+// only for an existing peer/relay key (enter/verify/parse/derive/
+// load), never as a newly set/rotated own key. No symbols/spaces.
 inline bool isValidPrivateKey(const std::string& key) {
+  if (key.size() != 10) return false;
+  for (char c : key) {
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9'))) return false;
+  }
+  return true;
+}
+inline bool isLegacyPrivateKey(const std::string& key) {
   if (key.size() != 5) return false;
   for (char c : key) if (c < '0' || c > '9') return false;
   return true;
+}
+inline bool isAcceptedPrivateKey(const std::string& key) {
+  return isValidPrivateKey(key) || isLegacyPrivateKey(key);
+}
+// Uppercase canonical form, or "" if not an accepted key.
+inline std::string normalizePrivateKey(const std::string& key) {
+  if (!isAcceptedPrivateKey(key)) return "";
+  std::string out = key;
+  for (char& c : out) if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+  return out;
 }
 
 // CRC-32 IEEE reflected. Check: "123456789" -> 0xCBF43926.

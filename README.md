@@ -20,7 +20,8 @@ is also provided for browsers that support Web Bluetooth.
 - Web application for Bluefy on iPhone/iPad and Chrome or Edge on
   desktop and Android
 - First-open onboarding in a Liquid Glass sheet: step 1 username,
-  avatar colour and optional private 5-digit key; step 2 Bluetooth
+  avatar colour and optional private 10-character key (letters and
+  numbers); step 2 Bluetooth
   pairing. Afterwards the main screen is clean AirDrop-style Nearby —
   pairing, profile and key controls live behind Settings
 - AirDrop-style nearby discovery: people pop in as avatar circles
@@ -39,8 +40,9 @@ is also provided for browsers that support Web Bluetooth.
   attempted again after reconnection
 - Delivery receipts that distinguish peer acknowledgement from storage at
   a relay
-- Optional private mode requiring a 5-digit key before another person can
-  message the user
+- Optional private mode requiring a 10-character letters-and-numbers
+  key before another person can message the user (legacy 5-digit keys
+  still work until rotated)
 - Photo and video handoff through AirDrop on Apple platforms, Nearby
   Share on Android, and Windows sharing on Windows
 - Optional ESP32 relay in a 3D-printed MagSafe case for web and Bluefy
@@ -227,10 +229,12 @@ to sign up for:
    wire protocol carries only the name.
 3. **Private mode (optional)** — leave it off and anyone nearby can
    message you with no code at all. Turn it on if only people you
-   give a 5-digit key to should be able to message you: type your
-   own 5-digit key, or leave the key blank and PlaneChat generates
-   one and shows it (with its share code) once — write it down or
-   share it face-to-face.
+   give your private key to should be able to message you: type your
+   own key — exactly 10 characters, letters and numbers only
+   (`A-Za-z0-9`, no symbols or spaces; case doesn't matter) — or
+   leave the key blank and PlaneChat generates one from `A-Z0-9` and
+   shows it (with its share code) once. Write it down or share it
+   face-to-face, and don't reuse an important password as your key.
 4. Tap **Start chatting** (Android) or click **Start chatting**
    (Windows). Your profile is saved in the app's encrypted on-device
    storage, so you only do this once.
@@ -256,7 +260,8 @@ custom name before profiles existed, you are not asked again; use
 6. Tap (Android) or click (Windows) the person's circle and send a
    message. **No code is needed** — unless their circle shows 🔒,
    which means they use private mode: PlaneChat then asks for their
-   5-digit key before you can send (see
+   private key before you can send — a 10-character key, or their
+   legacy 5-digit key if they haven't rotated yet (see
    [Use private mode](#5-use-private-mode)).
 7. People you have chatted with before stay under **Recent** when
    they are out of range; messages to them wait in the outbox.
@@ -297,15 +302,25 @@ PlaneChat reports the state of each message:
   message for forwarding, but the recipient's device has not acknowledged
   it.
 - **Delivered:** the recipient's device has acknowledged the message.
-- **Private-mode rejected:** the recipient requires a 5-digit key and the
-  sender did not provide a valid proof.
+- **Private-mode rejected:** the recipient requires a private key and
+  the sender did not provide a valid proof.
 
 A message stored at a relay is not reported as delivered.
 
 ### 5. Use private mode
 
 Private mode prevents other PlaneChat users from messaging an account
-unless they know its 5-digit key.
+unless they know its private key. New keys are exactly 10 characters,
+letters and numbers only (`A-Za-z0-9`, no symbols or spaces). Keys are
+case-insensitive: PlaneChat normalises them to uppercase, so
+`a1b2c3d4e5` and `A1B2C3D4E5` are the same key. Keys PlaneChat
+generates use `A-Z0-9`.
+
+Older PlaneChat versions used 5-digit keys. An existing legacy
+5-digit gate keeps working, and you can still enter someone's old
+5-digit key (or an old share code containing one) to message them or
+use their relay. But setting or rotating your own key now requires a
+new 10-character key — rotate to upgrade.
 
 #### Enable private mode
 
@@ -314,9 +329,12 @@ Either turn it on in the first-open profile sheet, or later:
 1. Open **Settings → Edit profile…** (or the **Require my key**
    toggle).
 2. Enable **Private mode — require my key**.
-3. Type a 5-digit key, or leave it blank to generate one (shown
-   once, with its share code). When editing, leaving it blank keeps
-   your current key.
+3. Type a 10-character letters-and-numbers key (no symbols or
+   spaces; case doesn't matter), or leave it blank to generate one
+   (shown once, with its share code). Don't reuse an important
+   password. When editing, leaving it blank keeps your current key —
+   including a legacy 5-digit key, which keeps working until you
+   rotate it to a new 10-character key.
 4. Share the key or share code in person with the people who are allowed
    to send messages.
 
@@ -327,17 +345,21 @@ PlaneChat asks them for the key first.
 The share-code format is:
 
 ```text
-PLANECHAT1:<peerId>:<5-digit-key>
+PLANECHAT1:<peerId>:<10-char-key>
 ```
 
-The share code contains the key and must be treated as private
-information.
+The share code contains the key (normalised to uppercase) and must be
+treated as private information. Old share codes containing a legacy
+5-digit key are still accepted when entered, until that person
+rotates.
 
 #### Message a person using private mode
 
-1. Obtain the person's 5-digit key or complete share code.
-2. Enter it in PlaneChat when prompted, or save it under private-mode
-   settings.
+1. Obtain the person's private key or complete share code — a new
+   10-character key, or their legacy 5-digit key if they haven't
+   rotated yet.
+2. Enter it in PlaneChat when prompted (case doesn't matter for
+   10-character keys), or save it under private-mode settings.
 3. Send the message normally.
 
 The key itself is not transmitted. PlaneChat stores a verifier and sends
@@ -346,13 +368,21 @@ a 60-second cooldown.
 
 #### Rotate the key
 
-Change the key in settings to invalidate the previous key. Existing
-share codes containing the old key will no longer work. Share the new
-code only with people who should retain access.
+Change the key in settings to invalidate the previous key. Rotating
+requires a new 10-character letters-and-numbers key — this is also how
+you upgrade a legacy 5-digit key. Existing share codes containing the
+old key will no longer work. Share the new code only with people who
+should retain access.
 
-Private mode is an access gate against nearby strangers. A 5-digit key
-has 100,000 possible combinations and is not a substitute for strong
-encryption or identity verification.
+Private mode is an access gate against nearby strangers, not a
+substitute for strong encryption or identity verification. A random
+10-character key has 36^10 ≈ 3.7e15 possible combinations (36, not 62,
+because keys are case-insensitive and normalised to uppercase), but a
+key you choose yourself can be far more predictable — let PlaneChat
+generate one, and don't reuse an important password. A legacy 5-digit
+key has only 100,000 combinations, so rotate it when you can. Message
+text is still plaintext over Bluetooth and inside any relay (see
+[Limitations and security](#limitations-and-security)).
 
 ### 6. Send a photo or video
 
@@ -535,8 +565,11 @@ cp docs/ci/github-actions.yml.example .github/workflows/ci.yml
 
 ### A private-mode message is rejected
 
-- Confirm that the 5-digit key is correct.
-- Ask whether the recipient has rotated the key.
+- Confirm that the key is correct: new keys are exactly 10 letters
+  and/or numbers with no symbols or spaces (case doesn't matter); a
+  legacy 5-digit key only works if the recipient hasn't rotated yet.
+- Ask whether the recipient has rotated the key — old keys and old
+  share codes stop working after rotation.
 - Wait for the cooldown to finish after repeated incorrect attempts.
 - Enter the complete share code if the peer identifier does not match.
 
@@ -579,8 +612,10 @@ replacement for a secure messaging application.
 - A relay can read messages that it forwards.
 - Bluetooth metadata, including names, peer identifiers, timing, and
   message sizes, may be visible to nearby scanners.
-- Private mode uses a 5-digit key and is a convenience gate, not strong
-  authentication.
+- Private mode uses a 10-character letters-and-numbers key (legacy
+  5-digit keys still work until rotated) and is a convenience gate,
+  not strong authentication. Don't reuse an important password as
+  your key.
 - The web version is a Bluetooth central only and cannot advertise.
 - iOS may suspend the web version when it is not in the foreground.
 - Native applications must remain open for reliable discovery and

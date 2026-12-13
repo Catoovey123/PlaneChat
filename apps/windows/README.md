@@ -17,7 +17,8 @@ settings, private mode.
   passengers.
 - **First-open onboarding (2 steps):** a Liquid Glass-style sheet
   first asks for your username, avatar initials/colour, and optional
-  private mode (type a 5-digit key or leave blank to generate one —
+  private mode (type a 10-character key — letters/numbers, case
+  doesn't matter — or leave blank to generate one —
   a generated key/share code is shown once in step 2), then a
   pairing/Bluetooth step: there is no pairing code (and no Windows
   per-app Bluetooth permission prompt), nearby devices connect
@@ -39,7 +40,7 @@ settings, private mode.
   the middle; people pop in as avatar circles with name and rough
   signal/distance from BLE RSSI (`●●●○ Close · ~2 m`, always `~` —
   seats/bodies skew it). Click a circle to message: no code needed
-  unless they show 🔒, then their 5-digit key is asked for first and
+  unless they show 🔒, then their key is asked for first and
   sending stays gated. Signal is only known for peers this PC
   discovered by scanning; relayed/inbound peers show just "Nearby".
   Recent chats stay listed below when out of range. This is the
@@ -58,12 +59,17 @@ settings, private mode.
   `%LocalAppData%\PlaneChat\state.enc`, AES-256-GCM with a random data
   key wrapped by Windows DPAPI (current user). Copying the folder to
   another user/PC won't decrypt it.
-- **Private mode:** "Require my key" toggle in Settings — others need your
-  5-digit key to message you, proven without sending it
+- **Private mode:** "Require my key" toggle in Settings — others need
+  your 10-character key (exactly 10 letters/numbers, case doesn't
+  matter, no symbols or spaces) to message you, proven without
+  sending it
   (PBKDF2 verifier + SHA-256 proof per docs/PROTOCOL.md; ACK 3 /
   auth-result on failure, 5 failures → 60 s cooldown). Set/rotate
   in Settings, share code `PLANECHAT1:<peerId>:<key>` face-to-face.
-  To message a private passenger, enter their key/share code once;
+  To message a private passenger, enter their key/share code once
+  (a peer's old 5-digit key/share code is still accepted there, and
+  an existing stored legacy verifier keeps working — but setting/
+  rotating your own key or onboarding requires the new format);
   only a verifier is cached in encrypted storage.
 
 ## Photos/videos: Windows Share / nearby sharing (not AirDrop)
@@ -106,7 +112,8 @@ defined in one alignment file:
   need on-hardware checks — see comments in `Ble/NearbyBle.cs`.
 - Bluetooth traffic is **plaintext** and identities are self-asserted;
   anyone in range can read or impersonate. Private mode is a privacy
-  screen for this app (5 digits = 100k combos), not encryption.
+  screen for this app (a legacy 5-digit key is only 100k combos),
+  not encryption.
 - Hosting needs a BLE adapter/driver with GATT-server support; if
   unavailable the status line says so and guest mode still works.
 

@@ -82,19 +82,58 @@ namespace PlaneChat
                 PlaneChatProtocol.MaxNackSeqsPerFrame(20) == 2);
 
             // Private vector from shared/test_vectors.json.
-            string verifier = PrivateKeyGate.VerifierHex("12345",
+            string verifier = PrivateKeyGate.VerifierHex("A7K9QX2M4P",
                 "00112233445566778899aabbccddeeff");
             Check("private verifier", verifier ==
-                "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d");
+                "c769754001218a35666afa227342c3b501eb0844607dc0d01c304af42e8d9633");
+            Check("private verifier case-insensitive",
+                PrivateKeyGate.VerifierHex("a7k9qx2m4p",
+                    "00112233445566778899aabbccddeeff") == verifier);
             Check("private proof", PrivateKeyGate.ProofHex(verifier,
                 "ffeeddccbbaa99887766554433221100",
                 "companion-pi-1:phone-8f3ka") ==
+                "c11960511479f22a488698c2b908cac10acd387017dc89e52414fb3c036e2941");
+            // Existing stored legacy verifier: unchanged derivation.
+            string legacyVerifier = PrivateKeyGate.VerifierHex("12345",
+                "00112233445566778899aabbccddeeff");
+            Check("legacy private verifier", legacyVerifier ==
+                "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d");
+            Check("legacy private proof",
+                PrivateKeyGate.ProofHex(legacyVerifier,
+                    "ffeeddccbbaa99887766554433221100",
+                    "companion-pi-1:phone-8f3ka") ==
                 "2232781180178d72df416fa87c7454cb21dd76af45f635634b9f10d43684a3ef");
+            Check("key formats",
+                PrivateKeyGate.IsKeyFormat("A7K9QX2M4P") &&
+                PrivateKeyGate.IsKeyFormat("a7k9qx2m4p") &&
+                !PrivateKeyGate.IsKeyFormat("12345") &&
+                !PrivateKeyGate.IsKeyFormat("A7K9QX2M4") &&
+                !PrivateKeyGate.IsKeyFormat("A7K9QX2M4PX") &&
+                !PrivateKeyGate.IsKeyFormat("A7K9QX2M4!") &&
+                !PrivateKeyGate.IsKeyFormat("A7K9QX2M P") &&
+                PrivateKeyGate.IsLegacy("04213") &&
+                !PrivateKeyGate.IsLegacy("0421a") &&
+                PrivateKeyGate.IsAccepted("A7K9QX2M4P") &&
+                PrivateKeyGate.IsAccepted("04213") &&
+                !PrivateKeyGate.IsAccepted("4213") &&
+                PrivateKeyGate.Normalize("a7k9qx2m4p") == "A7K9QX2M4P" &&
+                PrivateKeyGate.Normalize("04213") == "04213");
+            bool generatedOk = true;
+            for (int i = 0; i < 50; i++)
+            {
+                string generated = PrivateKeyGate.GenerateKey();
+                generatedOk &= generated.Length == 10 &&
+                    PrivateKeyGate.IsKeyFormat(generated) &&
+                    generated == PrivateKeyGate.Normalize(generated);
+            }
+            Check("generated keys are 10 chars A-Z0-9", generatedOk);
 
             // Gate behaviour: set, verify, cooldown, rotate.
             var state = new AppState();
             var gate = new PrivateKeyGate(state);
-            Check("gate set my key", gate.SetMyKey("04242") && gate.Enabled);
+            Check("gate rejects legacy as my key", !gate.SetMyKey("04242"));
+            Check("gate set my key",
+                gate.SetMyKey("a7k9qx2m4p") && gate.Enabled);
             var peer = new Passenger { Id = state.MyId, Label = "Me",
                 PrivateRequired = true,
                 PrivateSalt = state.MyPrivateSalt,
@@ -102,7 +141,7 @@ namespace PlaneChat
             // Simulate sender who knows the key (same salt/challenge).
             var senderState = new AppState();
             var senderGate = new PrivateKeyGate(senderState);
-            senderGate.RememberPeerKey(peer, "04242");
+            senderGate.RememberPeerKey(peer, "a7k9qx2m4p");
             string proof = senderGate.ProofForChat(peer, "chat-1");
             Check("gate proof verifies",
                 gate.VerifyIncoming(senderState.MyId, "chat-1", proof, out _) ==
@@ -112,14 +151,21 @@ namespace PlaneChat
             Check("gate cooldown after 5 failures",
                 gate.VerifyIncoming(senderState.MyId, "chat-1", proof, out long wait) ==
                 PrivateKeyGate.VerifyOutcome.Cooldown && wait > 0);
-            gate.SetMyKey("13579"); // rotate clears cooldown, old proof dies
+            gate.SetMyKey("Z3B8N6K1QW"); // rotate clears cooldown, old proof dies
             Check("gate old proof dead after rotate",
                 gate.VerifyIncoming(senderState.MyId, "chat-1", proof, out _) ==
                 PrivateKeyGate.VerifyOutcome.Rejected);
             Check("share code roundtrip",
-                PrivateKeyGate.TryParseShareCode(gate.ShareCode("13579"),
+                PrivateKeyGate.TryParseShareCode(gate.ShareCode("z3b8n6k1qw"),
                     out string pid, out string key) &&
-                pid == state.MyId && key == "13579");
+                pid == state.MyId && key == "Z3B8N6K1QW");
+            Check("legacy share code still parses",
+                PrivateKeyGate.TryParseShareCode(
+                    "PLANECHAT1:" + state.MyId + ":04213",
+                    out string legacyPid, out string legacyKey) &&
+                legacyPid == state.MyId && legacyKey == "04213");
+            Check("remember peer legacy key",
+                senderGate.RememberPeerKey(peer, "04213"));
             // Media handoff: not AirDrop, never claims receipt.
             Check("handoff label is not AirDrop",
                 MediaHandoff.ShareLabel ==

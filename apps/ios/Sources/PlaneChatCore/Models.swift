@@ -10,7 +10,7 @@ public struct PrivateInfo: Codable, Equatable {
 }
 
 /// The local user's chosen identity: display name, avatar colour and
-/// whether private mode (5-digit key gate) is on. Persisted inside the
+/// whether private mode (10-character key gate) is on. Persisted inside the
 /// encrypted StoreSnapshot; the key itself never is (Keychain verifier
 /// only, see PrivateGate). Initials are derived from the name, never
 /// stored, so they can never disagree with it.
@@ -184,8 +184,9 @@ public struct Peer: Codable, Identifiable, Equatable, Hashable {
         avatarColorIndex.map(UserProfile.clampedColorIndex)
             ?? UserProfile.colorIndex(forSeed: id)
     }
-    /// Private peers need their 5-digit code before you can message
-    /// them; everyone else is tap-and-message.
+    /// Private peers need their key (10 letters/numbers, or a
+    /// legacy 5-digit key) before you can message them; everyone
+    /// else is tap-and-message.
     public var isPrivate: Bool { privateInfo?.required == true }
     public static func isValidPeerID(_ id: String) -> Bool {
         (4...64).contains(id.count) && id.allSatisfy {

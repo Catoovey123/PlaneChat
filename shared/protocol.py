@@ -177,27 +177,55 @@ def _short_str(v, max_len):
     return isinstance(v, str) and 0 < len(v) <= max_len
 
 
-# ---- Private mode: 5-digit key gate (convenience, not strong crypto)
+# ---- Private mode: 10-character key gate (convenience gate)
+# New keys: exactly 10 chars [A-Za-z0-9], case-insensitive,
+# normalised to uppercase before PBKDF2/storage/share/display.
+# Legacy exactly-5-digit keys are accepted only for an existing
+# peer/relay key: entering/verifying it, parsing share/bare codes,
+# deriving a verifier, or loading stored state. They are never a
+# valid newly set/rotated own key: is_valid_private_key is new-only.
+# No symbols or spaces.
 PRIVATE_PBKDF2_ITERATIONS = 60000
 PRIVATE_MAX_ATTEMPTS = 5
 PRIVATE_COOLDOWN_S = 60.0
 
 
+_PRIVATE_KEY_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+
 def is_valid_private_key(key):
-    return isinstance(key, str) and re.fullmatch(r"[0-9]{5}", key) is not None
+    return isinstance(key, str) and \
+        re.fullmatch(r"[A-Za-z0-9]{10}", key) is not None
+
+
+def is_legacy_private_key(key):
+    return isinstance(key, str) and \
+        re.fullmatch(r"[0-9]{5}", key) is not None
+
+
+def is_accepted_private_key(key):
+    return is_valid_private_key(key) or is_legacy_private_key(key)
+
+
+def normalize_private_key(key):
+    return key.upper() if is_accepted_private_key(key) else None
 
 
 def generate_private_key():
-    return f"{secrets.randbelow(100000):05d}"
+    # secrets.choice is unbiased over the 36-char alphabet.
+    return "".join(secrets.choice(_PRIVATE_KEY_ALPHABET)
+                   for _ in range(10))
 
 
 def derive_private_verifier(key, salt_hex, iterations=PRIVATE_PBKDF2_ITERATIONS):
-    if not is_valid_private_key(key):
-        raise ValueError("private key must be 5 digits")
+    normalized = normalize_private_key(key)
+    if normalized is None:
+        raise ValueError("invalid private key")
     if not _HEX32.match(salt_hex or ""):
         raise ValueError("salt must be 32 hex chars")
     return hashlib.pbkdf2_hmac(
-        "sha256", key.encode(), bytes.fromhex(salt_hex), iterations).hex()
+        "sha256", normalized.encode(),
+        bytes.fromhex(salt_hex), iterations).hex()
 
 
 def private_proof_from_verifier(verifier, challenge, context):
@@ -268,21 +296,24 @@ class PrivateGate:
 
 
 def format_share_code(peer_id, key):
-    if not sanitize_peer_id(peer_id) or not is_valid_private_key(key):
+    # May format an existing legacy key; new keys are canonicalised.
+    if not sanitize_peer_id(peer_id) or not is_accepted_private_key(key):
         return None
-    return f"PLANECHAT1:{peer_id}:{key}"
+    return f"PLANECHAT1:{peer_id}:{normalize_private_key(key)}"
 
 
 def parse_share_code(text):
     if not isinstance(text, str):
         return None
-    m = re.fullmatch(r"PLANECHAT1:([A-Za-z0-9._-]{4,64}):([0-9]{5})",
-                     text.strip(), re.IGNORECASE)
+    trimmed = text.strip()
+    m = re.fullmatch(
+        r"PLANECHAT1:([A-Za-z0-9._-]{4,64}):([A-Za-z0-9]{10}|[0-9]{5})",
+        trimmed, re.IGNORECASE)
     if m:
-        return {"peerId": m.group(1), "key": m.group(2)}
-    m = re.fullmatch(r"([0-9]{5})", text.strip())
-    if m:
-        return {"peerId": None, "key": m.group(1)}
+        return {"peerId": m.group(1),
+                "key": normalize_private_key(m.group(2))}
+    if is_accepted_private_key(trimmed):
+        return {"peerId": None, "key": normalize_private_key(trimmed)}
     return None
 
 
@@ -531,6 +562,8 @@ class RelayCore:
         self._local_counter = 0
         self._private = None
         if private_key is not None:
+            # Existing/loaded key: a legacy 5-digit key still derives
+            # (see derive_private_verifier); rotation below is new-only.
             salt, challenge = secrets.token_hex(16), secrets.token_hex(16)
             self._private = {
                 "salt": salt, "challenge": challenge,
@@ -601,6 +634,8 @@ class RelayCore:
                                  expect_ack=False)
 
     def rotate_private_key(self, new_key):
+        if not is_valid_private_key(new_key):
+            raise ValueError("private key must be 10 letters/digits")
         salt, challenge = secrets.token_hex(16), secrets.token_hex(16)
         self._private = {
             "salt": salt, "challenge": challenge,

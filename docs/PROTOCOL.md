@@ -155,13 +155,28 @@ Rules:
 - Caps: `chat ack nack crc32 relay private directory typing`.
   Unknown caps are ignored.
 
-## Private mode: 5-digit key gate
+## Private mode: 10-character key gate
 
 "Someone needs your key to message you." The receiver's hello
 carries `private:{required,salt,challenge}` and cap `private`.
 
-- Verifier: `PBKDF2-HMAC-SHA256(key, saltBytes, 60000 iterations,
-  32 bytes)` hex. The receiver stores only the verifier.
+- Key format (new keys): exactly 10 characters, letters and numbers
+  only (`A-Za-z0-9`), no symbols or spaces. Keys are
+  case-insensitive and are normalised to uppercase before any
+  verifier/proof derivation, so the canonical key alphabet is
+  `A-Z0-9` (36 symbols). Generated keys are drawn from `A-Z0-9`.
+  Setting or rotating your own key requires this format (a relay's
+  already-configured legacy key is the one exception — see
+  "Hardware relays" below).
+- Legacy compatibility: older versions used 5-digit keys. An existing
+  legacy gate keeps working, and entering a peer's or relay's old
+  5-digit key — bare or inside an old share code — is still accepted
+  for proving access. Legacy keys cannot be newly set; rotating
+  upgrades a legacy gate to a 10-character key.
+- Verifier: `PBKDF2-HMAC-SHA256(canonicalKey, saltBytes, 60000
+  iterations, 32 bytes)` hex, where `canonicalKey` is the key
+  normalised to uppercase (legacy 5-digit keys are unchanged by
+  normalisation). The receiver stores only the verifier.
 - Proof: `SHA256("planechat-private-v1:" + verifier + ":" +
   challenge + ":" + context)` hex. The key itself is never sent.
 - Contexts: AUTH handshake `"<targetPeerId>:<senderPeerId>"`;
@@ -170,11 +185,16 @@ carries `private:{required,salt,challenge}` and cap `private`.
 - Wrong/missing proof → drop + ACK `3` (or `auth-result ok:false`).
   Rate limit: 5 failures → 60 s cooldown during which even correct
   proofs are rejected (`reason:"cooldown"`, `retryAfterMs`).
-- Rotation: new key + new salt + new challenge, re-hello; old
-  proofs and prior AUTH stop working immediately.
+- Rotation: new 10-character key + new salt + new challenge,
+  re-hello; old proofs and prior AUTH stop working immediately.
+  Rotation is how a legacy 5-digit gate is upgraded.
 - Share code (exact text a QR code encodes):
-  `PLANECHAT1:<peerId>:<5 digits>`. A bare 5-digit key is also
-  accepted by UIs when the peer is already selected.
+  `PLANECHAT1:<peerId>:<10-char-key>`, with the key normalised to
+  uppercase. A bare key is also accepted by UIs when the peer is
+  already selected — a new 10-character key (any case) or, for
+  legacy compatibility, an old 5-digit key. Old share codes
+  containing a legacy 5-digit key are likewise still accepted when
+  entered, until the owner rotates.
 - Relay behaviour: a private relay requires AUTH (or valid
   per-message proof) before accepting/routing/stored-flush. A relay
   cannot verify proofs addressed to a private phone behind it (no
@@ -182,10 +202,15 @@ carries `private:{required,salt,challenge}` and cap `private`.
   reject early with ACK `3` if `auth` is absent for a known-private
   destination.
 
-**Honest limit:** 5 digits = 100,000 possibilities. This is a
-convenience gate against random nearby strangers, **not strong
-crypto**: captured salt+challenge+proof can be brute-forced offline
-(PBKDF2 only slows it), and identity remains self-asserted. See
+**Honest limit:** a random 10-character key has 36^10 ≈ 3.7e15
+canonical combinations (36, not 62, because keys are
+case-insensitive). That is a far bigger search space than a legacy
+5-digit key's 100,000, but this is still a convenience gate against
+random nearby strangers, **not strong crypto**: a human-chosen key
+can be predictable, captured salt+challenge+proof can be
+brute-forced offline (PBKDF2 only slows it), identity remains
+self-asserted, and chat text is plaintext on the radio and inside a
+relay. Don't reuse an important password as a key. See
 [SECURITY.md](SECURITY.md).
 
 ## Hardware relays (ESP32 / Raspberry Pi)
@@ -221,11 +246,13 @@ the wire format above.
   and the sender was already told ACK `2` (stored, not delivered),
   never ACK `0`. `maxFrame` in its hello is the per-connection ATT
   payload (MTU − 3, clamped 20–512); it re-hellos when MTU changes.
-- **Private relay:** the Pi relay can require the 5-digit key
-  itself (AUTH / per-message proof, same gate rules); the ESP32
-  relay is open (anyone in range may use it). Either way a private
-  *person* behind the relay still verifies their own proofs; the
-  relay cannot.
+- **Private relay:** the Pi relay can require a key itself (AUTH /
+  per-message proof, same gate rules) — set a new 10-character
+  letters-and-numbers key; a legacy 5-digit relay key is still
+  accepted so an existing relay keeps working, with a warning to
+  rotate. The ESP32 relay has no key of its own and is open (anyone
+  in range may use it). Either way a private *person* behind the
+  relay still verifies their own proofs; the relay cannot.
 - **Notify targeting:** ESP32 (NimBLE) notifies each central
   individually. The Pi relay uses the BlueZ D-Bus GATT server,
   whose notifications broadcast to all subscribed centrals, so

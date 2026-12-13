@@ -671,7 +671,7 @@ namespace PlaneChat
                 "the same relay. \u201CStored at relay\u201D means " +
                 "the relay is holding the message; it is not on " +
                 "their phone yet. Private people still need their " +
-                "5-digit key. Messages are plaintext inside the " +
+                "key. Messages are plaintext inside the " +
                 "relay. Follow airline and crew instructions on " +
                 "Bluetooth."));
 
@@ -699,10 +699,11 @@ namespace PlaneChat
             };
             flow.Controls.Add(_privateToggle);
             flow.Controls.Add(Note("Require my key: other passengers need " +
-                "your 5-digit key to message you. They prove it without " +
+                "your 10-character key (letters/numbers, case doesn't " +
+                "matter) to message you. They prove it without " +
                 "sending the key; only a verifier is stored here. Share " +
                 "the code face-to-face. Rotate any time — old proofs die. " +
-                "A convenience gate, not strong crypto (5 digits)."));
+                "A convenience gate, not strong crypto."));
             var myRow = new FlowLayoutPanel { AutoSize = true };
             var setMine = FlatButton("Set / rotate my key…");
             setMine.Click += (s, e) => SetMyKeyDialog();
@@ -715,7 +716,8 @@ namespace PlaneChat
                 : "Private mode is off. Anyone nearby can message you."));
             flow.Controls.Add(Heading("Keys people shared with me"));
             flow.Controls.Add(Note("Enter a share code (PLANECHAT1:…) or " +
-                "select a private passenger and enter their 5-digit key. " +
+                "select a private passenger and enter their key " +
+                "(10 letters/numbers, or an old 5-digit key). " +
                 "PlaneChat caches only a verifier, never the key."));
             var shareBox = new TextBox { Width = 360 };
             flow.Controls.Add(shareBox);
@@ -851,23 +853,28 @@ namespace PlaneChat
             bool saved = false;
             using (var dlg = new PinDialog(p.Label, pin =>
             {
-                if (!PrivateKeyGate.IsKeyFormat(pin))
-                    return "Key must be exactly 5 digits.";
+                if (!PrivateKeyGate.IsAccepted(pin))
+                    return "Key must be 10 letters/numbers (case " +
+                           "doesn't matter), or an old 5-digit key.";
                 if (!_gate.RememberPeerKey(p, pin))
                     return "No salt from " + p.Label + " yet — wait until nearby.";
                 saved = true; Save();
                 return null;
-            }, "Enter " + p.Label + "'s 5-digit key:"))
+            }, "Enter " + p.Label + "'s key:",
+               "10 letters/numbers, or old 5-digit key"))
                 dlg.ShowDialog(this);
             return saved;
         }
         private void SetMyKeyDialog()
         {
-            using (var dlg = new PinDialog("me", null, "Your new 5-digit key:"))
+            using (var dlg = new PinDialog("me", null, "Your new key:",
+                       "10 letters/numbers — case doesn't matter"))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 if (!PrivateKeyGate.IsKeyFormat(dlg.Pin))
-                { MessageBox.Show(this, "Key must be exactly 5 digits.", "PlaneChat"); return; }
+                { MessageBox.Show(this, "Key must be exactly 10 " +
+                      "letters/numbers — case doesn't matter, no " +
+                      "symbols or spaces.", "PlaneChat"); return; }
                 ApplyMyKey(dlg.Pin);
             }
         }
@@ -882,7 +889,8 @@ namespace PlaneChat
             }
             Save(); _router.ReHelloAll(); RefreshAll();
             MessageBox.Show(this,
-                "Your key is now:  " + key + "\nShare code:  " +
+                "Your key is now:  " + PrivateKeyGate.Normalize(key) +
+                "\nShare code:  " +
                 _gate.ShareCode(key) +
                 "\n\nShare face-to-face. Shown only this once; only a " +
                 "verifier is stored. Old key/proofs no longer work.",
@@ -921,7 +929,9 @@ namespace PlaneChat
             else if (generatedKey != null)
             {
                 MessageBox.Show(this,
-                    "Your key is:  " + generatedKey + "\nShare code:  " +
+                    "Your key is:  " +
+                    PrivateKeyGate.Normalize(generatedKey) +
+                    "\nShare code:  " +
                     _gate.ShareCode(generatedKey) +
                     "\n\nGive it face-to-face to people who may " +
                     "message you. Shown only this once; only a " +
@@ -1265,7 +1275,7 @@ namespace PlaneChat
 
         // validator: error string to stay open, null to accept.
         public PinDialog(string label, Func<string, string> validator,
-                         string prompt = null)
+                         string prompt = null, string placeholder = null)
         {
             Text = "PlaneChat";
             ClientSize = new Size(340, 214);
@@ -1277,15 +1287,24 @@ namespace PlaneChat
             BackColor = UiDraw.Bg;
             Font = new Font("Segoe UI", 10f);
             var heading = new Label {
-                Text = prompt ?? ("Enter 5-digit key for " + label),
+                Text = prompt ?? ("Enter key for " + label),
                 AutoSize = false, Size = new Size(292, 24),
                 AutoEllipsis = true, Location = new Point(24, 16) };
             _pin.Location = new Point(24, 52); _pin.Width = 280;
-            _pin.MaxLength = 5; _pin.UseSystemPasswordChar = true;
+            _pin.MaxLength = 10; _pin.UseSystemPasswordChar = true;
+            _pin.CharacterCasing = CharacterCasing.Upper;
+            _pin.PlaceholderText = placeholder ??
+                "10 letters/numbers, or old 5-digit key";
             _pin.Font = new Font("Segoe UI", 16f);
             _pin.TextAlign = HorizontalAlignment.Center;
             _pin.KeyPress += (s, e) =>
-            { if (!char.IsDigit(e.KeyChar) && !char.IsControl(e.KeyChar)) e.Handled = true; };
+            {
+                char c = e.KeyChar;
+                bool ok = (c >= 'A' && c <= 'Z') ||
+                          (c >= 'a' && c <= 'z') ||
+                          (c >= '0' && c <= '9') || char.IsControl(c);
+                if (!ok) e.Handled = true;
+            };
             _error.Location = new Point(24, 94);
             _error.AutoSize = false; _error.Size = new Size(292, 32);
             _error.ForeColor = Color.FromArgb(220, 38, 38);

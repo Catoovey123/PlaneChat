@@ -26,11 +26,20 @@ test("profile: initials, colours, first-open gate, validation", () => {
   assert.deepEqual(
     validateProfile({ name: " Caspar ", color: "#34C759", key: "" }),
     { ok: true, name: "Caspar", key: null, color: "#34c759" });
-  assert.equal(validateProfile({ name: "Caspar", key: "12345" }).key,
-               "12345");
+  // Own/onboarding key: new 10-char only, returned normalised;
+  // a legacy 5-digit key is rejected here.
+  assert.equal(validateProfile({ name: "Caspar", key: "a7K9qX2M4p" }).key,
+               "A7K9QX2M4P");
+  assert.equal(validateProfile({ name: "Caspar", key: "0123456789" }).key,
+               "0123456789");
+  assert.equal(validateProfile({ name: "Caspar", key: "12345" }).ok, false);
   assert.equal(validateProfile({ name: " ", key: "" }).ok, false);
-  assert.equal(validateProfile({ name: "Caspar", key: "1234" }).ok, false);
-  assert.equal(validateProfile({ name: "Caspar", key: "1234a" }).ok, false);
+  assert.equal(validateProfile({ name: "Caspar", key: "A7K9QX2M4" }).ok,
+               false);
+  assert.equal(validateProfile({ name: "Caspar", key: "A7K9QX2M4!" }).ok,
+               false);
+  assert.equal(validateProfile({ name: "Caspar", key: "A7K9 QX2M4" }).ok,
+               false);
   assert.equal(validateProfile({ name: "Caspar", color: "x" }).color,
                PROFILE_COLORS[0]);
 });
@@ -51,6 +60,22 @@ test("profile + peer signal fields survive storage sanitize", () => {
   assert.equal(state.peers[1].color, undefined);
   assert.equal(state.peers[1].rssi, undefined);
   assert.equal(state.peers[1].distanceM, undefined);
+  // Stored keys: legacy own/peer keys kept, new keys normalised to
+  // uppercase, symbol/space keys dropped.
+  const pm = { enabled: true, salt: "a".repeat(32),
+               verifier: "b".repeat(64), challenge: "c".repeat(32) };
+  assert.equal(sanitizeState(
+    { privateMode: { ...pm, key: "12345" } }).privateMode.key, "12345");
+  assert.equal(sanitizeState(
+    { privateMode: { ...pm, key: "a7k9qx2m4p" } }).privateMode.key,
+    "A7K9QX2M4P");
+  assert.equal(sanitizeState(
+    { privateMode: { ...pm, key: "A7K9QX2M4!" } }).privateMode, null);
+  assert.deepEqual(sanitizeState({ peerKeys: {
+    "peer-legacy": "12345", "peer-new": "a7K9qX2M4p",
+    "peer-symbol": "A7K9QX2M4!", "peer-space": "A7K9 QX2M4",
+  } }).peerKeys,
+  { "peer-legacy": "12345", "peer-new": "A7K9QX2M4P" });
 });
 
 test("nearby: signal bars + distance labels are honest about source", () => {
@@ -92,7 +117,15 @@ test("sheet + radar + Apple Messages look in source", () => {
   assert.match(index, /Step 2 of 2/);
   assert.match(index, /settings-only/);
   assert.match(index, /Private mode/);
-  assert.match(index, /5-digit key \(optional\)/);
+  assert.match(index, /10-character key \(optional\)/);
+  const profileKey = index.match(/<input id="profileKey"[^>]*>/)[0];
+  assert.match(profileKey, /maxlength="10"/);
+  assert.match(profileKey, /autocapitalize="characters"/);
+  assert.match(profileKey, /pattern="\[A-Za-z0-9\]\{10\}"/);
+  assert.ok(!profileKey.includes("inputmode"), "no numeric inputmode");
+  const peerCode = index.match(/<input id="peerCodeInput"[^>]*>/)[0];
+  assert.match(peerCode, /autocapitalize="characters"/);
+  assert.ok(!peerCode.includes("inputmode"), "no numeric inputmode");
   assert.match(index, /cannot\s+advertise itself/);
   assert.match(css, /-apple-system/);
   assert.match(css, /#007aff/); // iMessage blue
@@ -109,8 +142,8 @@ test("sheet + radar + Apple Messages look in source", () => {
 test("root index is the deploy drop, both under the size budget", () => {
   const deploy = readFileSync(web + "deploy/index.html", "utf8");
   assert.equal(readFileSync(root + "index.html", "utf8"), deploy);
-  assert.ok(Buffer.byteLength(deploy) < 110000,
+  assert.ok(Buffer.byteLength(deploy) < 112000,
             `root/deploy size ${Buffer.byteLength(deploy)}`);
   assert.ok(Buffer.byteLength(
-    readFileSync(web + "planechat.html", "utf8")) < 110000);
+    readFileSync(web + "planechat.html", "utf8")) < 112000);
 });

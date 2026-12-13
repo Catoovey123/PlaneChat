@@ -278,8 +278,9 @@ namespace PlaneChat
     }
 
     // First-open / edit profile sheet: username, avatar initials +
-    // colour, optional private mode with optional 5-digit key (blank =
-    // generate, or keep current when editing). Mutates state/gate and
+    // colour, optional private mode with optional 10-character key
+    // (blank = generate, or keep current when editing). Mutates
+    // state/gate and
     // reports via onSaved(generatedKeyOrNull); caller persists.
     internal sealed class ProfileDialog : Form
     {
@@ -409,22 +410,29 @@ namespace PlaneChat
             _private.Size = new Size(300, 26);
             _key.Location = new Point(44, 404);
             _key.Size = new Size(300, 28);
-            _key.MaxLength = 5;
+            _key.MaxLength = 10;
             _key.UseSystemPasswordChar = true;
+            _key.CharacterCasing = CharacterCasing.Upper;
+            _key.PlaceholderText = "10 letters/numbers";
             _key.TextAlign = HorizontalAlignment.Center;
             _key.Font = new Font("Segoe UI", 14f);
             _key.KeyPress += (s, e) =>
             {
-                if (!char.IsDigit(e.KeyChar) && !char.IsControl(e.KeyChar))
-                    e.Handled = true;
+                char c = e.KeyChar;
+                bool ok = (c >= 'A' && c <= 'Z') ||
+                          (c >= 'a' && c <= 'z') ||
+                          (c >= '0' && c <= '9') || char.IsControl(c);
+                if (!ok) e.Handled = true;
             };
             var keyHint = new Label
             {
                 Text = gate.Enabled
-                    ? "5-digit key above (blank keeps current). Off: anyone " +
-                      "nearby can message you, no code."
-                    : "5-digit key above (optional — blank generates one). " +
-                      "Off: anyone nearby can message you, no code.",
+                    ? "10 letters/numbers above, case doesn't matter " +
+                      "(blank keeps current). Off: anyone nearby can " +
+                      "message you, no code."
+                    : "10 letters/numbers above, case doesn't matter " +
+                      "(optional — blank generates one). Off: anyone " +
+                      "nearby can message you, no code.",
                 ForeColor = UiDraw.Muted,
                 TextAlign = ContentAlignment.MiddleCenter,
                 Location = new Point(34, 438), Size = new Size(320, 40)
@@ -476,7 +484,9 @@ namespace PlaneChat
             if (name.Length == 0) { _error.Text = "Pick a name first."; return; }
             if (_private.Checked && key.Length > 0 &&
                 !PrivateKeyGate.IsKeyFormat(key))
-            { _error.Text = "Key must be exactly 5 digits."; return; }
+            { _error.Text = "Key must be exactly 10 letters/numbers " +
+                  "— case doesn't matter, no symbols or spaces.";
+              return; }
             _state.MyLabel = name;
             _state.AvatarColorIndex = _chosenColor;
             _state.ProfileChosen = true;
@@ -562,7 +572,7 @@ namespace PlaneChat
                     "no pairing code, no account, no internet. " +
                     (gate.Enabled
                         ? "Private mode is on: people need your " +
-                          "5-digit key before they can message you."
+                          "10-character key before they can message you."
                         : "Anyone nearby can click your name and " +
                           "message you, no code needed."),
                 ForeColor = UiDraw.Muted,
@@ -576,7 +586,8 @@ namespace PlaneChat
             {
                 var keyNote = new Label
                 {
-                    Text = "Your private key is:  " + generatedKey +
+                    Text = "Your private key is:  " +
+                        PrivateKeyGate.Normalize(generatedKey) +
                         "\nShare code:  " + gate.ShareCode(generatedKey) +
                         "\nGive it face-to-face to people who may " +
                         "message you. Shown only this once; only a " +

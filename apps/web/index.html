@@ -99,11 +99,12 @@
         </label>
         <button id="privateCopyBtn" disabled>Copy share code</button>
         <label class="field"><span>Their code / key</span>
-          <input id="peerCodeInput" type="text" autocomplete="off" placeholder="PLANECHAT1:…">
+          <input id="peerCodeInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="PLANECHAT1:… or key">
         </label>
         <button id="peerCodeSaveBtn">Save key</button>
         <p id="privateStatus" class="muted">Private mode off.</p>
-        <p class="muted small">Weak crypto.</p>
+        <p class="muted small">10 letters/digits; old 5-digit peer
+          keys work. Weak crypto.</p>
       </section>
 
       <section class="divider">
@@ -192,8 +193,8 @@
         <input id="profilePrivate" type="checkbox">
         <span><strong>Private mode</strong> — require my key</span>
       </label>
-      <label class="field"><span>5-digit key (optional)</span>
-        <input id="profileKey" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="[0-9]{5}" placeholder="Blank = generate">
+      <label class="field"><span>10-character key (optional)</span>
+        <input id="profileKey" type="text" autocomplete="off" autocapitalize="characters" maxlength="10" pattern="[A-Za-z0-9]{10}" placeholder="Blank = generate">
       </label>
       <p id="profileHint" class="muted small" role="status"></p>
     </div>

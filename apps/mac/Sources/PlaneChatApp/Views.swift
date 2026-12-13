@@ -270,7 +270,7 @@ struct OnboardingStepHeader: View {
 /// Onboarding step 2: pairing/Bluetooth permission/connect. There is
 /// no pairing code to type — nearby PlaneChat devices find and
 /// connect to each other automatically over Bluetooth LE once
-/// permission is allowed. The private 5-digit code (if chosen in
+/// permission is allowed. The private key (if chosen in
 /// step 1) is a separate message gate, not pairing.
 struct BluetoothOnboardingView: View {
     @EnvironmentObject var model: AppModel
@@ -328,7 +328,7 @@ struct BluetoothOnboardingView: View {
                             icon: "antenna.radiowaves.left.and.right",
                             title: "You appear as \(model.profile.name)",
                             detail: model.profile.privateMode
-                                ? "Private mode is on: people need your 5-digit code before they can message you."
+                                ? "Private mode is on: people need your 10-character key before they can message you."
                                 : "Anyone nearby with PlaneChat can tap your name and message you, no code needed.")
                         onboardingRow(
                             icon: "person.2.wave.2",
@@ -449,7 +449,7 @@ struct BluetoothOnboardingView: View {
 
 /// Username choosing / profile editing. Same sheet for onboarding
 /// step 1 and from Settings: name, avatar initials + colour, private
-/// mode with an optional 5-digit key.
+/// mode with an optional 10-character key.
 struct ProfileEditorView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
@@ -478,7 +478,7 @@ struct ProfileEditorView: View {
 
     private var canSave: Bool {
         !UserProfile.normalizedName(name).isEmpty
-            && (!privateMode || key.count == 5
+            && (!privateMode || PrivateKey.isValid(key)
                 || (key.isEmpty && hasPrivateKey))
     }
 
@@ -611,7 +611,7 @@ struct ProfileEditorView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Private mode").font(.body.weight(.medium))
                                     Text(privateMode
-                                         ? "People need your 5-digit code to message you."
+                                         ? "People need your 10-character key to message you."
                                          : "Anyone nearby can tap your name and message you.")
                                         .font(.caption).foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -622,28 +622,32 @@ struct ProfileEditorView: View {
 
                             if privateMode {
                                 SecureField(hasPrivateKey
-                                            ? "New 5-digit code (optional)"
-                                            : "5-digit code",
+                                            ? "New 10-character key (optional)"
+                                            : "10 letters/numbers",
                                             text: $key)
                                     .font(.title3.monospaced().weight(.semibold))
                                     .multilineTextAlignment(.center)
                                     .textFieldStyle(.plain)
                                     #if os(iOS)
-                                    .keyboardType(.numberPad)
+                                    .keyboardType(.asciiCapable)
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
                                     #endif
                                     .padding(.horizontal, 18)
                                     .frame(minHeight: 52)
                                     .background(GlassBackground(cornerRadius: 16))
                                     .onChange(of: key) { _, value in
-                                        let digits = String(
-                                            value.filter { $0.isNumber && $0.isASCII }
-                                                .prefix(5))
-                                        if digits != value { key = digits }
+                                        let cleaned = PrivateKey.normalize(
+                                            String(value.filter {
+                                                $0.isASCII
+                                                    && ($0.isLetter || $0.isNumber)
+                                            }.prefix(10)))
+                                        if cleaned != value { key = cleaned }
                                         error = nil
                                     }
                                 Text(hasPrivateKey
-                                     ? "Leave blank to keep your current code. A new code locks out the old one immediately."
-                                     : "Share it in person. Five digits is a casual gate, not strong encryption — don't reuse an important PIN.")
+                                     ? "10 letters/numbers, case doesn't matter. Leave blank to keep your current key. A new key locks out the old one immediately."
+                                     : "Exactly 10 letters/numbers — case doesn't matter, no symbols or spaces. Share it in person; it's a casual gate, not strong encryption, so don't reuse an important password.")
                                     .font(.caption).foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -708,15 +712,17 @@ struct ProfileEditorView: View {
                 dismiss()
             }
         } else {
-            error = privateMode && key.count != 5 && !hasPrivateKey
-                ? "Choose a 5-digit code, or turn private mode off."
+            error = privateMode && !PrivateKey.isValid(key) && !hasPrivateKey
+                ? "Choose a key of exactly 10 letters/numbers (case doesn't matter), or turn private mode off."
                 : "Enter a name to continue."
         }
     }
 }
 
-/// Five dots + numeric pad, for unlocking a private profile.
-struct KeyPadView: View {
+/// Key entry for unlocking a private profile: a 10-character key
+/// (letters/numbers, case doesn't matter), or a legacy 5-digit key
+/// if the stored verifier predates the longer format.
+struct KeyEntryView: View {
     var title: String
     var subtitle: String
     var confirmTitle: String
@@ -747,52 +753,41 @@ struct KeyPadView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 340)
                 }
-                HStack(spacing: 14) {
-                    ForEach(0..<5, id: \.self) { i in
-                        Circle()
-                            .fill(i < entry.count ? AnyShapeStyle(Theme.blue)
-                                                  : AnyShapeStyle(Color.secondary.opacity(0.25)))
-                            .frame(width: 14, height: 14)
+                SecureField("10 letters/numbers", text: $entry)
+                    .font(.title3.monospaced().weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .textFieldStyle(.plain)
+                    #if os(iOS)
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    #endif
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: 340, minHeight: 56)
+                    .background(GlassBackground(cornerRadius: 16))
+                    .offset(x: shake ? -8 : 0)
+                    .animation(.default.repeatCount(3, autoreverses: true).speed(6),
+                               value: shake)
+                    .onChange(of: entry) { _, value in
+                        let cleaned = PrivateKey.normalize(
+                            String(value.filter {
+                                $0.isASCII && ($0.isLetter || $0.isNumber)
+                            }.prefix(10)))
+                        if cleaned != value { entry = cleaned }
+                        error = nil
                     }
-                }
-                .offset(x: shake ? -8 : 0)
-                .animation(.default.repeatCount(3, autoreverses: true).speed(6),
-                           value: shake)
+                    .onSubmit(confirm)
                 Text(error ?? " ").font(.footnote).foregroundStyle(.red)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                LazyVGrid(columns: Array(
-                    repeating: GridItem(.flexible(minimum: Theme.tap, maximum: 80),
-                                        spacing: 16),
-                    count: 3), spacing: 14) {
-                    ForEach(1...9, id: \.self) { digit in digitButton("\(digit)") }
-                    Color.clear.frame(minHeight: 72)
-                    digitButton("0")
-                    Button {
-                        if !entry.isEmpty { entry.removeLast() }
-                    } label: {
-                        Image(systemName: "delete.left").font(.title3)
-                            .frame(maxWidth: .infinity, minHeight: 72)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Delete last digit")
-                }
-                .frame(maxWidth: 272)
-                Button {
-                    if !onConfirm(entry) {
-                        error = "That code didn't work. Check it and try again."
-                        entry = ""
-                        shake.toggle()
-                    }
-                } label: {
+                Button(action: confirm) {
                     Text(confirmTitle).font(.headline).foregroundStyle(.white)
                         .frame(maxWidth: 320, minHeight: 52)
                         .background(Theme.blue, in: Capsule())
-                        .opacity(entry.count == 5 ? 1 : 0.4)
+                        .opacity(PrivateKey.isAccepted(entry) ? 1 : 0.4)
                 }
                 .buttonStyle(.plain)
-                .disabled(entry.count != 5)
+                .disabled(!PrivateKey.isAccepted(entry))
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
@@ -802,18 +797,13 @@ struct KeyPadView: View {
         .background(Theme.groupedBackground)
     }
 
-    private func digitButton(_ digit: String) -> some View {
-        Button {
-            if entry.count < 5 { entry += digit; error = nil }
-        } label: {
-            Text(digit).font(.title.weight(.medium))
-                .frame(width: 72, height: 72)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.35),
-                                               lineWidth: 1))
-                .contentShape(Circle())
+    private func confirm() {
+        guard PrivateKey.isAccepted(entry) else { return }
+        if !onConfirm(entry) {
+            error = "That key didn't work. Check it and try again."
+            entry = ""
+            shake.toggle()
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -821,18 +811,18 @@ struct UnlockView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         VStack(spacing: 0) {
-            KeyPadView(
+            KeyEntryView(
                 title: model.profile.name.isEmpty ? "Welcome back"
                                                   : "Hi, \(model.profile.name)",
                 subtitle: model.lockWait > 0
                     ? "Too many wrong tries. Wait \(Int(model.lockWait))s and try again."
-                    : "Enter your 5-digit code to unlock PlaneChat.",
+                    : "Enter your 10-character key to unlock PlaneChat (letters/numbers, case doesn't matter) — or your old 5-digit key.",
                 confirmTitle: "Unlock",
                 avatarName: model.profile.name,
                 avatarColorIndex: model.profile.colorIndex) {
                 model.unlock(with: $0)
             }
-            Text("Five digits is a casual lock, not strong encryption. Don't reuse an important PIN.")
+            Text("A casual lock, not strong encryption. Don't reuse an important password.")
                 .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 340)
                 .padding(.horizontal, 24).padding(.bottom, 12)
@@ -1912,7 +1902,7 @@ struct ChatView: View {
     }
 }
 
-/// Composer replacement for a private peer: enter their 5-digit code,
+/// Composer replacement for a private peer: enter their key,
 /// we prove it over Bluetooth (AUTH) and only unlock on their ok.
 struct PrivateGateCard: View {
     @EnvironmentObject var model: AppModel
@@ -1928,25 +1918,30 @@ struct PrivateGateCard: View {
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
             }
-            Text("Ask them for their 5-digit code. It is proved over Bluetooth and never sent or stored.")
+            Text("Ask them for their 10-character key (letters/numbers, case doesn't matter) — or their old 5-digit key. It is proved over Bluetooth and never sent or stored.")
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                SecureField("5-digit code", text: $code)
+                SecureField("Their key", text: $code)
                     .font(.title3.monospaced().weight(.semibold))
                     .multilineTextAlignment(.center)
                     .textFieldStyle(.plain)
                     #if os(iOS)
-                    .keyboardType(.numberPad)
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
                     #endif
                     .padding(.horizontal, 14)
                     .frame(minHeight: 50)
                     .background(GlassBackground(cornerRadius: 16))
                     .onChange(of: code) { _, value in
-                        let digits = String(
-                            value.filter { $0.isNumber && $0.isASCII }.prefix(5))
-                        if digits != value { code = digits }
+                        let cleaned = PrivateKey.normalize(
+                            String(value.filter {
+                                $0.isASCII
+                                    && ($0.isLetter || $0.isNumber)
+                            }.prefix(10)))
+                        if cleaned != value { code = cleaned }
                     }
                     .onSubmit(submit)
                 Button(action: submit) {
@@ -1960,10 +1955,10 @@ struct PrivateGateCard: View {
                     .foregroundStyle(.white)
                     .frame(minWidth: 96, minHeight: 50)
                     .background(Theme.blue, in: Capsule())
-                    .opacity(code.count == 5 && !checking ? 1 : 0.4)
+                    .opacity(PrivateKey.isAccepted(code) && !checking ? 1 : 0.4)
                 }
                 .buttonStyle(.plain)
-                .disabled(code.count != 5 || checking)
+                .disabled(!PrivateKey.isAccepted(code) || checking)
             }
             if let feedback = model.authFeedback[peer.id] {
                 Text(feedback).font(.footnote).foregroundStyle(.red)
@@ -2312,7 +2307,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Honest limits") {
-                    Text("Five digits is 100,000 combinations: a gate against nearby strangers, not strong encryption. Captured proofs can be brute-forced offline and chat text is plaintext on the radio. Your profile, chats and peers stored on this device are sealed with a separate strong device key in the Keychain.")
+                    Text("A 10-character key (letters/numbers, case doesn't matter) is a gate against nearby strangers, not strong encryption — and a legacy 5-digit key is only 100,000 combinations. Captured proofs can be brute-forced offline and chat text is plaintext on the radio. Your profile, chats and peers stored on this device are sealed with a separate strong device key in the Keychain.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {

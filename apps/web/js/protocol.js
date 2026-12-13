@@ -398,21 +398,41 @@ export function shortHash(str) {
   return h.toString(36);
 }
 
-// ---- Private mode: 5-digit key gate (see PROTOCOL.md) ----
-// Convenience gate, NOT strong crypto: 100k possibilities.
+// ---- Private mode: 10-character key gate (see PROTOCOL.md) ----
+// New keys: exactly 10 chars [A-Za-z0-9], case-insensitive,
+// normalised to uppercase before PBKDF2/storage/share/display.
+// Legacy exactly-5-digit keys are accepted only for an existing
+// peer/relay key: entering/verifying it, parsing share/bare codes,
+// deriving a verifier, or loading stored state. They are never a
+// valid newly set/rotated own key: isValidPrivateKey is new-only.
+// No symbols or spaces. Convenience gate, NOT strong crypto.
 export const PRIVATE_PBKDF2_ITERATIONS = 60000;
 export const PRIVATE_MAX_ATTEMPTS = 5;
 export const PRIVATE_COOLDOWN_MS = 60000;
 
-export function isValidPrivateKey(key) {
-  return typeof key === "string" && /^[0-9]{5}$/.test(key);
-}
+const keyMatches = (key, re) => typeof key === "string" && re.test(key);
+export const isValidPrivateKey = (key) =>
+  keyMatches(key, /^[A-Za-z0-9]{10}$/);
+export const isLegacyPrivateKey = (key) => keyMatches(key, /^[0-9]{5}$/);
+export const isAcceptedPrivateKey = (key) =>
+  isValidPrivateKey(key) || isLegacyPrivateKey(key);
+export const normalizePrivateKey = (key) =>
+  isAcceptedPrivateKey(key) ? key.toUpperCase() : null;
 export function generatePrivateKey(randomBytes) {
-  const bytes = randomBytes ? randomBytes(4)
-    : globalThis.crypto.getRandomValues(new Uint8Array(4));
-  const n = new DataView(bytes.buffer, bytes.byteOffset, 4)
-    .getUint32(0, false) % 100000;
-  return String(n).padStart(5, "0");
+  // Unbiased over A-Z0-9: reject bytes >= 252 (= 7 * 36) pre-mod.
+  let out = "";
+  while (out.length < 10) {
+    const need = 10 - out.length;
+    const bytes = randomBytes ? randomBytes(need)
+      : globalThis.crypto.getRandomValues(new Uint8Array(need));
+    if (!bytes?.length) throw new Error("no randomness");
+    for (const b of bytes) {
+      if (b < 252 && out.length < 10) {
+        out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[b % 36];
+      }
+    }
+  }
+  return out;
 }
 export function randomHex(byteCount = 16) {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(byteCount));
@@ -431,10 +451,13 @@ function subtle() {
 
 export async function derivePrivateVerifier(
     key, saltHex, iterations = PRIVATE_PBKDF2_ITERATIONS) {
-  if (!isValidPrivateKey(key)) throw new Error("private key must be 5 digits");
+  const normalized = normalizePrivateKey(key);
+  if (!normalized) {
+    throw new Error("invalid private key");
+  }
   if (!isHex(saltHex, 32)) throw new Error("salt must be 32 hex chars");
   const base = await subtle().importKey(
-    "raw", encoder.encode(key), "PBKDF2", false, ["deriveBits"]);
+    "raw", encoder.encode(normalized), "PBKDF2", false, ["deriveBits"]);
   const bits = await subtle().deriveBits(
     { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(saltHex),
       iterations }, base, 256);
@@ -509,14 +532,18 @@ export function createPrivateGate({
 }
 
 export function formatShareCode(peerId, key) {
-  if (!sanitizePeerId(peerId) || !isValidPrivateKey(key)) return null;
-  return `PLANECHAT1:${peerId}:${key}`;
+  // May format an existing legacy key; new keys are canonicalised.
+  if (!sanitizePeerId(peerId) || !isAcceptedPrivateKey(key)) return null;
+  return `PLANECHAT1:${peerId}:${normalizePrivateKey(key)}`;
 }
 export function parseShareCode(text) {
   if (typeof text !== "string") return null;
-  const m = text.trim().match(/^PLANECHAT1:([A-Za-z0-9._-]{4,64}):([0-9]{5})$/i);
-  if (m) return { peerId: m[1], key: m[2] };
-  const bare = text.trim().match(/^([0-9]{5})$/);
-  if (bare) return { peerId: null, key: bare[1] };
+  const trimmed = text.trim();
+  const m = trimmed.match(
+    /^PLANECHAT1:([A-Za-z0-9._-]{4,64}):([A-Za-z0-9]{10}|[0-9]{5})$/i);
+  if (m) return { peerId: m[1], key: normalizePrivateKey(m[2]) };
+  if (isAcceptedPrivateKey(trimmed)) {
+    return { peerId: null, key: normalizePrivateKey(trimmed) };
+  }
   return null;
 }

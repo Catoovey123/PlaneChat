@@ -62,30 +62,71 @@ final class PlaneChatCoreTests: XCTestCase {
     }
 
     func testPrivateVectors() {
-        let verifier = PrivateKey.verifier(key: "12345",
+        let verifier = PrivateKey.verifier(key: "A7K9QX2M4P",
                                            saltHex: "00112233445566778899aabbccddeeff")
         XCTAssertEqual(verifier,
-                       "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d")
+                       "c769754001218a35666afa227342c3b501eb0844607dc0d01c304af42e8d9633")
+        // Case-insensitive: lowercase derives the same verifier.
+        XCTAssertEqual(PrivateKey.verifier(key: "a7k9qx2m4p",
+                                           saltHex: "00112233445566778899aabbccddeeff"),
+                       verifier)
         let proof = PrivateKey.proof(verifierHex: verifier,
                                      challengeHex: "ffeeddccbbaa99887766554433221100",
                                      context: "companion-pi-1:phone-8f3ka")
         XCTAssertEqual(proof,
+                       "c11960511479f22a488698c2b908cac10acd387017dc89e52414fb3c036e2941")
+    }
+
+    func testLegacyPrivateVectorStillVerifies() {
+        // Existing stored legacy verifier: unchanged derivation.
+        let verifier = PrivateKey.verifier(key: "12345",
+                                           saltHex: "00112233445566778899aabbccddeeff")
+        XCTAssertEqual(verifier,
+                       "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d")
+        XCTAssertEqual(PrivateKey.proof(verifierHex: verifier,
+                                        challengeHex: "ffeeddccbbaa99887766554433221100",
+                                        context: "companion-pi-1:phone-8f3ka"),
                        "2232781180178d72df416fa87c7454cb21dd76af45f635634b9f10d43684a3ef")
     }
 
+    func testPrivateKeyFormats() {
+        XCTAssertTrue(PrivateKey.isValid("A7K9QX2M4P"))
+        XCTAssertTrue(PrivateKey.isValid("a7k9qx2m4p"))
+        XCTAssertFalse(PrivateKey.isValid("12345"))       // legacy, not new
+        XCTAssertFalse(PrivateKey.isValid("A7K9QX2M4"))    // 9 chars
+        XCTAssertFalse(PrivateKey.isValid("A7K9QX2M4PX"))  // 11 chars
+        XCTAssertFalse(PrivateKey.isValid("A7K9QX2M4!"))   // symbol
+        XCTAssertFalse(PrivateKey.isValid("A7K9QX2M P"))   // space
+        XCTAssertTrue(PrivateKey.isLegacy("04213"))
+        XCTAssertFalse(PrivateKey.isLegacy("0421a"))
+        XCTAssertFalse(PrivateKey.isLegacy("A7K9QX2M4P"))
+        XCTAssertTrue(PrivateKey.isAccepted("A7K9QX2M4P"))
+        XCTAssertTrue(PrivateKey.isAccepted("04213"))
+        XCTAssertFalse(PrivateKey.isAccepted("4213"))
+        XCTAssertEqual(PrivateKey.normalize("a7k9qx2m4p"), "A7K9QX2M4P")
+        XCTAssertEqual(PrivateKey.normalize("04213"), "04213")
+        for _ in 0..<50 {
+            let generated = PrivateKey.generate()
+            XCTAssertEqual(generated.count, 10)
+            XCTAssertTrue(PrivateKey.isValid(generated))
+            XCTAssertEqual(generated, PrivateKey.normalize(generated))
+        }
+    }
+
     func testGateRecordRotationAndProof() {
-        let record = GateRecord(key: "12345")
-        XCTAssertTrue(record.matches(key: "12345"))
-        XCTAssertFalse(record.matches(key: "12346"))
-        let proof = PrivateKey.proof(key: "12345", target: record.publicInfo,
+        let record = GateRecord(key: "A7K9QX2M4P")
+        XCTAssertTrue(record.matches(key: "A7K9QX2M4P"))
+        XCTAssertTrue(record.matches(key: "a7k9qx2m4p"))
+        XCTAssertFalse(record.matches(key: "A7K9QX2M4Q"))
+        let proof = PrivateKey.proof(key: "a7k9qx2m4p", target: record.publicInfo,
                                      targetPeerId: "ios-abc123", senderPeerId: "mac-xyz789",
                                      chatId: "chat-1")
         XCTAssertTrue(record.verify(proof: proof, targetPeerId: "ios-abc123",
                                     senderPeerId: "mac-xyz789", chatId: "chat-1"))
         XCTAssertFalse(record.verify(proof: proof, targetPeerId: "ios-abc123",
                                      senderPeerId: "mac-xyz789", chatId: "chat-2"))
-        let rotated = GateRecord(key: "98765")
-        XCTAssertFalse(rotated.matches(key: "12345"))
+        let rotated = GateRecord(key: "Z3B8N6K1QW")
+        XCTAssertFalse(rotated.matches(key: "A7K9QX2M4P"))
         XCTAssertNotEqual(record.salt, rotated.salt)
         XCTAssertFalse(rotated.verify(proof: proof, targetPeerId: "ios-abc123",
                                       senderPeerId: "mac-xyz789", chatId: "chat-1"))
@@ -103,16 +144,18 @@ final class PlaneChatCoreTests: XCTestCase {
     }
 
     func testShareCodeAndPeerID() {
-        XCTAssertEqual(ShareCode.make(peerId: "ios-8f3ka2", key: "04213"),
-                       "PLANECHAT1:ios-8f3ka2:04213")
-        let parsed = ShareCode.parse("PLANECHAT1:ios-8f3ka2:04213")
+        XCTAssertEqual(ShareCode.make(peerId: "ios-8f3ka2", key: "a7k9qx2m4p"),
+                       "PLANECHAT1:ios-8f3ka2:A7K9QX2M4P")
+        let parsed = ShareCode.parse("PLANECHAT1:ios-8f3ka2:a7k9qx2m4p")
         XCTAssertEqual(parsed?.peerId, "ios-8f3ka2")
-        XCTAssertEqual(parsed?.key, "04213")
+        XCTAssertEqual(parsed?.key, "A7K9QX2M4P")
+        // Legacy share codes still parse.
+        XCTAssertEqual(ShareCode.parse("PLANECHAT1:ios-8f3ka2:04213")?.key,
+                       "04213")
         XCTAssertNil(ShareCode.parse("PLANECHAT1:ios-8f3ka2:4213"))
+        XCTAssertNil(ShareCode.parse("PLANECHAT1:ios-8f3ka2:A7K9QX2M4!"))
         XCTAssertTrue(Peer.isValidPeerID("phone-8f3ka"))
         XCTAssertFalse(Peer.isValidPeerID("bad id!"))
-        XCTAssertTrue(PrivateKey.isValid("04213"))
-        XCTAssertFalse(PrivateKey.isValid("0421a"))
     }
 
     func testQueueRetryAckExpiryDedup() {

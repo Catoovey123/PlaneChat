@@ -13,9 +13,12 @@ Type=simple
 User=pi
 WorkingDirectory=/home/pi/planechat
 ExecStart=/usr/bin/python3 /home/pi/planechat/hardware/raspberry-pi/relay/planechat_pi_relay.py
-# Optional private relay key (5 digits). Prefer an EnvironmentFile
-# with 0600 permissions over putting the key here.
-# Environment=PLANECHAT_RELAY_KEY=12345
+# Optional private relay key: exactly 10 letters/numbers (A-Za-z0-9,
+# no symbols or spaces; case-insensitive, normalised to uppercase).
+# A legacy 5-digit key is still accepted but logs a warning to
+# rotate. Prefer an EnvironmentFile with 0600 permissions over
+# putting the key here. Use your own key, not this example.
+# Environment=PLANECHAT_RELAY_KEY=A1B2C3D4E5
 Restart=on-failure
 RestartSec=5
 

@@ -20,10 +20,14 @@ menu / Settings — Nearby radar discovery, pairing/Bluetooth,
 account/profile, private key and privacy — and compose opens a
 New Message picker of nearby people. Anyone nearby can tap your
 name there and message you, no code. Turn private mode on (in step
-1, or later in Settings > your profile) and people need your 5-digit
-code first — they enter it in the chat, it is proved over Bluetooth
-(AUTH) and never sent or stored; share it in person (share code
-`PLANECHAT1:<peerId>:<5 digits>`). Your username/profile is kept in
+1, or later in Settings > your profile) and people need your
+10-character key first — exactly 10 letters/numbers, case doesn't
+matter, no symbols or spaces. They enter it in the chat, it is
+proved over Bluetooth (AUTH) and never sent or stored; share it in
+person (share code `PLANECHAT1:<peerId>:<10 letters/numbers>`).
+A peer's old 5-digit key (or old share code) is still accepted when
+entering it, and an existing 5-digit key still unlocks this app,
+but you can't set/rotate to a 5-digit key any more. Your username/profile is kept in
 the encrypted on-device cache and survives restart; editing it in
 Settings re-advertises and re-hellos so nearby devices see the new
 name straight away. The avatar colour travels as an optional
@@ -46,7 +50,7 @@ JSON envelopes (hello/welcome/chat/ack/nack/ping/pong/bye/auth/auth-result/typin
   for it at the same time (central + peripheral), so two native devices
   in range talk directly, phone-to-phone. That is the primary path:
   no ESP32, Raspberry Pi or any other hardware is required.
-- **Optional 5-digit private key.** Off unless you turn private mode
+- **Optional 10-character private key.** Off unless you turn private mode
   on. Only a PBKDF2-HMAC-SHA256 verifier (60,000
   iterations) is stored, in the Keychain; hello advertises a public
   salt+challenge and senders attach a per-message SHA-256 proof. The key
@@ -103,11 +107,12 @@ Exact wording of the receive/no-input options varies by iOS version.
 
 ## Honest limits
 
-- Five digits is 100,000 combinations: a convenience gate against nearby
-  strangers, **not** strong crypto. Captured salt+challenge+proof can be
-  brute-forced offline (PBKDF2 only slows it), identity is self-asserted,
-  and chat text is plaintext on the radio unless BLE link encryption is
-  negotiated. Never reuse an important PIN.
+- The private key is a convenience gate against nearby strangers,
+  **not** strong crypto (and a legacy 5-digit key is only 100,000
+  combinations). Captured salt+challenge+proof can be brute-forced
+  offline (PBKDF2 only slows it), identity is self-asserted, and chat
+  text is plaintext on the radio unless BLE link encryption is
+  negotiated. Never reuse an important password or PIN.
 - Bluetooth range is tens of metres, less through cabin walls and bodies.
   Keep the app open: iOS restricts background Bluetooth advertising and
   scanning, so a locked phone may disappear from Nearby.

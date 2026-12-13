@@ -97,8 +97,21 @@ test("hello/chat validation + directory + private block", () => {
 
 test("private vectors + proof + gate cooldown + rotation", async () => {
   const v = vectors.private;
+  assert.equal(v.key, "A7K9QX2M4P");
   const verifier = await P.derivePrivateVerifier(v.key, v.salt, v.iterations);
   assert.equal(verifier, v.verifier);
+  // Case-insensitive: mixed case derives the uppercase verifier.
+  assert.equal(await P.derivePrivateVerifier(
+    "a7k9Qx2m4p", v.salt, v.iterations), v.verifier);
+  // Legacy 5-digit keys still derive (peer/relay old key).
+  assert.equal(await P.derivePrivateVerifier("12345", v.salt, v.iterations),
+    "457378f7901e786a79a3400134607256015cb6e23dbc721ef6296df91467f64d");
+  // Symbols/spaces/wrong lengths never derive.
+  for (const bad of ["A7K9QX2M4!", "A7K9 QX2M4", "A7K9QX2M4",
+                     "A7K9QX2M4PX", "1234", "123456", "", null]) {
+    await assert.rejects(
+      P.derivePrivateVerifier(bad, v.salt, 1), /invalid private key/);
+  }
   assert.equal(await P.privateProofFromVerifier(
     verifier, v.challenge, v.context), v.proof);
   assert.ok(await P.verifyPrivateProof(verifier, v.challenge, v.context, v.proof));
@@ -117,13 +130,55 @@ test("private vectors + proof + gate cooldown + rotation", async () => {
   assert.ok((await gate.attempt(v.proof, v.context)).ok);
   // Rotation: old proof dies.
   const salt2 = "11".repeat(16);
-  const verifier2 = await P.derivePrivateVerifier("99999", salt2);
+  const verifier2 = await P.derivePrivateVerifier("Z9Y8X7W6V5", salt2);
   gate.rotate({ verifier: verifier2, salt: salt2,
                 challenge: "22".repeat(16) });
   assert.equal((await gate.attempt(v.proof, v.context)).ok, false);
 });
 
+test("private key formats: new, legacy, symbols, generate", () => {
+  // New: exactly 10 chars A-Za-z0-9, case-insensitive.
+  for (const k of ["A7K9QX2M4P", "a7k9qx2m4p", "a7K9qX2M4p",
+                   "0123456789", "ABCDEFGHIJ"]) {
+    assert.ok(P.isValidPrivateKey(k), k);
+    assert.ok(P.isAcceptedPrivateKey(k), k);
+    assert.equal(P.isLegacyPrivateKey(k), false, k);
+    assert.equal(P.normalizePrivateKey(k), k.toUpperCase(), k);
+  }
+  // Legacy: exactly 5 digits — accepted, but never a valid new key.
+  assert.ok(P.isLegacyPrivateKey("12345"));
+  assert.ok(P.isAcceptedPrivateKey("12345"));
+  assert.equal(P.isValidPrivateKey("12345"), false);
+  assert.equal(P.normalizePrivateKey("12345"), "12345");
+  // Symbols, spaces and wrong lengths are neither.
+  for (const k of ["A7K9QX2M4!", "A7K9-QX2M4", "A7K9 QX2M4",
+                   " A7K9QX2M4P", "A7K9QX2M4P ", "A7K9QX2M4",
+                   "A7K9QX2M4PX", "1234", "123456", "1234a", "", null,
+                   undefined, 12345]) {
+    assert.equal(P.isValidPrivateKey(k), false, String(k));
+    assert.equal(P.isAcceptedPrivateKey(k), false, String(k));
+    assert.equal(P.normalizePrivateKey(k), null, String(k));
+  }
+  // Generated: 10 chars from A-Z0-9 only.
+  for (let i = 0; i < 200; i++) {
+    assert.match(P.generatePrivateKey(), /^[A-Z0-9]{10}$/);
+  }
+  // Unbiased rejection sampling: bytes >= 252 are skipped, not modded.
+  const batches = [new Uint8Array([252, 255, 0, 35])];
+  const key = P.generatePrivateKey(
+    (n) => batches.shift() || new Uint8Array(n));
+  assert.equal(key, "A9" + "A".repeat(8));
+});
+
 test("share codes", () => {
+  // New keys canonicalise to uppercase in share/bare codes.
+  assert.equal(P.formatShareCode("phone-1", "a7k9qx2m4p"),
+               "PLANECHAT1:phone-1:A7K9QX2M4P");
+  assert.deepEqual(P.parseShareCode("PLANECHAT1:phone-1:a7K9qX2M4p"),
+                   { peerId: "phone-1", key: "A7K9QX2M4P" });
+  assert.deepEqual(P.parseShareCode("a7k9qx2m4p"),
+                   { peerId: null, key: "A7K9QX2M4P" });
+  // Existing legacy keys may still be formatted/parsed.
   assert.equal(P.formatShareCode("phone-1", "12345"),
                "PLANECHAT1:phone-1:12345");
   assert.deepEqual(P.parseShareCode("PLANECHAT1:phone-1:12345"),
@@ -131,6 +186,8 @@ test("share codes", () => {
   assert.deepEqual(P.parseShareCode("12345"),
                    { peerId: null, key: "12345" });
   assert.equal(P.parseShareCode("nope"), null);
+  assert.equal(P.parseShareCode("PLANECHAT1:phone-1:A7K9QX2M4!"), null);
+  assert.equal(P.parseShareCode("A7K9 QX2M4"), null);
   assert.equal(P.formatShareCode("phone-1", "123"), null);
-  assert.ok(P.isValidPrivateKey(P.generatePrivateKey()));
+  assert.equal(P.formatShareCode("phone-1", "A7K9QX2M4!"), null);
 });

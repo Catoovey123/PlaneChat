@@ -6,6 +6,7 @@
 import {
   generatePrivateKey, randomHex, derivePrivateVerifier,
   formatShareCode, parseShareCode, isHardwareRelayPeer,
+  isValidPrivateKey, isLegacyPrivateKey, normalizePrivateKey,
   RELAY_DEVICE_NAME,
 } from "./protocol.js";
 import { createTransport, detectBluetooth } from "./transport.js";
@@ -133,11 +134,15 @@ export function bluefyCopy(support) {
 export function validateProfile({ name, color, key } = {}) {
   const cleanName = String(name || "").trim().slice(0, 64);
   if (!cleanName) return { ok: false, error: "Choose a username." };
+  // Onboarding/setting an own key: new 10-char format only
+  // (a legacy 5-digit key is not accepted here), normalised.
   const cleanKey = String(key || "").trim();
-  if (cleanKey && !/^[0-9]{5}$/.test(cleanKey)) {
-    return { ok: false, error: "Key must be 5 digits, or blank." };
+  if (cleanKey && !isValidPrivateKey(cleanKey)) {
+    return { ok: false,
+             error: "Key must be 10 letters/digits, or blank." };
   }
-  return { ok: true, name: cleanName, key: cleanKey || null,
+  return { ok: true, name: cleanName,
+           key: cleanKey ? normalizePrivateKey(cleanKey) : null,
            color: isProfileColor(color) ? color.toLowerCase()
              : PROFILE_COLORS[0] };
 }
@@ -460,14 +465,18 @@ async function init() {
   function renderPrivate() {
     const m = state.privateMode;
     e.privToggle.checked = !!(m?.enabled);
-    e.privKey.textContent = m ? m.key : "—";
+    e.privKey.textContent = m
+      ? normalizePrivateKey(m.key) || m.key : "—";
     e.privShare.value = m
       ? formatShareCode(state.identity.peerId, m.key) || "" : "";
     e.privRotate.disabled = !m;
     e.privCopy.disabled = !m;
     if (!e.privStatus.dataset.sticky) {
       e.privStatus.textContent = m?.enabled
-        ? "Private: people need your 5-digit key."
+        ? isLegacyPrivateKey(m.key)
+          ? "Private: legacy 5-digit key required. " +
+            "Rotate for a 10-character key."
+          : "Private: 10-character key required."
         : "Private off: anyone nearby can message you.";
     }
   }
@@ -525,7 +534,8 @@ async function init() {
     e.sheetPrivate.checked = !!state.privateMode?.enabled;
     e.sheetKey.value = "";
     e.sheetKey.placeholder = state.privateMode
-      ? `Keep key ${state.privateMode.key}, or type a new one`
+      ? `Keep key ${normalizePrivateKey(state.privateMode.key) ||
+          state.privateMode.key}, or type a new one`
       : "Leave blank to generate one";
     e.sheetHint.textContent = first
       ? "Nearby people can message you."
@@ -554,7 +564,7 @@ async function init() {
       key: e.sheetPrivate.checked ? e.sheetKey.value : "" });
     if (!check.ok) {
       e.sheetHint.textContent = check.error;
-      (check.error.includes("key") ? e.sheetKey : e.sheetName).focus();
+      (/key/i.test(check.error) ? e.sheetKey : e.sheetName).focus();
       return;
     }
     try {
@@ -729,7 +739,7 @@ async function init() {
         !(state.peerKeys || {})[peerIdOfChat(chatId)]) {
       e.privStatus.dataset.sticky = "1";
       e.privStatus.textContent =
-        `${record.name} is private — enter their 5-digit key ` +
+        `${record.name} is private — enter their key ` +
         "or share code to message them.";
       renderPrivate(); setSettings(true);
       e.peerCode.scrollIntoView?.({ block: "center" });
@@ -866,7 +876,12 @@ async function init() {
   }
 
   async function ensurePrivateKey(rotate = false, chosenKey = null) {
-    const key = chosenKey || generatePrivateKey();
+    // Setting/rotating an own key: new format only, normalised
+    // before PBKDF2/storage/display (legacy keys are peer-only).
+    const key = normalizePrivateKey(chosenKey || generatePrivateKey());
+    if (!isValidPrivateKey(key)) {
+      throw new Error("key must be 10 letters/digits");
+    }
     const salt = randomHex(16);
     const challenge = randomHex(16);
     const verifier = await derivePrivateVerifier(key, salt);
@@ -1219,7 +1234,7 @@ async function init() {
     e.privStatus.dataset.sticky = "1";
     if (!parsed) {
       e.privStatus.textContent =
-        "Not a share code or 5-digit key.";
+        "Not a share code, 10-character key, or legacy 5-digit key.";
       return;
     }
     const target = parsed.peerId || peerIdOfChat(activeChatId);
