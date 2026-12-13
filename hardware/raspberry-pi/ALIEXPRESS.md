@@ -3,6 +3,24 @@
 Labels: `[Raspberry Pi] [AliExpress] [BOM]`
 
 
+## Legit picks update — re-checked 13 Dec 2026 (evening EST)
+
+Fresh search again returned category/aggregator pages, not clean direct
+AliExpress item pages with seller+rating. **No item URL is invented**;
+URLs copied verbatim from search results.
+
+| Part | Verdict | Evidence (verbatim URL) |
+|---|---|---|
+| Pi Zero 2 W/WH board | ❌ **Buy in AU** — AliExpress US$22.30–32.50+ mixed genuine/kit/clone, overpriced. Pi Australia Zero 2 W A$32.75 (WH header version preferred), Core Electronics A$28.50. | https://piaustralia.com.au/products/raspberry-pi-zero-2-w?collection=weather-station |
+| microSD 64GB A2 | ❌ Buy AU retailer — AliExpress cards notorious false capacity (forum report: 64GB card verified as 32GB, ~5 MB/s). | https://forums.raspberrypi.com/viewtopic.php?t=358803 |
+| Heatsink / case+fan kit | ✅ Low risk AliExpress accessory — aluminium heatsink kit US$2.49, 304 sold; eParthub case+heatsink+dual fan US$3.20–27.50. Passive heatsink enough for relay; fan adds noise/power. | https://www.accio.com/plp/raspberry-pi-zero-2-w-aliexpress-price |
+| GPIO header 2×20 | ✅ Low risk (~US$0.34–0.36) but skip by buying Zero 2 **WH** pre-soldered; AU Core Electronics A$1.50. | https://core-electronics.com.au/male-pin-header-2-54mm-2x20.html |
+| Cables (micro-USB power/OTG, USB-C Pi4/5) | ✅ UGREEN/Baseus branded from official store only — UGREEN PD100W 4.9★, 50,000+ sold, ~US$4.95–5.92 real price. Zero needs micro-USB (power) + micro-USB OTG (data), mini-HDMI for debug. | https://www.aliexpress.com/w/wholesale-usb-c-to-usb-c.html |
+| MagSafe ring | ⚠️ Cheap rings are steel plates, not magnet arrays (US$1.59, 5,000+ sold). Buy Baseus/Nillkin/ESR magnet-array, test hold/heat. | https://www.aliexpress.com/w/wholesale-macafe.html |
+| UPS HAT / LiPo | ❌ Buy branded in AU (Waveshare UPS HAT (C) Core Electronics A$39.65, road-only battery shipping). No-name LiPo: no. Check airline rules. | https://core-electronics.com.au/waveshare-ups-hat-for-pi-zero.html |
+| PSU | ⚠️ Official Pi PSU from AU reseller; clone "official" 27W at US$4 not credible. Zero = micro-USB 5V/2.5A; Pi 4 = USB-C 5.1V/3A; Pi 5 = 27W 5.1V/5A, AU plug. | https://www.raspberrypi.com/products/27w-power-supply/ |
+
+
 Date of search: 13 Dec 2026 (EST, as given in task context)
 Method: web search only. URLs below are copied verbatim from search results. No individual AliExpress item URL is invented. Where search only returned a wholesale/category page or an aggregator (Accio), that is stated — seller/rating/price are only given where the snippet actually showed them. Prices on AliExpress/Accio snippets are shown as `$` with no currency stated in the snippet; treat as USD unless marked AUD. Promo/new-shopper prices (e.g. $1.09 cables) are not the normal price.
 

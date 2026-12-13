@@ -217,7 +217,7 @@ class MainActivity : Activity() {
                 ).also { state.passengers.add(it) }
                 if (state.messages.none { it.mid == incoming.mid }) {
                     state.messages.add(ChatMessage(incoming.mid, p.id, incoming.body,
-                        false, incoming.sentAt ?: System.currentTimeMillis(),
+                        false, incoming.ts ?: System.currentTimeMillis(),
                         MessageState.RECEIVED))
                     typingIds.remove(p.id)
                     if (!inThread || selectedId != p.id)

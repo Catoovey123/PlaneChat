@@ -171,7 +171,7 @@ namespace PlaneChat
                 if (_state.Messages.Any(m => m.Mid == incoming.Mid)) return;
                 _state.Messages.Add(new ChatMessage { Mid = incoming.Mid,
                     PassengerId = p.Id, Body = incoming.Body, Mine = false,
-                    SentAt = incoming.SentAt ??
+                    SentAt = incoming.Ts ??
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     State = MessageState.Received });
                 _typingIds.Remove(p.Id);

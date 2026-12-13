@@ -1,0 +1,7 @@
+/home/hatch/workspace/planechat/release-beta/windows/PlaneChat.pdb
+/home/hatch/workspace/planechat/release-beta/windows/D3DCompiler_47_cor3.dll
+/home/hatch/workspace/planechat/release-beta/windows/PenImc_cor3.dll
+/home/hatch/workspace/planechat/release-beta/windows/PresentationNative_cor3.dll
+/home/hatch/workspace/planechat/release-beta/windows/vcruntime140_cor3.dll
+/home/hatch/workspace/planechat/release-beta/windows/wpfgfx_cor3.dll
+/home/hatch/workspace/planechat/release-beta/windows/PlaneChat.exe

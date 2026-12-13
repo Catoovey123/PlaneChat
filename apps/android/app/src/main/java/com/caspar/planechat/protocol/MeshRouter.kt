@@ -134,7 +134,7 @@ class MeshRouter(val myId: String, var myLabel: String,
     }
 
     fun onPacket(linkId: String, raw: ByteArray) {
-        val frame = try { PlaneChatProtocol.decodePacket(raw) }
+        val frame = try { PlaneChatProtocol.decodeFrame(raw) }
                     catch (e: IllegalArgumentException) { return }
         val link = synchronized(lock) { links[linkId] } ?: return
         when (frame.type) {

@@ -3,6 +3,25 @@
 Labels: `[ESP32] [AliExpress] [BOM]`
 
 
+## Legit picks update — re-checked 13 Dec 2026 (evening EST)
+
+Fresh search again returned almost no direct AliExpress `/item/` pages —
+mostly wholesale/category pages and trackers (ChartBuy). **No direct item
+URL below is invented**; tracker/category URLs are copied verbatim from
+search results. Verify seller, variant, Choice badge, shipping to AU and
+total at checkout before paying. `$1.09` = new-shopper teaser, not real price.
+
+| Part | Verdict | Evidence (verbatim URL) |
+|---|---|---|
+| ESP32 DevKit Type-C CP2102 38-pin | ✅ **Legit pick: Stone's Store** — 98.0% positive, Choice, item 4.86★, 4,092+ sold, US$6.40 (90-day avg US$6.78, data 2026-12-02). Select Type-C variant; 38-pin board may be longer than case rails — measure. Cheaper alt AITEXM ROBOT Choice Store 95.3%, 4.73★, 2,527+ sold, US$2.23 — price suspiciously low, likely variant/teaser; verify before trusting. | https://www.chartbuy.com/products/esp32-development-board-type-c-micro-usb-cp2102-wifi-bluetoo-1005012308410901-12000058017559660 and https://www.chartbuy.com/products/esp32-development-board-type-c-micro-usb-cp2102-wifi-bluetoo-1005006176546785-12000036144267232 |
+| USB-C data cable | ✅ **Legit pick: UGREEN PD100W USB-C to USB-C** — 4.9★, 50,000–60K+ sold, real price ~US$4.95–5.92 (not $1.09 teaser), claims high-speed data. Buy only from UGREEN official store; counterfeits exist. Baseus equivalent also fine from official store. | https://www.aliexpress.com/w/wholesale-usb-c-to-usb-c.html |
+| TP4056 Type-C + protection | ✅ Commodity, low risk — listings 4.8–4.9★, 700–1,000+ sold; Stone's Store via tracker US$0.87. Must select **Type-C + protection (2-in-1)** variant; pair with MT3608 boost set to 5.0 V. | https://www.aliexpress.com/w/wholesale-tp4056-battery-charger-module.html |
+| IP5306 charger+boost module | ⚠️ No verified legit module listing found — search returns bare IP5306 ICs (315 sold, 4.8★) and generic 5V2A integrated boards (9K+ sold, 4.8★, chip unconfirmed). Don't buy the bare IC by mistake. Risks: low-load auto-shutoff vs relay idle draw; ~2.1 A charge = too fast for 1,000 mAh cell. TP4056+MT3608 is the safer documented route. | https://www.aliexpress.com/w/wholesale-soc-%28system-on-a-chip%29.html |
+| MagSafe ring 56/46 mm | ⚠️ No verified true-magnet ring found. Cheap listings (US$1.59, 5,000+ sold) are **steel plate rings**, ~0.4–0.55 mm, weaker hold, loose in 1.2 mm pocket (glue/shim, test hold). For a real magnet-array ring buy Baseus/Nillkin/ESR branded. Steel ring near Qi coil: watch heating. | https://www.aliexpress.com/w/wholesale-macafe.html |
+| Qi receiver 5V/1A, coil ≤48 mm | ❌ No legit verified AliExpress pick — listings may be non-Qi TX/RX inductive pairs that won't negotiate with a MagSafe/Qi puck; wattage claims exaggerated, assume 5V/≤1A. Safer AU: DFRobot DFR0362 5V/1A, 43 mm coil, A$12.56 Core Electronics (confirm RX works standalone on Qi puck). | https://core-electronics.com.au/wireless-charging-module-5v-1a.html |
+| LiPo 3.7V 1,000–2,000 mAh protected JST-PH | ❌ **Buy in AU, not AliExpress** — capacity/protection unverifiable, loose-cell air freight to AU restricted/refused/slow, no returns. AU pick: Core Electronics 3.7V 1100mAh protected JST-PH A$8.65 inc GST, road transport only. Check dimensions vs case bay (603048 6×30×48 fits; 103450 10×34×50 likely too thick/wide) and JST polarity with a multimeter. | https://core-electronics.com.au/polymer-lithium-ion-battery-1000mah-38458.html |
+
+
 Source BOM: `~/workspace/planechat/hardware/esp32/BOM-detailed.md`
 Method: `browser.search` only. **Important limitation:** search almost never
 returned individual AliExpress item pages — it returned AliExpress wholesale/

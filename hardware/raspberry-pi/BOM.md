@@ -3,6 +3,8 @@
 Labels: `[Raspberry Pi]` `[Relay]` `[Pi Zero]` `[MagSafe]` `[Plain]` `[PC]`
 
 Firmware: [`relay/`](relay/README.md) (BlueZ Python + systemd).
+
+> AliExpress legit picks (13 Dec 2026): accessories only (heatsink/header/cables); Pi, microSD, PSU, LiPo/UPS buy in AU — see [`ALIEXPRESS.md`](ALIEXPRESS.md).
 Cases: [`cases/zero-magsafe/`](cases/zero-magsafe/README.md),
 [`cases/zero-plain/`](cases/zero-plain/README.md),
 [`cases/pc/`](cases/pc/README.md).

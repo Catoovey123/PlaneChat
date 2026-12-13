@@ -276,7 +276,7 @@ namespace PlaneChat.Protocol
                 ["kind"] = welcome ? "welcome" : "hello", ["v"] = Version,
                 ["peerId"] = peerId, ["name"] = Trunc(name ?? "Passenger", 64),
                 ["app"] = AppTag, ["maxFrame"] = ClampFrameBytes(maxFrame),
-                ["caps"] = new JsonArray(Caps) };
+                ["caps"] = new JsonArray(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(Caps, c => (JsonNode)JsonValue.Create(c)))) };
             if (priv != null && priv.Required) env["private"] = PrivateJson(priv);
             if (directory != null && directory.Count > 0)
             {

@@ -3,6 +3,8 @@
 Labels: `[ESP32]` `[Relay]` `[MagSafe]` `[Plain]` `[MacBook]` `[USB-C]` `[Qi]` `[Battery]`
 
 Firmware: [`relay/`](relay/README.md). Cases:
+
+> AliExpress legit picks (13 Dec 2026): ESP32 = Stone's Store, cable = UGREEN official, TP4056 ok; Qi/LiPo buy in AU — see [`ALIEXPRESS.md`](ALIEXPRESS.md).
 [`cases/magsafe/`](cases/magsafe/README.md),
 [`cases/plain/`](cases/plain/README.md),
 [`cases/macbook-pro-2020-shell/`](cases/macbook-pro-2020-shell/README.md).
