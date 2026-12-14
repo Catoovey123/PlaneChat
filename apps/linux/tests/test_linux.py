@@ -18,6 +18,7 @@ from planechat_linux.core import CentralSession, PeripheralHost  # noqa: E402
 from planechat_linux.model import (AppState, ProfileError,  # noqa: E402
                                    last_seen_label, unread_badge_label)
 from planechat_linux.selftest import make_pair, run_self_test  # noqa: E402
+from planechat_linux.app import ease_out_cubic  # noqa: E402
 from planechat_linux.store import EncryptedStore  # noqa: E402
 
 
@@ -267,3 +268,14 @@ class GuiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MotionTests(unittest.TestCase):
+    def test_ease_out_cubic_endpoints_and_monotonic(self):
+        self.assertEqual(ease_out_cubic(0), 0)
+        self.assertEqual(ease_out_cubic(1), 1)
+        self.assertEqual(ease_out_cubic(-1), 0)   # clamped
+        self.assertEqual(ease_out_cubic(2), 1)    # clamped
+        vals = [ease_out_cubic(i / 10) for i in range(11)]
+        self.assertEqual(vals, sorted(vals))
+        self.assertGreater(ease_out_cubic(0.5), 0.5)  # fast start

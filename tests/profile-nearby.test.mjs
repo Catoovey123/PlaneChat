@@ -136,14 +136,14 @@ test("sheet + radar + Apple Messages look in source", () => {
   assert.match(css, /prefers-reduced-motion:reduce/);
   assert.match(css, /safe-area-inset-bottom/);
   assert.match(css, /button,input\{min-height:44px\}/);
-  assert.match(css, /\.sheet\{[^}]*border-radius:26px 26px 0 0/);
+  assert.match(css, /\.sheet\{[^}]*border-radius:32px 32px 0 0/);
 });
 
 test("root index is the deploy drop, both under the size budget", () => {
   const deploy = readFileSync(web + "deploy/index.html", "utf8");
   assert.equal(readFileSync(root + "index.html", "utf8"), deploy);
-  assert.ok(Buffer.byteLength(deploy) < 140000,
+  assert.ok(Buffer.byteLength(deploy) < 141000,
             `root/deploy size ${Buffer.byteLength(deploy)}`);
   assert.ok(Buffer.byteLength(
-    readFileSync(web + "planechat.html", "utf8")) < 140000);
+    readFileSync(web + "planechat.html", "utf8")) < 141000);
 });

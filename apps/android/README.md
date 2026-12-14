@@ -54,7 +54,8 @@ once (onboarding/key dialogs — Settings stores only a verifier).
 - **Look:** Apple Messages vibe — iMessage blue/grey rounded
   bubbles, Liquid Glass sheets/segmented chrome, minimal chrome,
   Apple spacing/colours, SF-like type via the system sans (SF itself
-  cannot be bundled).
+  cannot be bundled). Motion: springy overshoot sheet/nearby entrances,
+  pulsing typing dots, smooth-scroll to the latest message.
 - **Discovery:** passengers appear only when they announce nearby.
   No sample people or chats; first run is an empty state. Runtime
   permissions (scan/advertise/connect on Android 12+, location on

@@ -16,7 +16,9 @@ Raspberry Pi relay. Protocol logic is shared, not reimplemented:
 `shared/protocol.py` (`RelayCore`, private gate, framing) is reused
 directly and bundled into the build.
 
-Quality of life: unread badge + bold unread rows, search with clear
+Motion: eased (ease-out) wheel + middle/right-drag scrolling in the
+chat list and thread, and a Liquid Glass-style eased fade-in on
+sheets (Tk has no backdrop blur/spring physics). Quality of life: unread badge + bold unread rows, search with clear
 button and a no-results state, persistent Bluetooth/relay status in
 the sidebar, recent peers with last-seen in Nearby, Retry button for
 queued messages, copy-share-code in onboarding/key dialogs, and

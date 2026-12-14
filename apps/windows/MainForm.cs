@@ -386,6 +386,7 @@ namespace PlaneChat
             _nearbyFlow = new FlowLayoutPanel { Dock = DockStyle.Fill,
                 AutoScroll = true, WrapContents = true,
                 Padding = new Padding(16), BackColor = UiDraw.Bg };
+            UiDraw.SmoothWheel(_nearbyFlow);
             panel.Controls.Add(_nearbyFlow);
             panel.Controls.Add(_radar);
             panel.Controls.Add(_nearbyHint);
@@ -462,6 +463,7 @@ namespace PlaneChat
                 AutoScroll = true, FlowDirection = FlowDirection.TopDown,
                 WrapContents = false, Padding = new Padding(16),
                 BackColor = UiDraw.Bg };
+            UiDraw.SmoothWheel(_thread);
             var bar = new Panel { Dock = DockStyle.Bottom, Height = 60,
                 BackColor = UiDraw.Bg, Padding = new Padding(12, 10, 12, 10) };
             _composer = new TextBox { Dock = DockStyle.Fill,

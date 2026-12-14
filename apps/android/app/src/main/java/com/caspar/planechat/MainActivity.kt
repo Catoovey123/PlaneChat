@@ -1319,7 +1319,7 @@ class MainActivity : Activity() {
                 }.start()
         }
         scroll.addView(bubbles)
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        scroll.post { scroll.smoothScrollTo(0, scroll.getChildAt(0)?.bottom ?: 0) }
         content.addView(scroll)
 
         content.addView(View(this).apply {

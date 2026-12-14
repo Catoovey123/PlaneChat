@@ -68,6 +68,34 @@ namespace PlaneChat
             form.Shown += (s, e) => timer.Start();
         }
 
+        // Eased mouse-wheel scrolling for the thread/nearby panels
+        // (Messages feel; WinForms AutoScroll jumps a page at a time).
+        // Wheel notches accumulate into a target the timer eases to.
+        public static void SmoothWheel(ScrollableControl panel)
+        {
+            int targetY = -1;
+            var timer = new Timer { Interval = 16 };
+            timer.Tick += (s, e) =>
+            {
+                int cur = -panel.AutoScrollPosition.Y;
+                int delta = targetY - cur;
+                if (Math.Abs(delta) <= 2)
+                {
+                    panel.AutoScrollPosition = new Point(0, targetY);
+                    timer.Stop(); return;
+                }
+                panel.AutoScrollPosition =
+                    new Point(0, cur + (int)Math.Round(delta * 0.35));
+            };
+            panel.MouseWheel += (s, e) =>
+            {
+                if (!timer.Enabled) targetY = -panel.AutoScrollPosition.Y;
+                targetY = Math.Max(0, targetY - Math.Sign(e.Delta) * 72);
+                timer.Start();
+            };
+            panel.Disposed += (s, e) => timer.Dispose();
+        }
+
         public static GraphicsPath Rounded(Rectangle r, int radius)
         {
             int d = radius * 2;

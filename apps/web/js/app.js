@@ -358,6 +358,7 @@ async function init() {
   let epoch = 0;
   const logLines = [];
 
+  const coarse = () => matchMedia("(pointer:coarse)").matches;
   const msgsFor = (id) => (state.messages[id] ||= []);
   const liveChatId = () =>
     bleState.peer ? chatIdFor(bleState.peer.peerId) : null;
@@ -438,6 +439,7 @@ async function init() {
     e.relayConnect.textContent = bleState.peer?.hardwareRelay &&
         bleState.connected
       ? "Connected to relay" : "Connect to relay";
+    e.guideConnect.disabled = e.relayConnect.disabled;
     e.relayDisconnect.disabled =
       !(bleState.peer?.hardwareRelay &&
         (bleState.connected || bleState.status === "reconnecting"));
@@ -519,14 +521,20 @@ async function init() {
     document.body.classList.toggle("settings", open);
     e.profileBtn.setAttribute("aria-expanded", String(open));
   }
+  let renderedChatId = null;
   function renderChat() {
     const record = peerRecord(activeChatId);
+    const m = e.messages, keepScroll = m.scrollTop;
+    const nearBottom = m.scrollHeight - keepScroll - m.clientHeight < 90;
     if (!record) {
       e.chatTitle.textContent = "Messages";
       e.chatMeta.textContent = "";
       e.threadAvatar.textContent = "P";
       e.input.disabled = true;
       e.send.disabled = true;
+      for (const b of [e.mic, e.attach, e.camera, e.airdrop])
+        b.disabled = true;
+      renderedChatId = null;
       e.messages.innerHTML =
         `<p class="muted empty">Tap compose or your avatar, ` +
         `find a nearby person, and tap them to message.</p>`;
@@ -544,13 +552,17 @@ async function init() {
     if (record.private) {
       e.chatMeta.textContent += " · private (key required)";
     }
-    e.messages.innerHTML = renderMessages(msgsFor(activeChatId));
-    e.messages.scrollTop = e.messages.scrollHeight;
+    m.innerHTML = renderMessages(msgsFor(activeChatId));
+    m.scrollTop = renderedChatId !== activeChatId || nearBottom
+      ? m.scrollHeight : keepScroll;
+    renderedChatId = activeChatId;
     // Private people stay gated: no composing until their key is saved.
     const locked = !!record.private &&
       !(state.peerKeys || {})[peerIdOfChat(activeChatId)];
     e.input.disabled = locked;
     e.send.disabled = locked;
+    for (const b of [e.mic, e.attach, e.camera, e.airdrop])
+      b.disabled = locked;
     e.input.placeholder = locked
       ? "Private — enter their key in Settings" : "Message";
     syncComposer();
@@ -661,8 +673,8 @@ async function init() {
     if (!e.guideStatus) return;
     const ready = bleState?.status === "ready" &&
       bleState.peer?.hardwareRelay;
-    if (ready && !guide.done.connect) {
-      guide.done.connect = true; saveGuide();
+    if (ready && (!guide.done.connect || guide.skipped)) {
+      guide.done.connect = true; guide.skipped = false; saveGuide();
       if (!e.guideStep.hidden) renderGuide();
     }
     e.guideStatus.textContent = ready
@@ -727,6 +739,7 @@ async function init() {
   function closeProfile() {
     if (sheetFirst) return; // onboarding: finish via Skip/Done
     sheetFirst = false;
+    e.profileBtn.focus();
     e.sheet.classList.remove("open");
     setTimeout(() => { e.sheet.hidden = true; }, 180);
   }
@@ -910,8 +923,8 @@ async function init() {
         "or share code to message them.";
       renderPrivate(); setSettings(true);
       e.peerCode.scrollIntoView?.({ block: "center" });
-      e.peerCode.focus();
-    } else e.input.focus();
+      if (!coarse()) e.peerCode.focus();
+    } else if (!coarse()) e.input.focus();
   }
 
   function upsertPeer({ peerId, name, deviceName, identified, relay,
@@ -1175,7 +1188,17 @@ async function init() {
     e.attachMenu.hidden = !open;
     e.attach.setAttribute("aria-expanded", String(open));
   });
-  const pickFile = (input) => { e.attachMenu.hidden = true; input.click(); };
+  const closeAttach = () => { e.attachMenu.hidden = true;
+    e.attach.setAttribute("aria-expanded", "false"); };
+  const pickFile = (input) => { closeAttach(); input.click(); };
+  on(document,"pointerdown", (ev) => {
+    if (!e.attachMenu.hidden &&
+        !ev.target.closest("#attachMenu,#attachBtn")) closeAttach();
+    if (document.body.classList.contains("settings") && e.sheet.hidden &&
+        e.bluefy.hidden &&
+        !ev.target.closest(".settings-only,#profileBtn,#composeBtn"))
+      setSettings(false);
+  });
   on(e.attachPhoto,"click", () => pickFile(e.attachInput));
   on(e.attachCamera,"click", () => pickFile(e.cameraInput));
   on(e.camera,"click", () => pickFile(e.cameraInput));
@@ -1262,7 +1285,7 @@ async function init() {
     setSettings(!document.body.classList.contains("settings")));
   on(e.compose,"click", () => { setSettings(true);
     e.radar.scrollIntoView?.({ block: "center" }); });
-  on(e.settingsDone,"click", () => setSettings(false));
+  on(e.settingsDone,"click", () => { setSettings(false); e.profileBtn.focus(); });
   on(e.back,"click", () => {
     document.body.classList.remove("thread-open"); renderChatList();
   });
@@ -1320,23 +1343,42 @@ async function init() {
   });
   // List swipe: left reveals Mute/Delete, right toggles unread.
   // Edit-mode tap deletes the conversation (peer stays Nearby).
-  let swipe = null;
+  let swipe = null, suppressClick = 0;
   on(e.chatList,"pointerdown", (ev) => {
-    swipe = { x: ev.clientX, row: ev.target.closest(".crow") };
+    swipe = { x: ev.clientX, y: ev.clientY,
+              row: ev.target.closest(".crow") };
   });
-  on(e.chatList,"pointerup", (ev) => {
+  on(e.chatList,"pointermove", (ev) => {
     if (!swipe?.row) return;
-    const dx = ev.clientX - swipe.x, row = swipe.row;
-    swipe = null;
-    if (dx < -48) row.classList.add("swiped");
-    else if (dx > 48) {
+    const dx = ev.clientX - swipe.x;
+    if (Math.abs(dx) < 8 || Math.abs(ev.clientY - swipe.y) > Math.abs(dx))
+      return;
+    const main = swipe.row.querySelector(".crow-main");
+    main.classList.add("dragging");
+    const base = swipe.row.classList.contains("swiped") ? -164 : 0;
+    main.style.transform =
+      `translateX(${Math.max(-164, Math.min(72, base + dx))}px)`;
+  });
+  const endSwipe = (ev) => {
+    if (!swipe?.row) return;
+    const dx = ev.clientX - swipe.x, dy = ev.clientY - swipe.y;
+    const row = swipe.row; swipe = null;
+    const main = row.querySelector(".crow-main");
+    main.classList.remove("dragging"); main.style.transform = "";
+    if (Math.abs(dy) > Math.abs(dx) || Math.abs(dx) < 48) return;
+    suppressClick = Date.now() + 350;
+    if (dx < -48) { row.classList.add("swiped"); buzz(HAPTIC.tap); }
+    else {
       row.classList.remove("swiped");
       const rec = peerRecord(row.dataset.row);
-      if (rec) { rec.unread = rec.unread ? 0 : 1;
+      if (rec) { rec.unread = rec.unread ? 0 : 1; buzz(HAPTIC.tap);
         renderChatList(); persistSoon(); }
     }
-  });
+  };
+  on(e.chatList,"pointerup", endSwipe);
+  on(e.chatList,"pointercancel", endSwipe);
   on(e.chatList,"click", (ev) => {
+    if (Date.now() < suppressClick) return;
     const del = ev.target.closest("[data-del]");
     const mute = ev.target.closest("[data-mute]");
     const open = ev.target.closest("[data-open]");
@@ -1364,18 +1406,32 @@ async function init() {
     }
   });
   // Thread swipe-left reveals per-message times (Messages-style).
-  let tx = null;
-  on(e.messages,"pointerdown", (ev) => { tx = ev.clientX; });
+  let tx = null, revealTimer = null;
+  const chatPanel = document.querySelector(".chat");
+  on(e.messages,"pointerdown", (ev) => { tx = ev.clientX;
+    clearTimeout(revealTimer); });
   on(e.messages,"pointermove", (ev) => {
-    if (tx !== null && tx - ev.clientX > 24) {
+    if (tx === null) return;
+    if (tx < 28 && ev.clientX > tx) { // edge swipe-back drag
+      chatPanel.style.transition = "none";
+      chatPanel.style.transform =
+        `translateX(${Math.max(0, ev.clientX - tx)}px)`; }
+    else if (tx - ev.clientX > 24)
       e.messages.classList.add("reveal");
-    }
   });
-  const unreveal = () => { tx = null;
-    setTimeout(() => e.messages.classList.remove("reveal"), 1200); };
+  const unreveal = (ev) => {
+    const back = tx !== null && tx < 28 && ev.clientX - tx > 80 &&
+      innerWidth < 760;
+    tx = null; chatPanel.style.transform = "";
+    chatPanel.style.transition = "";
+    if (back) { document.body.classList.remove("thread-open");
+      renderChatList(); }
+    revealTimer = setTimeout(() =>
+      e.messages.classList.remove("reveal"), 1200);
+  };
   on(e.messages,"pointerup", unreveal);
   on(e.messages,"pointercancel", unreveal);
-  on(e.editProfile,"click", () => openProfile(false));
+  on(e.editProfile,"click", () => { setSettings(false); openProfile(false); });
   on(e.onboardPair,"click", () => e.pair.click());
   on(e.onboardDone,"click", () => { sheetFirst = false; closeProfile(); });
   on(e.relayGuideBtn,"click", () => { setSettings(false); showGuide("settings"); });
@@ -1390,6 +1446,7 @@ async function init() {
   });
   for (const b of document.querySelectorAll("[data-guide-device]"))
     on(b,"click", () => {
+      if (guide.device !== b.dataset.guideDevice) guide.done.install = false;
       guide.device = b.dataset.guideDevice;
       guide.done.choose = true; saveGuide(); renderGuide();
     });
@@ -1422,6 +1479,16 @@ async function init() {
     if (ev.target === e.sheet) closeProfile();
   });
   on(document,"keydown", (ev) => {
+    if (ev.key === "Tab" && (!e.sheet.hidden || !e.bluefy.hidden)) {
+      const f = [...(e.bluefy.hidden ? e.sheet : e.bluefy)
+        .querySelectorAll("button,input,a")]
+        .filter((x) => !x.disabled && x.getClientRects().length);
+      const a = document.activeElement;
+      if (f.length && (ev.shiftKey ? a === f[0]
+          : a === f.at(-1) || !f.includes(a))) {
+        ev.preventDefault(); (ev.shiftKey ? f.at(-1) : f[0]).focus();
+      }
+    }
     const action = shortcutAction(ev, {
       bluefyOpen: !e.bluefy.hidden,
       sheetOpen: !e.sheet.hidden,
@@ -1438,11 +1505,12 @@ async function init() {
       document.body.classList.remove("thread-open");
       e.search.focus(); e.search.select();
     } else if (action === "close-bluefy") closeBluefy();
-    else if (action === "close-sheet") closeProfile();
-    else if (action === "close-attach") {
-      e.attachMenu.hidden = true;
-      e.attach.setAttribute("aria-expanded", "false");
-    } else if (action === "close-settings") setSettings(false);
+    else if (action === "close-sheet") {
+      if (!e.guideWarn.hidden) { e.guideWarn.hidden = true;
+        e.guideActions.hidden = false; e.guideSkip.focus(); }
+      else closeProfile();
+    }
+    else if (action === "close-attach") { closeAttach(); e.attach.focus(); } else if (action === "close-settings") setSettings(false);
     else if (action === "back") {
       document.body.classList.remove("thread-open");
       renderChatList();
@@ -1556,6 +1624,11 @@ async function init() {
     openProfile(true);
   });
 
+  const fitViewport = () => visualViewport && // keyboard vs dvh on iOS
+    document.documentElement.style.setProperty(
+      "--app-h", `${visualViewport.height}px`);
+  visualViewport?.addEventListener("resize", fitViewport);
+  fitViewport();
   const flushSave = () => {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; persist(); }
   };

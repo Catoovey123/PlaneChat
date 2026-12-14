@@ -61,6 +61,7 @@ is also provided for browsers that support Web Bluetooth.
 | macOS | SwiftUI and CoreBluetooth | Direct device-to-device communication; AirDrop media handoff |
 | Android | Kotlin | Direct phone-to-phone communication; Nearby Share media handoff |
 | Windows | C# and WinForms | Direct device-to-device communication; Windows sharing media handoff |
+| Linux | Python/Tkinter + BlueZ | Direct device-to-device communication |
 | Web | HTML, CSS, and JavaScript | Web Bluetooth central; connects to a native app or optional ESP32 relay |
 
 Native applications do not require additional hardware. The web version

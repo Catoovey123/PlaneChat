@@ -29,6 +29,76 @@ FONT_BIG = ("DejaVu Sans", 20, "bold")
 FONT_SMALL = ("DejaVu Sans", 9)
 
 
+def ease_out_cubic(t: float) -> float:
+    """Messages-style settle: fast start, soft landing. t in [0, 1]."""
+    t = min(1.0, max(0.0, t))
+    return 1.0 - (1.0 - t) ** 3
+
+
+def glass_fade_in(win, steps=12, interval_ms=16):
+    """Liquid Glass sheet entrance approximation for Tk (no backdrop
+    blur in Tk): fade the toplevel in with an eased alpha ramp.
+    No-op where the window manager ignores -alpha."""
+    try:
+        win.attributes("-alpha", 0.0)
+    except Exception:
+        return
+    def tick(step=1):
+        try:
+            win.attributes("-alpha", ease_out_cubic(step / steps))
+        except Exception:
+            return
+        if step < steps:
+            win.after(interval_ms, tick, step + 1)
+    win.after(interval_ms, tick)
+
+
+def bind_smooth_scroll(widget):
+    """Eased wheel scrolling + drag-to-scroll gesture for a Tk
+    Text/Listbox (Messages feel; Tk scrolls in coarse jumps natively).
+    Animates yview in small eased steps toward the wheel target."""
+    state = {"target": None, "job": None, "drag_y": None}
+    def animate():
+        state["job"] = None
+        if state["target"] is None:
+            return
+        top = widget.yview()[0]
+        delta = state["target"] - top
+        if abs(delta) < 0.002:
+            widget.yview_moveto(state["target"]); state["target"] = None; return
+        widget.yview_moveto(top + delta * 0.35)  # ease-out approach
+        state["job"] = widget.after(16, animate)
+    def queue(fraction_delta):
+        base = state["target"] if state["target"] is not None else widget.yview()[0]
+        state["target"] = min(1.0, max(0.0, base + fraction_delta))
+        if state["job"] is None:
+            animate()
+    def wheel(event):
+        delta = getattr(event, "delta", 0)
+        if delta:  # Windows/macOS-style wheel units
+            queue(-0.06 if delta > 0 else 0.06)
+        elif getattr(event, "num", None) == 4:  # X11 wheel up
+            queue(-0.06)
+        elif getattr(event, "num", None) == 5:  # X11 wheel down
+            queue(0.06)
+        return "break"
+    widget.bind("<MouseWheel>", wheel)
+    widget.bind("<Button-4>", wheel)
+    widget.bind("<Button-5>", wheel)
+    # Drag gesture: middle/right-drag pans the thread like a swipe,
+    # leaving left-drag for text selection / list picking.
+    def drag_start(event):
+        state["drag_y"] = event.y; return "break"
+    def drag_move(event):
+        if state["drag_y"] is not None:
+            queue((state["drag_y"] - event.y) / 600.0)
+            state["drag_y"] = event.y
+        return "break"
+    for btn in ("2", "3"):
+        widget.bind(f"<ButtonPress-{btn}>", drag_start)
+        widget.bind(f"<B{btn}-Motion>", drag_move)
+
+
 def _time_label(ts_ms) -> str:
     try:
         return time.strftime("%I:%M %p", time.localtime(ts_ms / 1000))
@@ -237,6 +307,7 @@ class PlaneChatApp:
                                     selectbackground="#D6E4F7")
         self.chat_list.pack(fill="both", expand=True, padx=6)
         self.chat_list.bind("<<ListboxSelect>>", self._on_pick_chat)
+        bind_smooth_scroll(self.chat_list)
         self._list_peer_ids: list[str] = []
         # Persistent connection status (Bluetooth + relay), so it is
         # visible without opening Nearby/Settings.
@@ -258,6 +329,7 @@ class PlaneChatApp:
                               wrap="word", state="disabled",
                               padx=18, pady=10)
         self.thread.pack(fill="both", expand=True)
+        bind_smooth_scroll(self.thread)
         self.thread.tag_configure("mine", justify="right",
                                   foreground="#FFFFFF",
                                   background=BLUE, spacing3=6,
@@ -546,6 +618,7 @@ class PlaneChatApp:
     # -- onboarding ---------------------------------------------------------
     def show_onboarding(self):
         win = tk.Toplevel(self.root)
+        glass_fade_in(win)
         win.title("Welcome to PlaneChat")
         win.geometry("420x520")
         win.transient(self.root)
@@ -637,6 +710,7 @@ class PlaneChatApp:
     # -- Nearby -------------------------------------------------------------
     def show_nearby(self):
         win = tk.Toplevel(self.root)
+        glass_fade_in(win)
         win.title("Nearby")
         win.geometry("420x480")
         win.transient(self.root)
@@ -715,6 +789,7 @@ class PlaneChatApp:
     # -- Settings -------------------------------------------------------------
     def show_settings(self):
         win = tk.Toplevel(self.root)
+        glass_fade_in(win)
         win.title("Settings")
         win.geometry("460x620")
         win.transient(self.root)
@@ -842,6 +917,7 @@ class PlaneChatApp:
         self._after_private_change()
         code = self.state.share_code(key)
         win = tk.Toplevel(parent)
+        glass_fade_in(win)
         win.title("Private key")
         win.transient(parent)
         tk.Label(win, font=FONT, justify="center", wraplength=380,
@@ -859,6 +935,7 @@ class PlaneChatApp:
         """Optional ESP32/Pi setup checklist. Skip/Close leaves at
         once with no warning (see RELAY_GUIDE_STAGES note)."""
         win = tk.Toplevel(parent or self.root)
+        glass_fade_in(win)
         win.title("Relay setup")
         win.geometry("480x660")
         win.transient(parent or self.root)

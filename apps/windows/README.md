@@ -56,7 +56,9 @@ Settings, Ctrl+R retry, Esc clears search/goes back).
 - **Look:** Apple Messages vibe — iMessage blue/grey rounded
   bubbles, Liquid Glass-style sheets/segmented chrome (WinForms has
   no real backdrop blur), minimal chrome, Apple spacing/colours,
-  SF-like type via Segoe UI (SF itself cannot be bundled).
+  SF-like type via Segoe UI (SF itself cannot be bundled). Motion:
+  eased glass fade-in sheets and eased mouse-wheel scrolling in the
+  thread and Nearby panels.
 - **Discovery:** passengers appear only when they announce nearby.
   There are no sample people or chats; first run is an empty state.
 - **Outbox:** messages with nobody in range to carry them wait in the
