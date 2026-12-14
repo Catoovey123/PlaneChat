@@ -151,34 +151,50 @@ def emit(title, parts):
         write_stl(mesh, name, title)
 
 
-TITLE = 'PlaneChat Pi PC case'
-W, L, R, WALL, FLOOR, CAV, LID_T = 104.0, 74.0, 6.0, 2.8, 2.5, 30.0, 2.4
+TITLE = 'PlaneChat Pi PC case (USB-C mains + battery/UPS bay)'
+W, L, R, WALL, FLOOR, CAV, LID_T = 104.0, 74.0, 6.0, 2.8, 2.5, 38.0, 2.4
 # Pi 4 / Pi 5: 85 x 56mm. USB-A + Ethernet on +X edge; USB-C + HDMI(s) on -Y
 # (front) edge; GPIO along +Y edge; microSD under board (slot in -X edge).
+# Merged design: USB-C mains power AND an optional battery/UPS bay under the
+# raised board (shelf 12mm), slide-switch slot in the -X wall. Pi 4/5 fit and
+# port positions are unchanged apart from the raised shelf / deeper cavity.
 FAN_CX, FAN_CY = 8.0, 0.0   # 40mm fan centre on lid, over the SoC area approx.
+SHELF = 12.0  # board shelf height above floor; battery/UPS bay below board
+
+def battery_bay(m):
+    for y in (-27, 25):                        # bay side walls under board edges
+        m.box(-40, y, FLOOR, 78, 2, 10)
+    m.box(36, -25, FLOOR, 2, 50, 10)           # +X end stop (USB/Ethernet end)
+    m.box(-40, -25, FLOOR, 2, 50, 10)          # -X end stop (charger/UPS pocket)
+    for y in (-25, 10):                        # charger/cell divider stubs (wiring gap)
+        m.box(-27, y, FLOOR, 2, 15, 6)
+    for y in (13, 23):                         # switch pocket rails inside -X wall
+        m.box(-W/2+WALL, y, FLOOR, 6, 2, 7)
 
 def shell():
     m = Mesh()
     m.prism(rrect(W, L, R, nx=35, ny=25), 0, FLOOR)
+    m.wall(W, L, R, WALL, FLOOR, FLOOR+11,
+           gaps=[gap_left(18, 4, W)])                       # battery band: switch slot
     ports = [gap_right(0, 26, W),                 # USB-A x2 + Ethernet bank
-             gap_bottom(-30, 9, L),               # USB-C power
+             gap_bottom(-30, 9, L),               # USB-C power (mains / charging)
              gap_bottom(-8, 13, L),               # HDMI port(s) (micro on 4/5)
              gap_bottom(16, 8, L),                # audio (Pi 4) / spare (Pi 5)
              gap_left(-14, 9, W)]                 # microSD access
-    m.wall(W, L, R, WALL, FLOOR, FLOOR+17, gaps=ports)       # lower band: ports
+    m.wall(W, L, R, WALL, FLOOR+11, FLOOR+28, gaps=ports)    # port band (raised board)
     vents = [gap_left(y, 3, W) for y in (-24, -12, 0, 12, 24)] + \
             [gap_right(y, 3, W) for y in (-24, 24)] + \
             [gap_top(x, 3, L) for x in (-36, -24, -12, 0, 12, 24, 36)]
-    m.wall(W, L, R, WALL, FLOOR+17, FLOOR+25, gaps=vents)    # vent band: side slots
-    m.wall(W, L, R, WALL, FLOOR+25, FLOOR+CAV)               # top rim (lid seat)
+    m.wall(W, L, R, WALL, FLOOR+28, FLOOR+36, gaps=vents)    # vent band: side slots
+    m.wall(W, L, R, WALL, FLOOR+36, FLOOR+CAV)               # top rim (lid seat)
+    battery_bay(m)
     for hx in (-39, 19):                                     # Pi 4/5 holes: 58 x 49mm
         for hy in (-24.5, 24.5):
-            m.boss(hx, hy, FLOOR, 4.0, r_out=3.6, r_in=1.4)
+            m.boss(hx, hy, FLOOR, SHELF, r_out=3.6, r_in=1.4)
     for sx in (-W/2+7, W/2-7):                               # lid screw posts (corners)
         for sy in (-L/2+7, L/2-7):
             m.boss(sx, sy, FLOOR, CAV-2, r_out=4.2, r_in=1.5)
-    m.box(-44, 26, FLOOR, 88, 2, 6)                          # GPIO-side cable guide wall
-    m.box(-44, -34, FLOOR, 2, 20, 6)                         # front cable-tie post wall
+    m.box(-44, 30, FLOOR, 88, 2, 18)                         # GPIO-side cable guide wall
     for sx in (-W/2+12, W/2-12):                             # feet
         for sy in (-L/2+12, L/2-12):
             m.prism(circle(sx, sy, 6, seg=28), -3.0, 0)

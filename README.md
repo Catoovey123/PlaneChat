@@ -462,7 +462,8 @@ PlaneChat app that can relay web traffic. Full index:
 
 1. Flash the firmware in
    [`hardware/esp32/relay/`](hardware/esp32/relay/README.md).
-2. Power the ESP32 (USB-C, MagSafe/Qi puck, or battery — see below).
+2. Power the ESP32 from its internal battery (merged battery + USB-C
+   design; charge and flash over USB-C — see below).
 3. Open PlaneChat in Bluefy, Chrome, or Edge.
 4. Select **Settings → Bluetooth relay → Connect to relay** (or
    **Find nearby PlaneChat app**).
@@ -470,28 +471,31 @@ PlaneChat app that can relay web traffic. Full index:
 
 | ESP32 case | Folder | Power versions |
 | --- | --- | --- |
-| MagSafe | [`hardware/esp32/cases/magsafe/`](hardware/esp32/cases/magsafe/README.md) | USB · MagSafe/Qi-powered · battery |
-| Plain (non-MagSafe) | [`hardware/esp32/cases/plain/`](hardware/esp32/cases/plain/README.md) | USB · battery |
-| MacBook Pro 2020 shell | [`hardware/esp32/cases/macbook-pro-2020-shell/`](hardware/esp32/cases/macbook-pro-2020-shell/README.md) | USB-C · battery |
+| MagSafe | [`hardware/esp32/cases/magsafe/`](hardware/esp32/cases/magsafe/README.md) | Battery + USB-C (one merged design) |
+| Plain (non-MagSafe) | [`hardware/esp32/cases/plain/`](hardware/esp32/cases/plain/README.md) | Battery + USB-C (one merged design) |
+| MacBook Pro 2020 shell | [`hardware/esp32/cases/macbook-pro-2020-shell/`](hardware/esp32/cases/macbook-pro-2020-shell/README.md) | Battery + USB-C (one merged design) |
 
 The MagSafe case includes a recessed pocket for a standard 56 mm
 MagSafe ring with glue channels and retention lips, an
 alignment-magnet slot, USB-C cutout, ventilation slots, antenna
-clearance with an optional antenna housing channel, printable
-`shell.stl`/`lid.stl` files and parametric OpenSCAD source. Print
-`shell.stl` and `lid.stl`; assembly/exploded STLs are for viewing
-only. Parts per power version (base USB A$20–45, MagSafe-powered
-A$30–55 + puck — powered by the charger, not the phone — and battery
-A$35–65): [`hardware/BOM.md`](hardware/esp32/BOM.md) and
-[`hardware/esp32/BOM-detailed.md`](hardware/esp32/BOM-detailed.md).
+clearance with an optional antenna housing channel, printable STL
+files and parametric OpenSCAD source. Print the battery
+`shell.stl` and `lid.stl` for the merged design;
+assembly/exploded STLs are for viewing only. The MagSafe ring only sticks the case to the phone; it does
+not charge from the phone. One merged battery + USB-C basket per
+case, shipping excluded (MagSafe A$40.09, plain A$32.88, MacBook
+shell A$33.38): [`hardware/esp32/BOM.md`](hardware/esp32/BOM.md),
+[`hardware/esp32/BOM-detailed.md`](hardware/esp32/BOM-detailed.md)
+and direct product links in
+[`hardware/esp32/PRODUCTS.md`](hardware/esp32/PRODUCTS.md).
 
 #### Raspberry Pi
 
 1. Install the relay service from
    [`hardware/raspberry-pi/relay/`](hardware/raspberry-pi/relay/README.md) (BlueZ Python,
    systemd unit, optional relay key).
-2. Power the Pi (Zero 2 W: official micro-USB 5 V/2.5 A supply;
-   Pi 4/5: official USB-C supply).
+2. Power the Pi (Zero 2 W: UPS HAT battery plus official micro-USB
+   5.1 V/2.5 A supply; Pi 4/5: official USB-C supply).
 3. Open PlaneChat in Bluefy, Chrome, or Edge.
 4. Select **Settings → Bluetooth relay → Connect to relay**.
 5. Choose the Pi relay from the device picker.
@@ -502,10 +506,13 @@ A$35–65): [`hardware/BOM.md`](hardware/esp32/BOM.md) and
 | Pi Zero plain | [`hardware/raspberry-pi/cases/zero-plain/`](hardware/raspberry-pi/cases/zero-plain/README.md) | Pi Zero 2 W, slim case |
 | Pi PC/desktop | [`hardware/raspberry-pi/cases/pc/`](hardware/raspberry-pi/cases/pc/README.md) | Pi 4/5, fan mount, screw lid |
 
-Parts (Zero build roughly A$70–120; buy the Pi and microSD from an
-official AU reseller, AliExpress only for accessories):
-[`hardware/BOM.md`](hardware/raspberry-pi/BOM.md) and
-[`hardware/raspberry-pi/ALIEXPRESS.md`](hardware/raspberry-pi/ALIEXPRESS.md).
+One basket per case, shipping excluded (Pi Zero MagSafe A$157.66,
+Pi Zero plain A$152.13, Pi PC A$234.58 with Pi 4 4 GB / A$264.79
+with Pi 5 4 GB; buy the Pi, microSD and UPS from an official AU
+reseller, AliExpress only for accessories):
+[`hardware/raspberry-pi/BOM.md`](hardware/raspberry-pi/BOM.md) and
+direct product links in
+[`hardware/raspberry-pi/PRODUCTS.md`](hardware/raspberry-pi/PRODUCTS.md).
 
 ## Development
 

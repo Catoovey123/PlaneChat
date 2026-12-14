@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Render preview.png: battery + USB-C assemblies, plus annotated top view."""
+"""Render preview.png: the single merged USB-C + battery assembly and
+ exploded view, plus an annotated top view."""
 import struct, pathlib
 import matplotlib
 matplotlib.use("Agg")
@@ -14,14 +15,12 @@ def load(name):
              for k in range(3)] for i in range(n)]
 
 fig = plt.figure(figsize=(13, 4.6))
-for j, (variant, title) in enumerate([('battery', 'Battery version'),
-                                      ('usb', 'USB-C powered version')]):
+for j, (name, title) in enumerate([('assembly.stl', 'Assembly (USB-C + battery)'),
+                                   ('exploded.stl', 'Exploded')]):
     ax = fig.add_subplot(1, 3, j+1, projection='3d')
-    ax.add_collection3d(Poly3DCollection(load(f'shell_{variant}.stl'), alpha=1,
+    ax.add_collection3d(Poly3DCollection(load(name), alpha=1,
                                          facecolor='#3a7bd5', edgecolor='none'))
-    ax.add_collection3d(Poly3DCollection(load(f'cover_{variant}.stl'), alpha=1,
-                                         facecolor='#e08a3c', edgecolor='none'))
-    ax.set_xlim(-160, 160); ax.set_ylim(-115, 115); ax.set_zlim(-8, 26)
+    ax.set_xlim(-160, 160); ax.set_ylim(-115, 115); ax.set_zlim(-8, 48)
     ax.set_box_aspect((320, 230, 110)); ax.view_init(38, 125)
     ax.set_title(title); ax.axis('off')
 
@@ -37,10 +36,10 @@ ax.add_patch(Rectangle((-128, -90), 256, 64, fc='#bcd4f2', ec='#24507f'))
 ax.add_patch(Rectangle((-111, -86), 28, 55, fc='#7fb069', ec='k', lw=0.6))
 ax.text(-97, -58, 'ESP32\nantenna up', ha='center', va='center', fontsize=7)
 ax.add_patch(Rectangle((-64, -82), 92, 50, fc='#f2c14e', ec='k', lw=0.6))
-ax.text(-18, -57, 'LiPo bay\n(battery ver.)', ha='center', va='center', fontsize=7)
+ax.text(-18, -57, 'LiPo battery bay', ha='center', va='center', fontsize=7)
 ax.add_patch(Rectangle((44, -86), 52, 30, fc='#c39bd3', ec='k', lw=0.6))
 ax.text(70, -71, 'charger', ha='center', va='center', fontsize=7)
-ax.annotate('USB-C cutouts\n(hinge-side wall)', xy=(-97, -90), xytext=(-150, -132),
+ax.annotate('USB-C cutouts + switch slot\n(hinge-side wall)', xy=(-97, -90), xytext=(-150, -132),
             fontsize=8, arrowprops=dict(arrowstyle='->', lw=0.8))
 ax.text(45, -112, 'hinge edge — no clips here', ha='center', fontsize=8, color='0.3')
 for cx in (-95, 0, 95):

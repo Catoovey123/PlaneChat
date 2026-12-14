@@ -5,17 +5,16 @@ Labels: `[ESP32] [Case] [MacBook] [USB-C] [Battery]`
 
 A thin 3D-printed shell that mounts on the **back of the lid (top half)** of a
 13-inch MacBook Pro (2020) and carries a PlaneChat ESP32 relay
-(`../esp32/relay/`). Nothing goes inside the laptop, over the screen, or
-between screen and keyboard. Two versions:
+(`../../relay/`). Nothing goes inside the laptop, over the screen, or
+between screen and keyboard.
 
-1. **Battery** — `shell_battery.stl` + `cover_battery.stl`: ESP32 bay, flat
-   LiPo battery bay, charger/boost bay, USB-C charge-in cutout, switch slot.
-   Unsuffixed `shell.stl` / `cover.stl` / `assembly.stl` are this version.
-2. **USB-C powered** — `shell_usb.stl` + `cover_usb.stl`: no battery; the
-   ESP32 is powered over USB-C (from the MacBook or a power bank), with a
-   cable tray, guide posts and strain-relief exit toward the Mac's side ports.
-   Thinner and much lighter — **start with this one** unless you truly need
-   untethered running.
+One single merged design (no separate power versions): `shell.stl` +
+`cover.stl` with an ESP32 bay, a flat LiPo battery bay, a charger/boost
+bay, USB-C cutouts for the ESP32 and for charging, a switch slot, and a
+USB-C cable tray with guide posts and a strain-relief exit toward the
+Mac's side ports. Run it from the battery, power/charge it over USB-C
+from the MacBook or a power bank, or leave the battery bay empty and
+run USB-C only — the same shell works either way.
 
 ![Preview](preview.png)
 
@@ -57,15 +56,15 @@ measure and treat as a new fit check.
   perimeter frame and stiffening ribs; optional circular Apple-logo window
   (`logo_window`, on by default — set `false` for a solid plate).
 - Raised housing along the hinge-side third (256 × 64 mm), below the logo:
-  battery version ≈13.9 mm above the lid back at the wall, ≈15.7 mm with
-  cover; USB-C version ≈10.9 / 12.7 mm.
+  ≈13.9 mm above the lid back at the wall, ≈15.7 mm with the cover.
 - ESP32 bay: board ≈55 × 28 mm (typical DevKit), antenna end pointing up
-  toward the top edge, USB-C cutout in the hinge-side wall. Board variants
+  toward the top edge, USB-C cutout in the hinge-side wall. Boards
   differ — measure length, width, header height, antenna and USB position.
 - Battery bay: flat pouch up to ≈92 × 50 × 8 mm on a foam pad (roughly a
   4000–5000 mAh single-cell class pouch; check the actual cell's stated size).
 - Charger bay: ≈52 × 30 mm (TP4056 / IP5306 class), second USB-C cutout for
-  charge-in and a switch slot in the hinge-side wall (battery version).
+  charge-in and a switch slot in the hinge-side wall, plus a cable tray,
+  guide posts and strain-relief exit for the USB-C cable to the Mac's ports.
 - **Antenna keep-out:** the top 30 mm strip of the plate is plastic only —
   no board, battery, charger, magnets or metal tape there. The Mac's Wi-Fi/
   Bluetooth antennas live along the lid top edge, and the ESP32's PCB antenna
@@ -77,12 +76,11 @@ measure and treat as a new fit check.
 
 | File | Purpose |
 | --- | --- |
-| `shell_battery.stl` / `cover_battery.stl` | Battery version — print these |
-| `shell_usb.stl` / `cover_usb.stl` | USB-C powered version — print these |
-| `shell.stl` / `cover.stl` | Same as battery version |
-| `assembly_*.stl`, `assembly.stl` | Assembled, for viewing only |
-| `exploded.stl` | Exploded battery version, for viewing only |
-| `planechat_macbook_pro_2020_shell.scad` | Parametric OpenSCAD source (`part`, `variant`, `logo_window`, `use_clips`, `use_tape_pads`) |
+| `shell.stl` | Lid-back plate + housing with battery/charger bays — print this |
+| `cover.stl` | Vented housing cover — print this |
+| `assembly.stl` | Assembled, for viewing only |
+| `exploded.stl` | Exploded, for viewing only |
+| `planechat_macbook_pro_2020_shell.scad` | Parametric OpenSCAD source (`part`, `logo_window`, `use_clips`, `use_tape_pads`) |
 | `generate_stl.py` | Regenerates all STLs without OpenSCAD |
 | `generate_preview.py` | Regenerates `preview.png` |
 | `test_stl.py` | Validates STL sizes/parameters |
@@ -91,6 +89,25 @@ measure and treat as a new fit check.
 The supplied STLs are overlapping closed solids; most slicers union them
 automatically. For clean CSG (real screw pilot holes etc.), export from
 OpenSCAD.
+
+## BOM
+
+| Qty | Part | Spec / notes |
+| --- | --- | --- |
+| 1 | ESP32 relay board | Typical DevKit ≈55 × 28 mm, USB-C preferred; measure yours |
+| 1 | Protected LiPo pouch cell | ≤92 × 50 × 8 mm, single cell, with protection circuit |
+| 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the ≈52 × 30 mm charger bay |
+| 1 | Slide switch | Fits the 12 mm switch slot in the hinge-side wall |
+| 1 | Foam pad | Under the cell in the battery bay |
+| 6 | Removable tape pads | 30 × 18 mm, e.g. 3M Command / removable gel pads rated for the weight |
+| 4 | M2 screws (optional) | Self-tap or heat-set, for the cover bosses |
+| — | Short USB-C cable | ESP32/charger to the MacBook side port or a power bank |
+| — | Hook-up wire, heat-shrink / insulating tape | Cell → charger → switch → ESP32 |
+| — | PETG or ASA filament | Plate + housing + cover; keep it light (see weight budget) |
+
+Never use a bare/unprotected cell, and never charge a swollen or
+damaged cell. Leaving the battery bay empty and running USB-C only is
+fine — it is the same shell either way.
 
 ## Printing
 
@@ -102,7 +119,7 @@ OpenSCAD.
   bays and clips won't fit the laptop or the electronics.
 - **Material:** PETG or ASA. PLA softens around 55–60 °C; a lid back in sun,
   a hot car, or next to a charging battery can get there, and a warped plate
-  can press on the lid. Avoid PLA for the battery version.
+  can press on the lid. Avoid PLA with a battery fitted.
 - **Settings:** 0.2 mm layers, 3 walls, 10–15 % gyroid infill for the plate
   (it is mostly skin — keep it light), 4 walls for the cover. Print plate
   flat, outer face down for a smooth finish; cover slats up. No supports
@@ -110,8 +127,8 @@ OpenSCAD.
   them off (see mounting).
 - **Weight budget:** weigh the print. A 1.4 mm skin this size is roughly
   70–110 g in PETG depending on infill; housing + cover add more, a
-  5000 mAh pouch is ≈90 g. Aim for **under ~220 g total added** (USB-C
-  version can be ~120 g). See hinge warning below.
+  5000 mAh pouch is ≈90 g. Aim for **under ~220 g total added** (less
+  with the battery bay left empty). See hinge warning below.
 
 ## Mounting — no damage
 
@@ -134,23 +151,24 @@ Primary mount is **removable tape pads**, clips are optional locators:
 
 ## Assembly
 
-1. Print shell + cover for your version; test-fit the empty shell on the lid
+1. Print `shell.stl` + `cover.stl`; test-fit the empty shell on the lid
    (inset, corners, logo window, clip closure) before fitting electronics.
 2. ESP32: slide the board into the left bay rails, antenna end up (toward
    the keep-out strip), USB-C aligned with the hinge-side cutout. A strip of
    foam or a zip-tie through the rails stops rattling. Keep header pins from
    touching the plate — add insulating tape under the board if pins are bare.
-3. Battery version: foam pad in the battery bay, pouch cell flat on it
+3. Battery: foam pad in the battery bay, pouch cell flat on it
    (never bend, puncture, or squeeze a pouch cell; reject any swollen cell),
    charger board in the right bay, switch in its slot. Wire cell → charger/
    protection → switch → ESP32 5 V/VIN (or 3.3 V via a proper regulator —
    follow your charger board's instructions). Insulate every joint; route
    wires in the channels, clear of the cover slats and screw bosses.
-4. USB-C version: run a short USB-C cable from the ESP32 cutout through the
-   tray/guide posts to the strain-relief exit at the right-bottom corner,
-   then to the MacBook's side port or a power bank. Leave a service loop so
-   opening/closing the lid doesn't yank the connector, and keep the cable
-   out of the hinge pinch zone.
+4. USB-C cable: run a short USB-C cable from the ESP32 or charger cutout
+   through the tray/guide posts to the strain-relief exit at the
+   right-bottom corner, then to the MacBook's side port or a power bank
+   for power/charging. Leave a service loop so opening/closing the lid
+   doesn't yank the connector, and keep the cable out of the hinge pinch
+   zone.
 5. Fit the vented cover (snap lip + optional M2 screws into the bosses).
    Vents in the cover and housing wall must stay unobstructed.
 6. Tape-pad mount as above, then re-check: lid opens/closes, sleep/wake,
@@ -176,10 +194,10 @@ Primary mount is **removable tape pads**, clips are optional locators:
   only**, typically ≤100 Wh per battery without approval, terminals
   protected, and crew can refuse damaged/DIY packs; rules vary by airline
   and country — check yours before flying, and be ready to remove the cell.
-  Since PlaneChat is for flights: the honest options are the USB-C version
-  powered from the MacBook/power bank, or a certified power bank in your
-  cabin bag — don't assume a home-built LiPo pack will be accepted, and
-  never put it in checked baggage. Switch the relay off / airplane-mode
+  Since PlaneChat is for flights: the honest options are running this
+  shell USB-C powered from the MacBook or a certified power bank in your
+  cabin bag, with the DIY cell removed — don't assume a home-built LiPo
+  pack will be accepted, and never put it in checked baggage. Switch the relay off / airplane-mode
   rules apply to any transmitting device in flight: follow crew instructions
   and the airline's device policy.
 - **Electrical:** use a protected cell and a charger board with
@@ -199,4 +217,4 @@ python3 generate_preview.py   # preview.png
 python3 test_stl.py           # validate
 ```
 
-Firmware: `../esp32/relay/`. Phone-sized alternative: `../esp32/cases/magsafe/`.
+Firmware: `../../relay/`. Phone-sized alternative: [`../magsafe/`](../magsafe/README.md).

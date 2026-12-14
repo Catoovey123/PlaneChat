@@ -24,7 +24,7 @@ KEEPOUT_D = 30.0                 # antenna keep-out strip along top edge
 # Raised housing along hinge-side third (below logo, away from keep-out)
 HOUSING = (-128.0, -90.0, 128.0, -26.0)   # x0,y0,x1,y1
 WALL = 2.2
-BAY_H = {"battery": 12.5, "usb": 9.5}     # housing wall height above plate
+BAY_H = 12.5                     # housing wall height above plate (merged design)
 COVER_T = 1.8
 BOARD_W, BOARD_L = 28.0, 55.0    # typical ESP32 DevKit, antenna end up (+Y)
 BATTERY_W, BATTERY_L = 92.0, 50.0  # max flat LiPo pouch, e.g. ~5000mAh class
@@ -101,9 +101,9 @@ def plate(m):
     m.ring_wall(rrect(PLATE_W, PLATE_D, CORNER_R),
                 rrect(PLATE_W-5, PLATE_D-5, max(CORNER_R-2.5, 2)), 0, PLATE_T+0.6)
 
-def shell(variant="battery"):
+def shell():
     m = Mesh(); plate(m)
-    x0, y0, x1, y1 = HOUSING; h = BAY_H[variant]; zt = PLATE_T + h
+    x0, y0, x1, y1 = HOUSING; h = BAY_H; zt = PLATE_T + h
     # --- stiffening ribs (outer face, clear of logo + keep-out) ---
     for x in (-128, -64, 64, 128):
         m.box(x-1, -18, PLATE_T, 2, 78, 1.1)
@@ -115,10 +115,9 @@ def shell(variant="battery"):
         m.box(-132 + i*24, ky+6, PLATE_T, 12, 2, 0.8)
     # --- raised housing walls; USB-C cutouts = gaps in hinge-side wall ---
     usb_board = (-103, -91)              # ESP32 USB-C, board centre x=-97
-    gaps = [usb_board]
-    if variant == "battery":
-        gaps.append((62, 74))            # charger USB-C (charge in), x=68
-        gaps.append((92, 104))           # power switch slot, x=98
+    gaps = [usb_board,
+            (62, 74),                    # charger USB-C (charge in), x=68
+            (92, 104)]                   # power switch slot, x=98
     m.wall_x(x0, x1, y0, PLATE_T, zt, gaps=gaps)                 # front (hinge side)
     # back wall with vent gaps
     m.wall_x(x0, x1, y1-WALL, PLATE_T, zt,
@@ -133,26 +132,24 @@ def shell(variant="battery"):
     m.box(bx, y0+2, PLATE_T, BOARD_W, 2, 1.2)                    # USB-end rest
     # divider between ESP32 bay and the rest
     m.box(-78, y0+WALL, PLATE_T, 2, y1-y0-2*WALL, h-2)
-    if variant == "battery":
-        # --- battery bay (centre): flat pouch <=92x50, foam pad, walls ---
-        m.box(-66, -84, PLATE_T, BATTERY_W+4, BATTERY_L+4, 0.8)  # foam-pad recess floor
-        m.box(-66, -84, PLATE_T+0.8, 2, BATTERY_L+4, 5)
-        m.box(-66+BATTERY_W+2, -84, PLATE_T+0.8, 2, BATTERY_L+4, 5)
-        m.box(-66, -84+BATTERY_L+2, PLATE_T+0.8, BATTERY_W+4, 2, 5)
-        m.box(-66, -86, PLATE_T+0.8, BATTERY_W+4, 2, 3)          # retaining lip
-        # --- charger/boost bay (right): TP4056 / IP5306 class board ---
-        m.box(44, -86, PLATE_T, 52, 30, 1.0)
-        m.box(44, -58, PLATE_T+1, 52, 2, 3); m.box(94, -86, PLATE_T+1, 2, 30, 3)
-        m.box(38, -70, PLATE_T, 6, 4, 1.2)                       # wiring channel batt->charger
-        m.box(-76, -70, PLATE_T, 10, 4, 1.2)                     # wiring channel esp32->charger
-    else:
-        # --- USB-C powered: no battery; cable channel + strain relief ---
-        m.box(-66, -84, PLATE_T, 150, 34, 0.8)                   # shallow tray
-        for i in range(5):                                       # cable guide posts
-            m.box(-40 + i*30, -52, PLATE_T, 3, 3, 6)
-        m.box(84, -86, PLATE_T, 40, 26, 1.0)                     # spare/regulator pad
-        # cable exit notch guide toward right-bottom corner (to Mac ports)
-        m.box(112, -98, PLATE_T, 3, 10, 3); m.box(124, -98, PLATE_T, 3, 10, 3)
+    #  merged USB-C + battery power, always fitted
+    # --- battery bay (centre): flat pouch <=92x50, foam pad, walls ---
+    m.box(-66, -84, PLATE_T, BATTERY_W+4, BATTERY_L+4, 0.8)  # foam-pad recess floor
+    m.box(-66, -84, PLATE_T+0.8, 2, BATTERY_L+4, 5)
+    m.box(-66+BATTERY_W+2, -84, PLATE_T+0.8, 2, BATTERY_L+4, 5)
+    m.box(-66, -84+BATTERY_L+2, PLATE_T+0.8, BATTERY_W+4, 2, 5)
+    m.box(-66, -86, PLATE_T+0.8, BATTERY_W+4, 2, 3)          # retaining lip
+    # --- charger/boost bay (right): TP4056 / IP5306 class board ---
+    m.box(44, -86, PLATE_T, 52, 30, 1.0)
+    m.box(44, -58, PLATE_T+1, 52, 2, 3); m.box(94, -86, PLATE_T+1, 2, 30, 3)
+    m.box(38, -70, PLATE_T, 6, 4, 1.2)                       # wiring channel batt->charger
+    m.box(-76, -70, PLATE_T, 10, 4, 1.2)                     # wiring channel esp32->charger
+    # --- USB-C cable routing (merged in): tray + guide posts along the
+    #     housing top strip, strain-relief exit toward the Mac ports ---
+    m.box(38, -48, PLATE_T, 86, 8, 0.8)                      # cable tray strip
+    for i in range(4):                                       # cable guide posts
+        m.box(44 + i*18, -44, PLATE_T, 3, 3, 6)
+    m.box(112, -98, PLATE_T, 3, 10, 3); m.box(124, -98, PLATE_T, 3, 10, 3)
     # --- edge clips (optional, trim off for tape-only): tabs to lid edge,
     #     hook down past lid back plane; sides + top only, never hinge edge.
     #     WARNING: hooks can stop the lid closing fully -- see README.
@@ -176,10 +173,10 @@ def shell(variant="battery"):
                     -0.9, 0)
     return m
 
-def cover(variant="battery", zoff=0.0):
+def cover(zoff=0.0):
     """Vented cover over the raised housing (the shell's 'lid')."""
     m = Mesh(); x0, y0, x1, y1 = HOUSING
-    z = PLATE_T + BAY_H[variant] + zoff
+    z = PLATE_T + BAY_H + zoff
     # perimeter frame
     m.ring_wall([(x0-1,y0-1),(x1+1,y0-1),(x1+1,y1+1),(x0-1,y1+1)],
                 [(x0+5,y0+5),(x1-5,y0+5),(x1-5,y1-5),(x0+5,y1-5)], z, z+COVER_T)
@@ -216,15 +213,9 @@ def write_stl(mesh, name):
     return path
 
 if __name__ == '__main__':
-    for variant in ("battery", "usb"):
-        write_stl(shell(variant), f'shell_{variant}.stl')
-        write_stl(cover(variant), f'cover_{variant}.stl')
-        both = Mesh(); both.tris = shell(variant).tris + cover(variant).tris
-        write_stl(both, f'assembly_{variant}.stl')
-    # unsuffixed = battery version (full build); exploded for viewing
-    write_stl(shell("battery"), 'shell.stl')
-    write_stl(cover("battery"), 'cover.stl')
-    both = Mesh(); both.tris = shell("battery").tris + cover("battery").tris
-    write_stl(both, 'assembly.stl')
-    exp = Mesh(); exp.tris = shell("battery").tris + cover("battery", zoff=26).tris
-    write_stl(exp, 'exploded.stl')
+    s, c = shell(), cover()
+    both = Mesh(); both.tris = s.tris + c.tris
+    exp = Mesh(); exp.tris = s.tris + cover(zoff=26).tris
+    for name, mesh in [('shell.stl', s), ('cover.stl', c),
+                       ('assembly.stl', both), ('exploded.stl', exp)]:
+        write_stl(mesh, name)

@@ -1,202 +1,119 @@
-# PlaneChat MagSafe ESP32 Case
+# PlaneChat Magnetic-Ring ESP32 Case
 
-Labels: `[ESP32] [Case] [MagSafe] [USB-C] [Qi] [Battery]`
+Labels: `[ESP32] [Case] [Magnetic ring] [USB-C] [Battery]`
 
+An optional 3D-printed case for one PlaneChat ESP32 relay board (for the
+web and Bluefy versions, which need a BLE peripheral). It attaches to a
+MagSafe-compatible phone with a standard magnetic ring. **The ring is
+for attachment only — there is no wireless charging.** Power and
+charging are USB-C only.
 
-The PlaneChat MagSafe ESP32 case is an optional 3D-printed accessory for
-the web and Bluefy versions of PlaneChat. It holds one ESP32 relay board
-and attaches to a MagSafe-compatible phone using a standard magnetic
-ring.
+One single merged design (no separate power versions): USB-C cutouts for
+the ESP32 and for the charger board, a LiPo battery bay, a charger bay
+and a slide-switch slot are all built into the one shell. Run it from
+USB-C, from the internal battery, or charge the battery over USB-C.
+Native PlaneChat apps communicate directly and do not need this
+accessory.
 
-Native PlaneChat applications communicate directly between devices and
-do not require this accessory.
-
-![PlaneChat MagSafe ESP32 case preview](preview.png)
-
-## Purpose
-
-A web page can connect to a Bluetooth Low Energy peripheral but cannot
-advertise itself as one. The ESP32 in this case provides that peripheral
-and relays PlaneChat messages between nearby web users.
-
-One ESP32 relay can serve multiple nearby web users. Native PlaneChat
-applications can also perform this relay function without additional
-hardware.
-
-## Versions and parts lists
-
-Three versions, each with a full product/parts list (required parts,
-quantities, specs, approximate cost, where each part is used) in
-[`BOM.md`](../../BOM-detailed.md):
-
-1. **Base (USB powered)** — `shell.stl` + `lid.stl`, ~20.5 mm thick,
-   roughly A$20–45.
-2. **MagSafe-powered** — `shell_magsafe_power.stl` +
-   `lid_magsafe_power.stl`, ~24.5 mm. A Qi receiver coil in the case
-   harvests power from a MagSafe puck/Qi pad. It is powered by the
-   charger, not by the phone (iPhones do not reverse-charge
-   accessories), and it does not charge the phone.
-3. **Battery powered** — `shell_battery.stl` + `lid_battery.stl`,
-   ~27.5 mm, internal LiPo with charger/boost board and switch,
-   roughly 6–16 hours per charge depending on cell size. Read the
-   battery safety notes in `BOM.md` before building.
+![PlaneChat magnetic-ring ESP32 case preview](preview.png)
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| [`BOM.md`](../../BOM-detailed.md) | Product/parts list for all three versions |
-| [`shell.stl`](shell.stl) | Base case body; print this file |
-| [`lid.stl`](lid.stl) | Base snap-on lid; print this file |
-| [`shell_magsafe_power.stl`](shell_magsafe_power.stl) | MagSafe-powered shell (coil pocket, wiring channel, regulator bay, heat vents) |
-| [`lid_magsafe_power.stl`](lid_magsafe_power.stl) | MagSafe-powered lid |
-| [`shell_battery.stl`](shell_battery.stl) | Battery shell (battery bay, charger bay, switch slot) |
-| [`lid_battery.stl`](lid_battery.stl) | Battery lid |
-| [`assembly.stl`](assembly.stl) | Assembled base model for viewing only |
-| [`assembly_magsafe_power.stl`](assembly_magsafe_power.stl) | Assembled MagSafe-powered model for viewing only |
-| [`assembly_battery.stl`](assembly_battery.stl) | Assembled battery model for viewing only |
-| [`exploded.stl`](exploded.stl) | Exploded model for viewing only |
-| [`generate_preview.py`](generate_preview.py) | Preview render script |
-| [`planechat_magsafe_esp32.scad`](planechat_magsafe_esp32.scad) | Parametric OpenSCAD source |
-| [`generate_stl.py`](generate_stl.py) | STL generation script |
-| [`test_stl.py`](test_stl.py) | STL validation script |
+| [`shell.stl`](shell.stl) | Case body with battery/charger bays — print this |
+| [`lid.stl`](lid.stl) | Snap-on vented lid — print this |
+| [`assembly.stl`](assembly.stl) | Assembled model, viewing only |
+| [`exploded.stl`](exploded.stl) | Exploded model, viewing only |
+| [`planechat_magsafe_esp32.scad`](planechat_magsafe_esp32.scad) | Parametric OpenSCAD source (`part` parameter) |
+| [`generate_stl.py`](generate_stl.py) | Regenerates the STLs without OpenSCAD |
+| [`generate_preview.py`](generate_preview.py) | Regenerates `preview.png` |
+| [`test_stl.py`](test_stl.py) | Validates STLs, sources and this README |
 | [`preview.png`](preview.png) | Rendered preview |
 
-Relay firmware is in [`../esp32/relay/`](../../relay/README.md).
+Relay firmware is in [`../../relay/README.md`](../../relay/README.md).
+The STLs are overlapping closed solids; most slicers union them
+automatically. For a clean CSG mesh, export from OpenSCAD.
 
-The supplied STL files consist of overlapping closed solids. Most
-slicers union these solids automatically. For a clean constructive solid
-geometry mesh, export the model from OpenSCAD.
+## BOM
 
-## Compatibility
+| Qty | Part | Spec / notes |
+| --- | --- | --- |
+| 1 | ESP32 relay board | Typical DevKit ≈55 × 28 mm, USB-C preferred; measure yours |
+| 1 | Magnetic accessory ring | 56 mm OD / ≈46 mm ID / ≈1.2 mm thick, for attachment only |
+| 1 | Alignment magnet (optional) | Fits the 14 × 5 mm slot below the ring |
+| 1 | Protected LiPo cell | ≤30 × 62 × 8 mm, single cell, with protection circuit |
+| 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the 18 × 24 mm charger bay |
+| 1 | Slide switch | Fits the 14 mm switch slot in the right wall |
+| 1 | Foam pad | Under the cell in the battery bay |
+| — | Hook-up wire, heat-shrink / insulating tape | Cell → charger → switch → ESP32 |
+| — | Superglue or epoxy | For the magnetic ring glue channels |
+| — | PETG filament | ≈50–70 g for shell + lid |
 
-### ESP32 board
+Never use a bare/unprotected cell, and never charge a swollen or
+damaged cell. If you do not fit a battery, leave the bay empty and
+power the ESP32 from its USB-C cutout — the same shell works either way.
 
-The case is designed for a typical ESP32 DevKit measuring approximately
-55 × 28 mm. Board variants differ in length, connector type, pin-header
-height, and antenna position.
+## Dimensions and compatibility
 
-Before printing:
+- Case body: 76 × 98 mm; ≈28.7 mm overall thickness including the
+  magnetic-ring pad and lid antenna bump (shell ≈21.5 mm, cavity
+  depth 17.5 mm). Lanyard loop projects ≈11 mm on +X.
+- Board: typical ESP32 DevKit ≈55 × 28 mm, USB end down (−Y), PCB
+  antenna at the top (+Y) in the antenna keep-out. Boards differ in
+  length, connector, header height and antenna position — measure
+  yours and adjust `board_w`, `board_l`, `cavity_depth` in the
+  OpenSCAD source before printing.
+- Battery bay: cell ≤30 × 62 × 8 mm (left side). Charger bay:
+  18 × 24 mm at the bottom right, its USB-C aligning with the second
+  bottom-edge cutout. Switch slot: 14 mm, right wall.
+- Magnetic ring pocket (phone face): 56.6 × 45.4 mm, 1.5 mm deep,
+  eight radial glue channels, four retention lips, plus a separate
+  14 × 5 mm alignment-magnet slot. The printed case does not attach
+  by itself; glue the ring in. Attachment strength depends on the
+  ring, adhesive, phone case and alignment.
+- Antenna: keep the top of the cavity and the lid antenna
+  bump/channel free of metal, battery and wiring. The bump can route
+  an optional U.FL external-antenna pigtail if your board has one.
 
-1. Measure the board length, width, and maximum component height.
-2. Confirm whether the board uses USB-C or micro-USB.
-3. Confirm the location of the PCB antenna.
-4. Adjust `board_w`, `board_l`, and `cavity_depth` in the OpenSCAD
-   source if required.
-5. Export new STL files after changing the dimensions.
+## Printing
 
-### MagSafe ring
+- PETG preferred (PLA for prototypes); 0.2 mm layers, 3 walls, 20%
+  gyroid infill, no supports, brim optional.
+- Shell: phone-facing side down. Lid: top face down.
+- Print `shell.stl` + `lid.stl` only — not `assembly.stl` or
+  `exploded.stl`.
 
-The phone-facing side contains a recessed pocket for a standard MagSafe
-accessory ring:
+## Assembly
 
-- Ring outside diameter: 56 mm
-- Ring inside diameter: approximately 46 mm
-- Ring thickness: approximately 1.2 mm
-- Pocket dimensions: 56.6 × 45.4 mm
-- Pocket depth: 1.5 mm
-
-The pocket includes eight radial glue channels and four retention lips.
-A separate 14 × 5 mm slot is provided for an alignment magnet.
-
-The printed case does not attach magnetically by itself. A magnetic ring
-must be glued into the pocket. Attachment strength depends on the ring,
-adhesive, phone case, and alignment.
-
-## Dimensions
-
-- Case body: 76 × 98 × approximately 20.5 mm, including the antenna
-  housing
-- Internal cavity depth: 10.5 mm
-- Lanyard loop projection: approximately 11 mm
-- Intended board size: approximately 55 × 28 mm
-
-## Design features
-
-- Slide rails for the ESP32 board
-- USB-C connector cutout
-- Snap-on lid
-- Ventilation slots
-- LED window and reset pinhole in the OpenSCAD model
-- Lanyard loop
-- Recessed MagSafe ring pocket
-- Alignment-magnet slot
-- Antenna keep-out area at the top of the board cavity
-- Lid channel for an optional external 2.4 GHz antenna or U.FL pigtail
-
-The board antenna should face the top of the case. Metal components and
-the phone body can reduce Bluetooth range. The external antenna channel
-is optional and should be used only with a board that provides a suitable
-antenna connector.
-
-## Printing instructions
-
-Recommended settings:
-
-- Material: PETG preferred; PLA may be used for prototypes
-- Layer height: 0.2 mm
-- Walls: 3
-- Infill: 20% gyroid
-- Supports: none
-- Brim: optional if corners lift
-- Shell orientation: phone-facing side down
-- Lid orientation: top face down
-- Estimated filament use: 45–60 g
-
-Print `shell.stl` and `lid.stl`. Do not print `assembly.stl` or
-`exploded.stl` as functional parts.
-
-## Assembly instructions
-
-1. Print the shell and lid.
-2. Test-fit the 56 mm MagSafe ring in the recessed pocket.
-3. Apply superglue or epoxy to the glue channels.
-4. Press the ring flat into the pocket and allow the adhesive to cure.
-5. Install an alignment magnet in the slot below the ring if required.
-6. Check the position and orientation against the phone before the
-   adhesive fully sets.
-7. Slide the ESP32 board into the case on the rails.
-8. Align the USB connector with the case cutout.
-9. Orient the board antenna toward the top of the case.
-10. Route an external antenna cable through the lid channel if one is
-    being used.
-11. Snap the lid into place.
-12. Flash the relay firmware from
-    [`../esp32/relay/`](../../relay/README.md).
-13. Power the ESP32 through USB-C.
-
-The base design does not include a battery. For battery power use the
-battery version in [`BOM.md`](../../BOM-detailed.md), which includes a charger and
-protection circuit; never add a bare cell without one.
-
-## Operating instructions
-
-1. Power the ESP32 relay.
-2. Open PlaneChat in Bluefy, Chrome, or Edge.
-3. Select **Find nearby PlaneChat app**.
-4. Select **PlaneChat Relay** from the Bluetooth device picker.
-5. Wait for the connection confirmation before sending messages.
-
-Follow airline and crew instructions concerning Bluetooth use during a
-flight.
+1. Test-fit the 56 mm ring in the pocket, glue it into the glue
+   channels, press flat, and check alignment against the phone
+   before the adhesive sets. Fit the alignment magnet if using one.
+2. Fit the protected LiPo on a foam pad in the battery bay, the
+   charger board in the charger bay (USB-C at the bottom cutout),
+   and the switch in the right-wall slot.
+3. Wire cell → charger/protection → switch → ESP32 5 V/VIN (or 3.3 V
+   via a proper regulator — follow your charger board's
+   instructions). Insulate every joint; route wires through the
+   channel, clear of the antenna keep-out.
+4. Slide the ESP32 in on the rails, USB-C aligned with the bottom
+   cutout, antenna toward the top. Route an external antenna cable
+   through the lid channel if used.
+5. Snap the lid on (press evenly; a drop of glue or tape wrap if
+   your printer runs loose).
+6. Flash the relay firmware, then power from USB-C or switch the
+   battery on and pick **PlaneChat Relay** in PlaneChat. Follow
+   airline and crew instructions on Bluetooth in flight.
 
 ## Validation
 
-Run the STL checks from this directory:
-
 ```sh
-python3 test_stl.py
+python3 generate_stl.py && python3 generate_preview.py && python3 test_stl.py
 ```
 
 ## Limitations
 
-- The case is an untested physical prototype.
-- Board fit, MagSafe attachment strength, and radio range require
-  physical testing.
-- The accessory should not be relied upon to retain a phone or ESP32
-  during a drop.
-- The ESP32 and phone radios may interfere with each other.
-- The relay can read messages that it forwards. See
-  [`../../docs/SECURITY.md`](../../../../docs/SECURITY.md).
-- Firmware limitations are documented in
-  [`../esp32/relay/README.md`](../../relay/README.md).
+Untested physical prototype: board fit, magnetic attachment strength
+and radio range need physical testing. Do not rely on it to retain a
+phone or ESP32 in a drop. The relay can read messages it forwards —
+see [`../../../../docs/SECURITY.md`](../../../../docs/SECURITY.md).

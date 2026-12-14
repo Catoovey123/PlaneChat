@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
+Single merged design: USB-C power/charging, LiPo battery bay under a raised
+board shelf, charger bay and switch slot in one shell + lid set.
 Pattern follows ../esp32/cases/magsafe/generate_stl.py: overlapping closed solids
 (floor, two-band perimeter wall with port gaps in the lower band, rails/bosses,
 slatted vent lid with snap lip). Most slicers union these automatically.
@@ -113,22 +115,6 @@ def slatted_lid(w, l, r, wall, z, lid_t, antenna_y=None, slat_pitch=9.6):
         m.tube_x(0, antenna_y, z+lid_t, 5, 3.4, min(34, w-10))  # antenna bump/channel
     return m
 
-def magsafe_pad(m, cy):
-    """Recessed pocket for standard 56/46mm MagSafe ring on the -Z face,
-    glue channels, retention lips, alignment-magnet slot below the ring.
-    Same geometry as ../../esp32/cases/magsafe."""
-    m.annulus(0, cy, 31.5, 28.3, -2.0, 0)          # pad outer wall (pocket OD 56.6)
-    m.annulus(0, cy, 22.7, 20.0, -2.0, -0.5)       # pocket inner wall (ID 45.4)
-    m.annulus(0, cy, 28.3, 22.7, -0.5, -0.4)       # pocket floor
-    for i in range(8):                             # glue channels
-        a = math.radians(i*45+22.5); cx, cyy = 25.5*math.cos(a), cy+25.5*math.sin(a)
-        m.box(cx-0.8, cyy-0.8, -0.4, 1.6, 1.6, 0.25)
-    for i in range(4):                             # retention lips
-        a = math.radians(45+i*90); cx, cyy = 27.8*math.cos(a), cy+27.8*math.sin(a)
-        m.box(cx-1.6, cyy-2.5, -2.0, 3.2, 5.0, 0.7)
-    m.box(-4.5, cy-41, -2.0, 9, 14, 2.0)           # alignment slot surround
-    m.box(-2.8, cy-38.5, -2.0, 5.6, 9, 0.5)        # slot floor (recessed)
-
 def write_stl(mesh, name, title):
     path = OUT / name
     with open(path, 'wb') as f:
@@ -155,39 +141,35 @@ TITLE = 'PlaneChat ESP32 plain case'
 W, L, R, WALL, FLOOR, LID_T = 44.0, 72.0, 7.0, 2.4, 2.0, 2.2
 # Board: typical ESP32 DevKit ~55 x 28mm, USB end at -Y, PCB antenna at +Y.
 
-def shell(cav, battery=False):
+def shell(cav=18.0):
     m = Mesh()
     m.prism(rrect(W, L, R, nx=15, ny=24), 0, FLOOR)               # floor
-    usb = [gap_bottom(0, 7, L)]                                    # USB-C/micro cutout
-    if battery:
-        usb.append(gap_right(-14, 6, W))                           # switch slot, right wall
+    usb = [gap_bottom(0, 7, L),                                    # USB-C cutout (ESP32 + charger)
+           gap_right(-14, 6, W)]                                   # switch slot, right wall
     m.wall(W, L, R, WALL, FLOOR, FLOOR+6, gaps=usb)                # lower band: port gaps
     m.wall(W, L, R, WALL, FLOOR+6, FLOOR+cav)                      # upper band: solid
-    rail_z = FLOOR + (9 if battery else 0)                         # battery: board shelf
+    rail_z = FLOOR + 9                                             # raised board shelf over battery
     for x in (-15, 13):
         m.box(x, -30, rail_z, 2, 56, 2.2)                          # board slide rails
-        if battery:
-            m.box(x, -30, FLOOR, 2, 56, 9)                         # shelf legs
+        m.box(x, -30, FLOOR, 2, 56, 9)                             # shelf legs
     for x in (-14, 11):
         m.box(x, 24, rail_z, 3, 3, 4)                              # stops / antenna keep-out edge
-    if battery:
-        m.box(-17, -22, FLOOR, 34, 52, 1.0)                        # LiPo bay pad (<=34x52 cell)
-        m.box(-17, -22, FLOOR+1, 2, 52, 5); m.box(15, -22, FLOOR+1, 2, 52, 5)  # bay walls
-        m.box(-17, 28, FLOOR+1, 34, 2, 5)                          # bay end stop (below antenna)
-        m.box(-15, -34, FLOOR, 30, 10, 2.0)                        # TP4056/IP5306 charger bay
-        m.box(-2, -24, FLOOR, 4, 4, 1.2)                           # wiring channel
+    #  battery + charger bays (always fitted)
+    m.box(-17, -22, FLOOR, 34, 52, 1.0)                        # LiPo bay pad (<=34x52 cell)
+    m.box(-17, -22, FLOOR+1, 2, 52, 5); m.box(15, -22, FLOOR+1, 2, 52, 5)  # bay walls
+    m.box(-17, 28, FLOOR+1, 34, 2, 5)                          # bay end stop (below antenna)
+    m.box(-15, -34, FLOOR, 30, 10, 2.0)                        # TP4056/IP5306 charger bay
+    m.box(-2, -24, FLOOR, 4, 4, 1.2)                           # wiring channel
     m.annulus(W/2+4, -L/2+12, 7, 4, 3, 7, seg=36)                  # lanyard loop
     m.box(W/2-2, -L/2+10, 3, 4, 4, 4)                              # loop neck
     return m
 
-def lid(cav, zoff=0.0):
+def lid(cav=18.0, zoff=0.0):
     return slatted_lid(W, L, R, WALL, FLOOR+cav+zoff, LID_T, antenna_y=L/2-12)
 
 if __name__ == '__main__':
-    for suffix, cav, batt in [('usb', 11.0, False), ('battery', 18.0, True)]:
-        s, l = shell(cav, batt), lid(cav)
-        both = Mesh(); both.tris = s.tris + l.tris
-        emit(TITLE, [(f'shell_{suffix}.stl', s), (f'lid_{suffix}.stl', l),
-                     (f'assembly_{suffix}.stl', both)])
-    exp = Mesh(); exp.tris = shell(11.0).tris + lid(11.0, zoff=18).tris
-    emit(TITLE, [('exploded.stl', exp)])
+    s, l = shell(), lid()
+    both = Mesh(); both.tris = s.tris + l.tris
+    exp = Mesh(); exp.tris = s.tris + lid(zoff=18).tris
+    emit(TITLE, [('shell.stl', s), ('lid.stl', l),
+                 ('assembly.stl', both), ('exploded.stl', exp)])

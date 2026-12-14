@@ -6,12 +6,12 @@
 // and battery. Published footprint is for the whole closed machine; the lid
 // back flat, its edge roll and corner radius are not published to 0.1 mm.
 // part = "shell" | "cover" | "all" | "exploded"
-// variant = "battery" (LiPo + charger) | "usb" (USB-C powered, no battery)
+// Single merged design: USB-C power/charging + LiPo battery bay +
+// charger bay + switch slot + cable routing, in one shell + cover set.
 part = "all";
-variant = "battery";
 
 // --- laptop / plate ---
-lid_w = 304.1; lid_d = 212.4;      // 13" MBP 2020 footprint (all variants)
+lid_w = 304.1; lid_d = 212.4;      // 13" MBP 2020 footprint (all three models)
 inset = 6;                          // plate inset from each lid edge
 plate_w = lid_w - 2*inset;          // 292.1
 plate_d = lid_d - 2*inset;          // 200.4
@@ -28,16 +28,16 @@ keepout_d = 30;                     // antenna keep-out strip along top edge:
 housing_x0 = -128; housing_x1 = 128;
 housing_y0 = -90;  housing_y1 = -26;   // y0 = hinge side, y1 = toward logo
 wall = 2.2;
-bay_h = (variant == "battery") ? 12.5 : 9.5;
+bay_h = 12.5;  // fits battery + charger bays
 cover_t = 1.8;
 
-// --- electronics (measure yours; variants vary a lot) ---
+// --- electronics (measure yours; boards differ a lot) ---
 board_w = 28; board_l = 55;         // typical ESP32 DevKit, antenna end +Y
 board_cx = -97;                     // ESP32 bay centre x; USB-C at hinge wall
 battery_w = 92; battery_l = 50; battery_t = 8;  // max flat LiPo pouch
 charger_w = 52; charger_l = 30;     // TP4056 / IP5306 class board
 usb_w = 12; usb_h = 7;              // USB-C cutout (plug + fingers clearance)
-switch_w = 12;                      // power-switch slot (battery variant)
+switch_w = 12;                      // power-switch slot, hinge-side wall
 
 // --- mounting: no screws into laptop, no permanent adhesive ---
 use_clips = true;                   // edge clips (sides+top, never hinge).
@@ -79,14 +79,11 @@ module housing() difference() {
   // hollow interior
   translate([housing_x0+wall, housing_y0+wall, plate_t])
     cube([housing_x1-housing_x0-2*wall, housing_y1-housing_y0-2*wall, bay_h+1]);
-  // USB-C cutout: ESP32 (both variants), hinge-side wall
+  // USB-C cutouts, hinge-side wall: ESP32 + charger charge-in, plus switch
   translate([board_cx-usb_w/2, housing_y0-1, plate_t+1])
     cube([usb_w, wall+2, usb_h]);
-  if (variant == "battery") {
-    // charger USB-C in + power switch slot, hinge-side wall
-    translate([68-usb_w/2, housing_y0-1, plate_t+1]) cube([usb_w, wall+2, usb_h]);
-    translate([98-switch_w/2, housing_y0-1, plate_t+2]) cube([switch_w, wall+2, 6]);
-  }
+  translate([68-usb_w/2, housing_y0-1, plate_t+1]) cube([usb_w, wall+2, usb_h]);
+  translate([98-switch_w/2, housing_y0-1, plate_t+2]) cube([switch_w, wall+2, 6]);
   // vent slots in logo-side wall
   for (x = [-80,-24,32,88]) translate([x, housing_y1-wall-1, plate_t+2])
     cube([24, wall+2, bay_h-4]);
@@ -100,26 +97,22 @@ module bays() {
     cube([board_w+4.8, 2, 4]);
   translate([-78, housing_y0+wall, plate_t])
     cube([2, housing_y1-housing_y0-2*wall, bay_h-2]);   // divider
-  if (variant == "battery") {
-    // battery bay: foam-pad floor, walls, retaining lip
-    translate([-66,-84,plate_t]) cube([battery_w+4, battery_l+4, 0.8]);
-    translate([-66,-84,plate_t+0.8]) cube([2, battery_l+4, 5]);
-    translate([-66+battery_w+2,-84,plate_t+0.8]) cube([2, battery_l+4, 5]);
-    translate([-66,-84+battery_l+2,plate_t+0.8]) cube([battery_w+4, 2, 5]);
-    translate([-66,-86,plate_t+0.8]) cube([battery_w+4, 2, 3]);
-    // charger/boost bay + wiring channels
-    translate([44,-86,plate_t]) cube([charger_w, charger_l, 1]);
-    translate([44,-58,plate_t+1]) cube([charger_w, 2, 3]);
-    translate([38,-70,plate_t]) cube([6, 4, 1.2]);
-    translate([-76,-70,plate_t]) cube([10, 4, 1.2]);
-  } else {
-    // USB-C powered: shallow tray, cable guide posts, strain-relief exit
-    translate([-66,-84,plate_t]) cube([150, 34, 0.8]);
-    for (i = [0:4]) translate([-40+i*30,-52,plate_t]) cube([3,3,6]);
-    translate([84,-86,plate_t]) cube([40,26,1]);
-    translate([112,-98,plate_t]) cube([3,10,3]);
-    translate([124,-98,plate_t]) cube([3,10,3]);
-  }
+  // battery bay: foam-pad floor, walls, retaining lip
+  translate([-66,-84,plate_t]) cube([battery_w+4, battery_l+4, 0.8]);
+  translate([-66,-84,plate_t+0.8]) cube([2, battery_l+4, 5]);
+  translate([-66+battery_w+2,-84,plate_t+0.8]) cube([2, battery_l+4, 5]);
+  translate([-66,-84+battery_l+2,plate_t+0.8]) cube([battery_w+4, 2, 5]);
+  translate([-66,-86,plate_t+0.8]) cube([battery_w+4, 2, 3]);
+  // charger/boost bay + wiring channels
+  translate([44,-86,plate_t]) cube([charger_w, charger_l, 1]);
+  translate([44,-58,plate_t+1]) cube([charger_w, 2, 3]);
+  translate([38,-70,plate_t]) cube([6, 4, 1.2]);
+  translate([-76,-70,plate_t]) cube([10, 4, 1.2]);
+  // USB-C cable routing: tray + guide posts + strain-relief exit
+  translate([38,-48,plate_t]) cube([86, 8, 0.8]);
+  for (i = [0:3]) translate([44+i*18,-44,plate_t]) cube([3, 3, 6]);
+  translate([112,-98,plate_t]) cube([3,10,3]);
+  translate([124,-98,plate_t]) cube([3,10,3]);
 }
 
 module clips() if (use_clips) {

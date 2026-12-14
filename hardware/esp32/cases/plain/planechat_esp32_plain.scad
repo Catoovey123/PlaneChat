@@ -1,15 +1,16 @@
 
-// PlaneChat ESP32 plain (non-MagSafe) relay case — parametric, mm.
-// part = "shell" | "lid" | "all" | "exploded";  variant = "usb" | "battery"
-part = "all"; variant = "usb";
-board_w = 28; board_l = 55; board_t = 1.6;      // typical ESP32 DevKit; variants vary!
+// PlaneChat ESP32 plain relay case (no magnetic ring) — parametric, mm.
+// Single merged design: USB-C power/charging + LiPo battery bay +
+// charger bay + switch slot.  part = "shell" | "lid" | "all" | "exploded"
+part = "all";
+board_w = 28; board_l = 55; board_t = 1.6;      // typical ESP32 DevKit; boards differ!
 board_clear = 1.2;
-cavity_depth = variant == "battery" ? 18 : 11;  // battery: LiPo under board shelf
+cavity_depth = 18;  // LiPo under raised board shelf + charger bay
 outer_w = 44; outer_l = 72; corner_r = 7; wall = 2.4; floor_t = 2.0; lid_t = 2.2;
 usb_w = 14; usb_h = 6;                          // USB-C or micro-USB, bottom edge
 vent_slots = 4; antenna_bump = true; antenna_channel_w = 10;
 antenna_keepout_l = 10;                         // +Y end: no metal/battery under PCB antenna
-battery_w = 34; battery_l = 52; battery_t = 8;  // max LiPo cell (battery variant)
+battery_w = 34; battery_l = 52; battery_t = 8;  // max LiPo cell, measure yours
 charger_bay_w = 30; charger_bay_l = 10;         // TP4056 / IP5306 bay at USB end
 switch_slot_l = 12; lanyard = true; $fn = 64;
 module rrect(w,l,r,h) hull() for(x=[-w/2+r,w/2-r],y=[-l/2+r,l/2-r])
@@ -18,21 +19,21 @@ module shell() difference() {
   rrect(outer_w,outer_l,corner_r,floor_t+cavity_depth);
   translate([0,0,floor_t]) rrect(outer_w-2*wall,outer_l-2*wall,corner_r-wall,cavity_depth+1);
   translate([-usb_w/2,-outer_l/2-1,floor_t]) cube([usb_w,wall+2,usb_h]); // USB cutout
-  if (variant=="battery")  // slide-switch slot, right wall
-    translate([outer_w/2-wall-1,-14-switch_slot_l/2,floor_t+2]) cube([wall+2,switch_slot_l,5]);
+  // slide-switch slot, right wall
+  translate([outer_w/2-wall-1,-14-switch_slot_l/2,floor_t+2]) cube([wall+2,switch_slot_l,5]);
   // LED window + boot/reset pinholes, right wall
   translate([outer_w/2-wall-1,-24,floor_t+4]) rotate([0,90,0]) cylinder(d=3,h=wall+2);
   translate([outer_w/2-wall-1,-29,floor_t+4]) rotate([0,90,0]) cylinder(d=1.8,h=wall+2);
 }
 module rails() {  // board slide rails + antenna keep-out stops at +Y
-  rail_z = variant=="battery" ? floor_t+9 : floor_t;
+  rail_z = floor_t+9;  // raised shelf over the battery bay
   for(x=[-board_w/2-1,board_w/2-1]) {
     translate([x,-30,rail_z]) cube([2,56,2.2]);
-    if (variant=="battery") translate([x,-30,floor_t]) cube([2,56,9]); // shelf legs
+    translate([x,-30,floor_t]) cube([2,56,9]); // shelf legs
   }
   for(x=[-board_w/2,board_w/2-3]) translate([x,24,rail_z]) cube([3,3,4]);
 }
-module battery_bay() if (variant=="battery") {
+module battery_bay() {  // battery + charger bays, always fitted
   translate([-battery_w/2,-22,floor_t]) cube([battery_w,battery_l,1]);       // bay pad
   translate([-battery_w/2,-22,floor_t+1]) cube([2,battery_l,5]);
   translate([battery_w/2-2,-22,floor_t+1]) cube([2,battery_l,5]);

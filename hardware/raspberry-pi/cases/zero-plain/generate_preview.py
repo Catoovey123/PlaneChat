@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render preview.png from the assembly/exploded STLs."""
+"""Render preview.png (assembly + exploded, merged USB+battery design)."""
 import struct, pathlib
 import matplotlib
 matplotlib.use("Agg")
@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 base = pathlib.Path(__file__).parent
 PANELS = [('assembly.stl', 'Assembly'), ('exploded.stl', 'Exploded')]
-LIM = ((-24, 32), (-40, 40), (-3, 42))  # (xlim, ylim, zlim)
+LIM = ((-24, 32), (-46, 46), (-3, 52))  # (xlim, ylim, zlim)
 def load(name):
     d = (base/name).read_bytes(); n = struct.unpack('<I', d[80:84])[0]
     return [[struct.unpack('<3f', d[84+50*i+12+12*k:84+50*i+24+12*k]) for k in range(3)]

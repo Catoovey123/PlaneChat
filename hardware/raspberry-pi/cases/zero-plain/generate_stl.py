@@ -151,27 +151,44 @@ def emit(title, parts):
         write_stl(mesh, name, title)
 
 
-TITLE = 'PlaneChat Pi Zero plain case'
-W, L, R, WALL, FLOOR, CAV, LID_T = 40.0, 74.0, 6.0, 2.2, 2.0, 12.0, 2.2
-# Pi Zero 2 W: 65 x 30mm, antenna end +Y, ports on +X long edge, microSD -Y end.
+TITLE = 'PlaneChat Pi Zero plain case (USB + battery)'
+W, L, R, WALL, FLOOR, CAV, LID_T = 40.0, 84.0, 6.0, 2.2, 2.0, 20.0, 2.2
+# Pi Zero 2 W: 65 x 30mm, board centre y=+2, antenna end +Y, ports +X edge.
+BOARD_Y = 2.0
+
+SHELF = 9.0   # board shelf height above floor; battery/UPS bay below the board
+# Merged single design (no separate USB/battery variants): micro-USB PWR for
+# mains power/charging AND an optional battery/UPS bay under the raised board,
+# with a slide-switch slot in the -Y end wall. Bay: charger/UPS pocket at the
+# -Y end, cell bay above it, both clear of the +Y antenna keep-out.
+
+def battery_bay(m, by):
+    for x in (-17, 15):                       # bay side walls = board guide rails
+        m.box(x, by-34, FLOOR, 2, 56, SHELF+2.2)
+    m.box(-15, by-34, FLOOR, 30, 2, 7)        # -Y end stop (charger pocket end)
+    m.box(-15, by+20, FLOOR, 30, 2, SHELF)    # +Y end stop / antenna keep-out edge
+    for x in (-15, 5):                        # charger/cell divider stubs (wiring gap)
+        m.box(x, by-17, FLOOR, 10, 2, 5)
+    for x in (4, 14):                         # switch pocket rails inside -Y wall
+        m.box(x, -L/2+WALL, FLOOR, 2, (by-34)-(-L/2+WALL), 6)
 
 def shell():
     m = Mesh()
-    m.prism(rrect(W, L, R, nx=14, ny=25), 0, FLOOR)
-    gaps = [gap_right(16, 7, W),       # mini-HDMI
-            gap_right(-4, 7, W),       # micro-USB OTG (data)
-            gap_right(-20, 7, W),      # micro-USB PWR
-            gap_bottom(-6, 8, L)]      # microSD slot
-    m.wall(W, L, R, WALL, FLOOR, FLOOR+7, gaps=gaps)   # lower band: port cutouts
-    m.wall(W, L, R, WALL, FLOOR+7, FLOOR+CAV)          # upper band: solid
-    for sx in (-11.5, 11.5):                           # Pi Zero holes: 58 x 23mm
+    m.prism(rrect(W, L, R, nx=14, ny=28), 0, FLOOR)
+    m.wall(W, L, R, WALL, FLOOR, FLOOR+8,
+           gaps=[gap_bottom(10, 4.5, L)])                    # battery band: switch slot
+    gaps = [gap_right(BOARD_Y+16, 7, W),       # mini-HDMI
+            gap_right(BOARD_Y-4, 7, W),        # micro-USB OTG (data)
+            gap_right(BOARD_Y-20, 7, W),       # micro-USB PWR (mains / charging)
+            gap_bottom(-6, 8, L)]              # microSD slot
+    m.wall(W, L, R, WALL, FLOOR+8, FLOOR+15, gaps=gaps)      # port band (raised board)
+    m.wall(W, L, R, WALL, FLOOR+15, FLOOR+CAV)               # upper band: solid
+    battery_bay(m, BOARD_Y)
+    for sx in (-11.5, 11.5):                   # Pi Zero holes: 58 x 23mm
         for sy in (-29, 29):
-            m.boss(sx, sy, FLOOR, 3.0)
-    for x in (-16, 14):
-        m.box(x, -32, FLOOR, 2, 52, 2.2)               # board guide rails
-    m.box(-14, 24, FLOOR, 28, 2, 4)                    # antenna keep-out edge stop
-    for sx in (-14, 14):                               # rubber-foot pads (underside)
-        for sy in (-30, 30):
+            m.boss(sx, BOARD_Y+sy, FLOOR, SHELF)
+    for sx in (-14, 14):                       # rubber-foot pads (underside)
+        for sy in (-34, 34):
             m.prism(circle(sx, sy, 4, seg=24), -1.2, 0)
     m.annulus(W/2+4, -L/2+12, 7, 4, 3, 7, seg=36)      # lanyard loop
     m.box(W/2-2, -L/2+10, 3, 4, 4, 4)

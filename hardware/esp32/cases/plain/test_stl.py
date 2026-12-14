@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Validate STLs: binary size, triangle count, minimum bounding box (mm);
-plus parametric .scad and README keywords. Run: python3 test_stl.py"""
+"""Validate the single merged design: exactly shell/lid-or-cover/assembly/
+exploded STLs (binary size, triangle count, minimum bounding box in mm),
+no obsolete suffixed STLs, no removed wireless-charging design in the
+sources, plus .scad/README/BOM keywords and preview.png.
+Run: python3 test_stl.py"""
 import struct, pathlib
 base = pathlib.Path(__file__).parent
-expect = {'shell_usb.stl': (50, 70, 12), 'lid_usb.stl': (42, 70, 6), 'assembly_usb.stl': (50, 70, 18), 'exploded.stl': (50, 70, 34), 'shell_battery.stl': (50, 70, 19), 'lid_battery.stl': (42, 70, 6), 'assembly_battery.stl': (50, 70, 25)}
+expect = {'shell.stl': (50, 70, 19), 'lid.stl': (42, 70, 8), 'assembly.stl': (50, 70, 26), 'exploded.stl': (50, 70, 44)}
+stls = sorted(p.name for p in base.glob('*.stl'))
+assert stls == sorted(expect), stls
 for name, (mx, my, mz) in expect.items():
     d = (base/name).read_bytes(); n = struct.unpack('<I', d[80:84])[0]
     assert len(d) == 84 + 50*n and n > 500, name
@@ -15,10 +20,21 @@ for name, (mx, my, mz) in expect.items():
     assert bb[0] >= mx and bb[1] >= my and bb[2] >= mz, (name, bb)
     print(name, n, 'tris bbox', [round(x, 1) for x in bb], 'OK')
 scad = (base/'planechat_esp32_plain.scad').read_text()
-for k in ['board_w = 28', 'board_l = 55', 'variant', 'battery_w = 34', 'antenna_keepout_l', 'usb_w', 'vent_slots', 'lanyard', 'switch_slot_l']:
+for k in ['board_w = 28', 'board_l = 55', 'cavity_depth = 18', 'battery_w = 34', 'charger_bay_w', 'switch_slot_l', 'antenna_keepout_l', 'usb_w', 'vent_slots', 'lanyard']:
     assert k in scad, k
 print('scad params OK')
 readme = (base/'README.md').read_text()
-for k in ['USB variant', 'Battery variant', 'Printing', 'Assembly', 'antenna keep-out', 'TP4056', 'Untested']:
-    assert k in readme, k
-print('README OK')
+for k in ['BOM', 'USB-C', 'battery bay', 'charger bay', 'switch slot', 'TP4056', 'LiPo', 'Printing', 'Assembly', 'antenna keep-out', 'Untested']:
+    assert k.lower() in readme.lower(), k
+print('README/BOM OK')
+# Removed design must stay removed from every text source in this folder.
+forbidden = ['q' + 'i ', 'co' + 'il', 'wireless ' + 'receiver', 'magsafe' + '_power',
+             '_us' + 'b.stl', '_batt' + 'ery.stl', 'var' + 'iant']
+for p in list(base.glob('*.py')) + list(base.glob('*.scad')) + list(base.glob('*.md')):
+    text = p.read_text().lower()
+    for k in forbidden:
+        assert k not in text, (p.name, k)
+print('removed-design check OK')
+png = (base/'preview.png').read_bytes()
+assert png[:8] == b'\x89PNG\r\n\x1a\n' and len(png) > 10000
+print('preview.png OK', len(png), 'bytes')

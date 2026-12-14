@@ -1,11 +1,14 @@
-// PlaneChat MagSafe ESP32 case — parametric, mm. Print shell + lid.
+// PlaneChat magnetic-ring ESP32 case — parametric, mm. Print shell + lid.
+// Single merged design: ring pocket for magnetic attachment only (no
+// wireless charging); power/charging is USB-C, with a LiPo battery bay,
+// charger bay and switch slot built in.
 // part = "shell" | "lid" | "all" | "exploded"
 part = "all";
-board_w = 28; board_l = 55; board_t = 1.6;      // typical ESP32 DevKit; variants vary!
-board_clear = 1.2; cavity_depth = 10.5;
+board_w = 28; board_l = 55; board_t = 1.6;      // typical ESP32 DevKit; boards differ!
+board_clear = 1.2; cavity_depth = 17.5;  // fits board + battery/charger bays
 outer_w = 76; outer_l = 98; corner_r = 12; wall = 2.4; floor_t = 2.0;
 lid_t = 2.2;
-// Dedicated MagSafe ring spot (phone face, -Z): standard accessory ring
+// Dedicated magnetic ring spot (phone face, -Z): standard accessory ring
 magsafe_ring_d = 56;          // ring outer diameter (standard ~56mm)
 magsafe_ring_id = 46;         // ring inner diameter (typical 45-47mm)
 magsafe_ring_t = 1.2;         // ring thickness (typical 0.8-1.5mm)
@@ -16,18 +19,25 @@ glue_channels = 8; glue_channel_w = 1.6; glue_channel_d = 0.5;
 retention_lips = 4;           // small lips over ring outer edge (flex/snap + glue)
 align_slot_l = 14; align_slot_w = 5; align_slot_depth = 1.5; // alignment magnet slot below ring
 usb_w = 10; usb_h = 4.5; vent_slots = 6;
+battery_w = 30; battery_l = 62; battery_t = 8;   // max LiPo cell, measure yours
+charger_bay_w = 18; charger_bay_l = 24;          // TP4056 / IP5306 class board
+switch_slot_l = 14;                              // slide-switch slot, right wall
 antenna_bump = true; antenna_channel_w = 10;     // external antenna / PCB keep-out
 lanyard = true; $fn = 72;
 module rrect(w,l,r,h) hull() for(x=[-w/2+r,w/2-r],y=[-l/2+r,l/2-r]) translate([x,y,0]) cylinder(r=r,h=h);
 module shell() difference() {
   rrect(outer_w,outer_l,corner_r,floor_t+cavity_depth);
   translate([0,2,floor_t]) rrect(outer_w-2*wall,outer_l-2*wall,corner_r-wall,cavity_depth+1);
-  // USB-C cutout, bottom edge (board USB end down)
+  // USB-C cutouts, bottom edge: ESP32 (centre) + charger board (right,
+  // for charging the battery / running from USB-C power)
   translate([-usb_w/2,-outer_l/2-1,floor_t+1.2]) cube([usb_w,wall+2,usb_h]);
+  translate([25-usb_w/2-1,-outer_l/2-1,floor_t+1.2]) cube([usb_w+2,wall+2,usb_h]);
+  // slide-switch slot, right wall
+  translate([outer_w/2-wall-1,-8,floor_t+4]) cube([wall+2,switch_slot_l,5]);
   // LED window + boot/reset pinholes in floor-side wall
   translate([outer_w/2-wall-1,-18,floor_t+3]) rotate([0,90,0]) cylinder(d=3,h=wall+2);
   translate([outer_w/2-wall-1,-26,floor_t+3]) rotate([0,90,0]) cylinder(d=1.8,h=wall+2);
-  // Dedicated recessed MagSafe ring pocket in raised pad (see magsafe_pad)
+  // Dedicated recessed magnetic ring pocket in raised pad (see magsafe_pad)
   translate([0,6,-ring_pad_t-0.1]) difference(){
     cylinder(d=magsafe_ring_d+ring_pocket_clear,h=ring_pocket_depth+0.1);
     cylinder(d=magsafe_ring_id-ring_pocket_clear,h=ring_pocket_depth+0.3); }
@@ -79,27 +89,14 @@ if(part=="lid") lid();
 if(part=="all") translate([0,0,floor_t+cavity_depth]) lid();
 if(part=="exploded") translate([0,0,floor_t+cavity_depth+18]) lid();
 
-// ---- Variants: variant = "base" | "magsafe_power" | "battery" ----
-variant = "base";
-coil_d = 48; coil_t = 2.0;            // Qi receiver coil, centred on ring centre y=6
-battery_w = 30; battery_l = 62; battery_t = 8;  // max LiPo cell, measure yours
-module variant_features() {
-  if (variant == "magsafe_power") {
-    // coil pocket + ferrite seat, wiring channel, regulator bay, heat vents
-    translate([0,6,floor_t]) difference(){ cylinder(d=coil_d,h=1.6); cylinder(d=coil_d-6,h=1.8); }
-    translate([-2,-30,floor_t]) cube([4,20,1.2]);          // wiring channel
-    translate([18,-42,floor_t]) cube([16,22,2]);           // regulator bay
-    for(i=[0:5]) translate([-30+i*11,34,floor_t+8]) cube([6,10,6.5]); // vent pillars
-  }
-  if (variant == "battery") {
-    translate([-34,-44,floor_t]) cube([battery_w,battery_l,1]); // battery bay pad
-    translate([-34,-44,floor_t+1]) cube([2,battery_l,5]);
-    translate([-6,-44,floor_t+1]) cube([2,battery_l,5]);
-    translate([16,-44,floor_t]) cube([18,24,2]);           // charger bay TP4056/IP5306
-    translate([outer_w/2-3,-8,floor_t+4]) cube([3,14,5]);  // switch slot surround
-    translate([-2,-46,floor_t]) cube([4,10,1.2]);          // wiring channel
-  }
+module power_bays() {  // merged USB-C + battery power (always fitted)
+  translate([-34,-44,floor_t]) cube([battery_w,battery_l,1]);        // battery bay pad
+  translate([-34,-44,floor_t+1]) cube([2,battery_l,5]);
+  translate([-6,-44,floor_t+1]) cube([2,battery_l,5]);
+  translate([-34,16,floor_t+1]) cube([battery_w,2,5]);               // bay end stop
+  translate([16,-44,floor_t]) cube([charger_bay_w,charger_bay_l,2]); // charger bay
+  translate([16,-22,floor_t+2]) cube([charger_bay_w,2,2]);           // charger end stop
+  translate([outer_w/2-3,-8,floor_t+4]) cube([3,switch_slot_l,5]);   // switch surround
+  translate([-2,-46,floor_t]) cube([4,10,1.2]);                      // wiring channel
 }
-// Cavity depth by variant: base 10.5, magsafe_power 14.5, battery 17.5
-// (set cavity_depth accordingly; generate_stl.py emits all three STL sets)
-variant_features();
+if(part=="shell"||part=="all"||part=="exploded") power_bays();
