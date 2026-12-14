@@ -18,7 +18,7 @@ using a category or tracker page.
 
 | Part | Cheapest legit product (direct link) | Price | Notes |
 | --- | --- | --- | --- |
-| ESP32 DevKitC-32 board, USB-C, 38-pin | [AliExpress item 1005013033169318](https://www.aliexpress.com/item/1005013033169318.html) | A$10.77 allowance (exact price unverified) | Caspar-selected item. Exact model/dimensions/USB/pin count could not be verified from the listing page or search on 13 Dec 2026, so cases are sized to the verified ESP32-DevKitC-32 Type-C 38-pin clone spec 52 x 28 mm with centred USB-C. Select the Type-C 38-pin variant if the listing offers options; measure board and USB position on arrival before printing. |
+| ESP32-S3 DevKitC-1 board, dual USB-C, 44-pin | [AliExpress item 1005013033169318](https://www.aliexpress.com/item/1005013033169318.html) | A$10.77 allowance (exact price unverified) | Caspar-selected item. Select the **ESP32-S3 DevKitC-1 N8R2** or **N16R8** variant. Cases sized for ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB). Dual USB-C holes centred ±6.7 mm from board centre (UART + native USB/OTG). Measure USB centre spacing and header protrusion on arrival before printing; clones vary. |
 | LiPo battery, 3.7 V ~1,100 mAh, protected, JST-PH | [Core Electronics Polymer Lithium Ion Battery 1000mAh](https://core-electronics.com.au/polymer-lithium-ion-battery-1000mah-38458.html) | A$8.65 | Buy in AU, not AliExpress (capacity/protection unverifiable, loose-cell air freight restricted; road transport only). Check dimensions against the case bay and JST polarity with a multimeter before connecting. Backorder at last check. |
 | TP4056 charger + protection board, USB-C | [USB-C Li-ion charging module (AliExpress)](https://pl.aliexpress.com/item/1005009438702687.html) | A$0.56 | Price researched 13 Dec 2026 (US$0.33, 4.8 stars, 10K+ sold class listing); the direct item link is a USB-C charging module found verbatim in search results — only buy if the listing confirms the **Type-C + protection (2-in-1)** variant (DW01 + 8205, separate B+/B- and OUT+/OUT- pads). 1 A charge is ~1C for a 1,100 mAh cell. Never wire a TP4056 straight to VIN. |
 | MT3608 boost module | [MT3608 boost converter, USB-C (AliExpress)](https://pl.aliexpress.com/item/1005011548818999.html) | A$1.40 | Price researched 13 Dec 2026 (US$0.83, 4.5 stars, 761 sold class listing); direct item link found verbatim in search results — confirm variant/price at checkout. Set output to **5.0 V** with a multimeter before connecting the ESP32. |
@@ -71,7 +71,7 @@ Representative same-module images where the exact AliExpress listing photo
 could not be verified; exact-product images are labelled as such. No image
 was fabricated.
 
-![ESP32 DevKitC-32D](https://img.joomcdn.net/8f8e425cbb859b65db2cb3483424fda223d8b33c_original.jpeg)
+<!-- product image removed: previous image was DevKitC-32, not S3 DevKitC-1; no verified S3 image URL -->
 
 ![LiPo 3.7V 1000mAh (exact Core Electronics product)](https://core-electronics.com.au/media/catalog/product/c/e/ce04377.jpg)
 

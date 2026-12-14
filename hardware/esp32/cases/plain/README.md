@@ -39,8 +39,8 @@ automatically. For a clean CSG mesh, export from OpenSCAD.
 
 | Qty | Part | Spec / notes |
 | --- | --- | --- |
-| 1 | ESP32 relay board | AliExpress item 1005013033169318 (exact listing specs unverifiable from page/search 13 Dec 2026; sized for verified ESP32-DevKitC-32 Type-C 38-pin clone spec 52 x 28 mm, USB-C centred on short end — select Type-C option if offered, measure on arrival) |
-| 1 | Protected LiPo cell | ≤34 × 52 × 8 mm, single cell, with protection circuit |
+| 1 | ESP32 relay board | AliExpress item 1005013033169318 — select ESP32-S3 DevKitC-1 N8R2 or N16R8 option (ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB)) |
+| 1 | Protected LiPo cell | ≤18 × 52 × 8 mm (narrow cell between pin channels), single cell, with protection circuit |
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the 30 × 10 mm charger bay at the USB end |
 | 1 | Slide switch | Fits the 12 mm switch slot in the right wall |
 | 1 | Foam pad | Under the cell in the battery bay |
@@ -51,15 +51,13 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
 
 ## Dimensions and compatibility
 
-- Case body: 44 × 72 mm; ≈27.2 mm overall including the lid antenna
-  bump (shell ≈20 mm, cavity depth 18 mm).
-- Board: ESP32-DevKitC-32 Type-C 38-pin ≈52 × 28 mm (item 1005013033169318, exact specs unverified) on the raised shelf, USB
+- Case body: 48 × 80 mm; ≈24.2 mm overall (shell ≈22 mm, cavity depth 20 mm). Dual USB-C holes in bottom wall, centres ±6.7 mm; charger USB-C in top wall.
+- Board: ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB) (item 1005013033169318) on the raised shelf, USB
   end down (−Y), PCB antenna at the top (+Y). Boards differ in
   length, connector, header height and antenna position — measure
   yours and adjust `board_w`, `board_l`, `cavity_depth`, `usb_w` in
   the OpenSCAD source before printing.
-- Battery bay: cell ≤34 × 52 × 8 mm under the board shelf, end stop
-  below the antenna zone. Charger bay: 30 × 10 mm at the USB end.
+- Battery bay: cell ≤18 × 52 × 8 mm under the centre bridge, between the pin channels. Charger bay: 18 × 13 mm at the top end.
   Switch slot: 12 mm, right wall.  are in the OpenSCAD model.
 - Antenna keep-out: the top ~10 mm of the cavity (above the board
   stops) and the solid lid/channel must stay free of metal,

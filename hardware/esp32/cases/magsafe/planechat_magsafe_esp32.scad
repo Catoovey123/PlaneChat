@@ -3,8 +3,8 @@
 // minimal battery switch slot only. No vents, lanyard, antenna bump,
 // LED/reset holes or extra indents. MagSafe ring pocket only.
 part = "all"; // shell | lid | all | exploded
-w = 76; l = 98; cavity_depth = 17.5; wall = 2.4; floor_t = 2; lid_t = 2.2; r = 8;
-board_w = 28; board_l = 52; battery_w = 30; battery_l = 62;
+w = 76; l = 98; cavity_depth = 19.5; wall = 2.4; floor_t = 2; lid_t = 2.2; r = 8;
+board_w = 27.94; board_l = 57.15; pin_row_l = 53.34; pin_spacing = 25.40; header_clear = 9.5; usb_centres = [-6.7, 6.7]; // ESP32-S3 DevKitC-1 N8R2/N16R8 44-pin dual USB-C battery_w = 30; battery_l = 62;
 charger_bay_w = 18; switch_slot_l = 12;
 magsafe_ring_d = 56; magsafe_ring_id = 46;
 $fn = 64;
@@ -18,7 +18,7 @@ module shell() difference() {
     translate([0,0,-2]) difference(){cylinder(d=63,h=2); translate([0,0,-0.1]) cylinder(d=magsafe_ring_d+0.6,h=1.6); translate([0,0,-0.1]) cylinder(d=magsafe_ring_id-0.6,h=2.2);} // plain ring pocket
   }
   translate([0,0,floor_t]) linear_extrude(cavity_depth+1) rrect(w-2*wall,l-2*wall,max(r-wall,1));
-  translate([-5,-l/2-1,4]) cube([10,wall+2,6]); translate([20,-l/2-1,4]) cube([10,wall+2,6]); // ESP32 + charger USB-C
+  translate([-12.2,-l/2-1,9]) cube([11,wall+2,6]); translate([1.2,-l/2-1,9]) cube([11,wall+2,6]); // dual S3 USB-C centres +-6.7 translate([20,-l/2-1,4]) cube([10,wall+2,6]); // ESP32 + charger USB-C
   translate([w/2-wall-1,-switch_slot_l/2,4]) cube([wall+2,switch_slot_l,6]); // switch slot
 }
 module lid() linear_extrude(lid_t) rrect(w,l,r); // plain solid lid

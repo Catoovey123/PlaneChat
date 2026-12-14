@@ -24,9 +24,10 @@ KEEPOUT_D = 30.0                 # antenna keep-out strip along top edge
 # Raised housing along hinge-side third (below logo, away from keep-out)
 HOUSING = (-128.0, -90.0, 128.0, -26.0)   # x0,y0,x1,y1
 WALL = 2.2
-BAY_H = 12.5                     # housing wall height above plate (merged design)
+BAY_H = 18.0                     # housing wall height above plate (merged design)
 COVER_T = 1.8
-BOARD_W, BOARD_L = 28.0, 52.0    # DevKitC-32 Type-C 38-pin 52x28, item 1005013033169318 unverified, antenna up
+BOARD_W, BOARD_L = 27.94, 57.15  # ESP32-S3 DevKitC-1 N8R2/N16R8 44-pin, pin rows 53.34, spacing 25.40, dual USB-C centres +-6.7 from board centre, headers ~8.5 below PCB
+HEADER_CLEAR = 9.5
 BATTERY_W, BATTERY_L = 92.0, 50.0  # max flat LiPo pouch, e.g. ~5000mAh class
 
 def rrect(w, d, r, seg=8, cx=0.0, cy=0.0):
@@ -84,8 +85,7 @@ def shell():
     m = Mesh(); plate(m)
     x0, y0, x1, y1 = HOUSING; h = BAY_H; zt = PLATE_T + h
     # --- raised housing walls; USB-C cutouts = gaps in hinge-side wall ---
-    usb_board = (-103, -91)              # ESP32 USB-C, board centre x=-97
-    gaps = [usb_board,
+    gaps = [(-109.2, -98.2), (-95.8, -84.8),  # dual S3 USB-C, centres -103.7/-90.3 (board centre -97 +-6.7)
             (62, 74),                    # charger USB-C (charge in), x=68
             (92, 104)]                   # power switch slot, x=98
     m.wall_x(x0, x1, y0, PLATE_T, zt, gaps=gaps)                 # front (hinge side)
@@ -94,10 +94,11 @@ def shell():
     m.box(x1-WALL, y0, PLATE_T, WALL, y1-y0, h)
     # --- ESP32 bay (left): board vertical, antenna end toward keep-out ---
     bx = -97 - BOARD_W/2
-    for dx in (-2.4, BOARD_W+0.4):                               # slide rails
-        m.box(bx+dx, y0+4, PLATE_T, 2, BOARD_L+4, 2.4)
-    m.box(bx-2.4, y0+4+BOARD_L+2, PLATE_T, BOARD_W+4.8, 2, 4)    # antenna-end stop
-    m.box(bx, y0+2, PLATE_T, BOARD_W, 2, 1.2)                    # USB-end rest
+    for dx in (-2.4, BOARD_W+0.4):                               # slide rails 28.6 inner
+        m.box(bx+dx, y0+2, PLATE_T, 2, BOARD_L+2, HEADER_CLEAR+2.2)
+    m.box(-106, y0+3, PLATE_T+8, 18, 54, 1.5)                    # centre bridge between pin rows (x=-97+-12.7 channels)
+    m.box(-106, y0+3, PLATE_T, 18, 3, 8); m.box(-106, y0+54, PLATE_T, 18, 3, 8)
+    m.box(bx-2.4, y0+2+BOARD_L+0.5, PLATE_T, BOARD_W+4.8, 2, HEADER_CLEAR+4)  # antenna stop
     # divider between ESP32 bay and the rest
     m.box(-78, y0+WALL, PLATE_T, 2, y1-y0-2*WALL, h-2)
     #  merged USB-C + battery power, always fitted

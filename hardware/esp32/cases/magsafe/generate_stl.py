@@ -9,13 +9,19 @@ overlapping closed solids; most slicers union them automatically.
 """
 import math, struct, pathlib
 OUT = pathlib.Path(__file__).parent
-W, L, R, WALL, FLOOR, CAV = 76.0, 98.0, 12.0, 2.4, 2.0, 17.5
+W, L, R, WALL, FLOOR, CAV = 76.0, 98.0, 12.0, 2.4, 2.0, 19.5
+# Board: ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15x27.94mm,
+# pin rows 53.34mm long, 25.40mm between rows, dual USB-C side by side at
+# short end (centres x=+-6.7), soldered headers protrude ~8.5mm below PCB.
+BOARD_W, BOARD_L, PIN_ROW_L, PIN_SPACING = 27.94, 57.15, 53.34, 25.40
+USB_CENTRES = (-6.7, 6.7)  # dual USB-C at -Y short end
+HEADER_CLEAR = 9.5  # clearance under PCB for header plastic + pins
 BATTERY_W, BATTERY_L, BATTERY_T = 30.0, 62.0, 8.0   # max LiPo cell, measure yours
 CHARGER_W, CHARGER_L = 18.0, 24.0                   # TP4056 / IP5306 class board
 SWITCH_SLOT_L = 14.0                                # slide-switch slot, right wall
 LID_T = 2.2
 
-def rrect(w, l, r, seg=10, cy=0.0, nx=18, ny=22):
+def rrect(w, l, r, seg=10, cy=0.0, nx=38, ny=22):
     """Rounded-rect perimeter, CCW, straight edges subdivided (fixed nx/ny
     so outer/inner rings pair up and port gaps actually cut the wall)."""
     arcs = []
@@ -77,23 +83,28 @@ def shell(cav=CAV):
     m = Mesh()
     m.prism(rrect(W, L, R), 0, FLOOR)                                  # floor
     outer, inner = rrect(W, L, R), rrect(W-2*WALL, L-2*WALL, R-WALL)
-    gaps = [lambda x, y: y < -L/2+1 and abs(x) < 7,          # ESP32 USB-C, bottom centre
+    gaps = [lambda x, y: y < -L/2+1 and abs(x+6.7) < 5.5,   # S3 USB-C 1 (UART)
+            lambda x, y: y < -L/2+1 and abs(x-6.7) < 5.5,   # S3 USB-C 2 (native/OTG)
             lambda x, y: y < -L/2+1 and 19 < x < 31,         # charger USB-C, bottom right
             lambda x, y: x > W/2-1 and -8 < y < 6]           # switch slot, right wall
-    m.ring_wall(outer, inner, FLOOR, FLOOR+6, gaps=gaps)      # lower band: port gaps
-    m.ring_wall(outer, inner, FLOOR+6, FLOOR+cav)             # upper band: solid
+    # Port band raised: board sits on shelf so USB-C aligns ~FLOOR+HEADER_CLEAR
+    m.ring_wall(outer, inner, FLOOR, FLOOR+13, gaps=gaps)     # lower band: port gaps
+    m.ring_wall(outer, inner, FLOOR+13, FLOOR+cav)            # upper band: solid
     # Dedicated magnetic ring spot (attachment only, no charging): raised pad, recessed pocket for standard
     # 56mm OD / 46mm ID / ~1.2mm ring. Plain pocket only.
     m.annulus(0, 6, 31.5, 28.3, -2.0, 0)                              # pad outer wall (pocket OD 56.6)
     m.annulus(0, 6, 22.7, 20.0, -2.0, -0.5)                           # pocket inner wall (ID 45.4)
     m.annulus(0, 6, 28.3, 22.7, -0.5, -0.4)                           # pocket floor (depth 1.5 from pad face)
-    for x in (-16.3, 14.3): m.box(x, -35.5, FLOOR, 2, 56, 2.2)        # rails: 28.6mm inner for 52x28 board
-    for x in (-14, 11): m.box(x, 23.5, FLOOR, 3, 3, 4)                 # board stops / antenna keep-out edge
-    # Merged USB-C + battery power: LiPo bay (left), charger bay (bottom
-    # right, its USB-C aligns with the second bottom cutout), switch slot.
-    m.box(-34, -44, FLOOR, BATTERY_W, BATTERY_L, 1.0)         # battery bay floor pad
-    m.box(-34, -44, FLOOR+1.0, 2, BATTERY_L, 5.0); m.box(-6, -44, FLOOR+1.0, 2, BATTERY_L, 5.0)
-    m.box(-34, 16, FLOOR+1.0, BATTERY_W, 2, 5.0)              # bay end stop
+    # Board bay: PCB underside at FLOOR+HEADER_CLEAR, resting on centre shelf
+    # strip between pin rows; 44 header pins hang in side channels
+    # x=+-12.7 (25.40 spacing), channel width 3.6, length 53.34+clearance.
+    m.box(-9, -44, FLOOR, 18, 54, HEADER_CLEAR)               # centre shelf (between pin rows)
+    for x in (-16.3, 14.3): m.box(x, -46, FLOOR, 2, 58, HEADER_CLEAR+2.2)  # side rails, 28.6 inner
+    for x in (-14, 11): m.box(x, 12.5, FLOOR, 3, 3, HEADER_CLEAR+4)  # antenna-end stops
+    # Battery bay across top (clear of board/antenna): cell <=62x30 rotated
+    m.box(-32, 15, FLOOR, 64, 30, 1.0)                        # battery bay floor pad
+    m.box(-32, 15, FLOOR+1.0, 64, 2, 5.0); m.box(-32, 43, FLOOR+1.0, 64, 2, 5.0)
+    m.box(-32, 15, FLOOR+1.0, 2, 30, 5.0); m.box(30, 15, FLOOR+1.0, 2, 30, 5.0)
     m.box(16, -44, FLOOR, CHARGER_W, CHARGER_L, 2.0)          # TP4056/IP5306 charger bay
     m.box(16, -22, FLOOR+2.0, CHARGER_W, 2, 2.0)              # charger bay end stop
     m.box(W/2-3, -8, FLOOR+4, 3, SWITCH_SLOT_L, 5)            # switch slot surround

@@ -6,7 +6,7 @@ sources, plus .scad/README/BOM keywords and preview.png.
 Run: python3 test_stl.py"""
 import struct, pathlib
 base = pathlib.Path(__file__).parent
-expect = {'shell.stl': (43.9, 71.9, 19.9), 'lid.stl': (43.9, 71.9, 4.7), 'assembly.stl': (43.9, 71.9, 22.1), 'exploded.stl': (43.9, 71.9, 40.1)}
+expect = {'shell.stl': (47.9, 79.9, 21.9), 'lid.stl': (47.9, 79.9, 4.7), 'assembly.stl': (47.9, 79.9, 24.1), 'exploded.stl': (47.9, 79.9, 42.1)}
 stls = sorted(p.name for p in base.glob('*.stl'))
 assert stls == sorted(expect), stls
 for name, (mx, my, mz) in expect.items():
@@ -24,7 +24,7 @@ for k in ['switch_slot_l', 'battery_w', 'board_w', 'Simple design' if False else
     assert k in scad, k
 print('scad params OK')
 readme = (base/'README.md').read_text()
-for k in ['Simple design', 'battery', 'USB', 'switch', 'Printing', 'Assembly', 'Untested']:
+for k in ['Simple design', 'battery', 'USB', 'switch', 'Printing', 'Assembly', 'Untested', 'ESP32-S3', '44-pin', '57.15']:
     assert k.lower() in readme.lower(), k
 print('README/BOM OK')
 # Removed design must stay removed from every text source in this folder.

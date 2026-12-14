@@ -3,8 +3,8 @@
 // minimal battery switch slot only. No vents, lanyard, antenna bump,
 // LED/reset holes or extra indents.
 part = "all"; // shell | lid | all | exploded
-w = 44; l = 72; cavity_depth = 18; wall = 2.4; floor_t = 2; lid_t = 2.2; r = 8;
-board_w = 28; board_l = 52; battery_w = 34; battery_l = 52;
+w = 48; l = 80; cavity_depth = 20; wall = 2.4; floor_t = 2; lid_t = 2.2; r = 8;
+board_w = 27.94; board_l = 57.15; pin_row_l = 53.34; pin_spacing = 25.40; header_clear = 9.5; usb_centres = [-6.7, 6.7]; // ESP32-S3 DevKitC-1 N8R2/N16R8 44-pin dual USB-C battery_w = 34; battery_l = 52;
 charger_bay_w = 18; switch_slot_l = 12;
 $fn = 64;
 module rrect(w,l,r) hull() for(x=[-w/2+r,w/2-r]) for(y=[-l/2+r,l/2-r]) translate([x,y]) circle(r=r);
@@ -17,7 +17,7 @@ module shell() difference() {
     
   }
   translate([0,0,floor_t]) linear_extrude(cavity_depth+1) rrect(w-2*wall,l-2*wall,max(r-wall,1));
-  translate([-5,-l/2-1,4]) cube([10,wall+2,6]); // USB-C power/charging
+  translate([-12.2,-l/2-1,9]) cube([11,wall+2,6]); translate([1.2,-l/2-1,9]) cube([11,wall+2,6]); // dual S3 USB-C centres +-6.7 // USB-C power/charging
   translate([w/2-wall-1,-switch_slot_l/2,4]) cube([wall+2,switch_slot_l,6]); // switch slot
 }
 module lid() linear_extrude(lid_t) rrect(w,l,r); // plain solid lid

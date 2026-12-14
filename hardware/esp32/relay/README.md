@@ -18,7 +18,7 @@ C++, host-tested); the sketch is only NimBLE glue.
 
 ## Requirements
 
-- ESP32 development board, USB cable, USB power source
+- ESP32-S3 DevKitC-1 N8R2/N16R8 development board (44-pin, dual USB-C), USB cable, USB power source
 - Arduino IDE or Arduino CLI with the ESP32 Arduino core
 - **NimBLE-Arduino 2.x** library (Arduino IDE → Library Manager →
   "NimBLE-Arduino"). The BLE library bundled with the ESP32 core
@@ -34,8 +34,8 @@ A 3D-printed MagSafe case for the board is available in
 2. Open `planechat_esp32_relay.ino` in Arduino IDE (keep
    `planechat_relay_core.h` in the same folder), or compile with
    Arduino CLI.
-3. Select your board (e.g. **ESP32 Dev Module**) and serial port.
-4. Compile and upload, then power the board over USB-C.
+3. Select **ESP32S3 Dev Module** (not ESP32 Dev Module) and the serial port on the UART USB-C port (the other USB-C is native USB/OTG). Set flash size to match your variant: N8R2 = 8 MB flash / 2 MB PSRAM, N16R8 = 16 MB flash / 8 MB PSRAM; enable PSRAM (OPI) if your build uses it.
+4. Compile and upload via the UART USB-C port, then power the board over either USB-C port. Note: ESP32-S3 is BLE-only (no Bluetooth Classic), which is all PlaneChat relay needs.
 5. Serial monitor (115200) shows `PlaneChat Relay up: esp32-relay-…`
    and connect/hello lines (metadata only, never message text).
 

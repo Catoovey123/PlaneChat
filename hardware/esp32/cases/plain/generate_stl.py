@@ -72,7 +72,7 @@ class Mesh:
                     self.quad((o[0],o[1],z0),(inn[0],inn[1],z0),
                               (inn[0],inn[1],z1),(o[0],o[1],z1))
     def wall(self, w, l, r, t, z0, z1, gaps=()):
-        nx, ny = max(8, int(w/3)), max(8, int(l/3))
+        nx, ny = max(8, int(w/1.5)), max(8, int(l/3))
         self.ring_wall(rrect(w, l, r, nx=nx, ny=ny),
                        rrect(w-2*t, l-2*t, max(r-t, 1), nx=nx, ny=ny), z0, z1, gaps)
     def box(self, x, y, z, dx, dy, dz):
@@ -115,32 +115,38 @@ def emit(title, parts):
         write_stl(mesh, name, title)
 
 
-TITLE = 'PlaneChat ESP32 plain case'
-W, L, R, WALL, FLOOR, LID_T = 44.0, 72.0, 7.0, 2.4, 2.0, 2.2
-# Board: ESP32-DevKitC-32 Type-C 38-pin ~52 x 28mm (item 1005013033169318 unverified), USB end at -Y, PCB antenna at +Y.
+TITLE = 'PlaneChat ESP32-S3 plain case'
+W, L, R, WALL, FLOOR, LID_T = 48.0, 80.0, 7.0, 2.4, 2.0, 2.2
+# Board: ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15x27.94mm,
+# pin rows 53.34mm, 25.40mm between rows, dual USB-C at short end
+# (centres x=+-6.7), headers protrude ~8.5mm below PCB.
+BOARD_W, BOARD_L, PIN_ROW_L, PIN_SPACING = 27.94, 57.15, 53.34, 25.40
+USB_CENTRES = (-6.7, 6.7); HEADER_CLEAR = 9.5
 
-def shell(cav=18.0):
+def shell(cav=20.0):
     m = Mesh()
-    m.prism(rrect(W, L, R, nx=15, ny=24), 0, FLOOR)               # floor
-    usb = [gap_bottom(0, 7, L),                                    # USB-C cutout (ESP32 + charger)
-           gap_right(-14, 6, W)]                                   # switch slot, right wall
-    m.wall(W, L, R, WALL, FLOOR, FLOOR+6, gaps=usb)                # lower band: port gaps
-    m.wall(W, L, R, WALL, FLOOR+6, FLOOR+cav)                      # upper band: solid
-    rail_z = FLOOR + 9                                             # raised board shelf over battery
-    for x in (-16.3, 14.3):  # 28.6mm inner width for 28mm board
-        m.box(x, -30, rail_z, 2, 54, 2.2)                          # board slide rails
-        m.box(x, -30, FLOOR, 2, 56, 9)                             # shelf legs
+    m.prism(rrect(W, L, R, nx=32, ny=27), 0, FLOOR)
+    usb = [gap_bottom(-6.7, 5.5, L), gap_bottom(6.7, 5.5, L),  # dual S3 USB-C
+           gap_top(0, 6, L),                                   # charger USB-C (top)
+           gap_right(-14, 6, W)]                               # switch slot
+    m.wall(W, L, R, WALL, FLOOR, FLOOR+13, gaps=usb)
+    m.wall(W, L, R, WALL, FLOOR+13, FLOOR+cav)
+    # Centre bridge shelf between pin rows; pins hang in side channels x=+-12.7
+    m.box(-9, -36, FLOOR+8, 18, 55, 1.5)                       # bridge top, PCB rests here
+    m.box(-9, -36, FLOOR, 18, 3, 8); m.box(-9, 16, FLOOR, 18, 3, 8)  # bridge legs
+    for x in (-16.3, 14.3):
+        m.box(x, -37.5, FLOOR, 2, 59, HEADER_CLEAR+2.2)        # side rails 28.6 inner
     for x in (-14, 11):
-        m.box(x, 24, rail_z, 3, 3, 4)                              # stops / antenna keep-out edge
-    #  battery + charger bays (always fitted)
-    m.box(-17, -22, FLOOR, 34, 52, 1.0)                        # LiPo bay pad (<=34x52 cell)
-    m.box(-17, -22, FLOOR+1, 2, 52, 5); m.box(15, -22, FLOOR+1, 2, 52, 5)  # bay walls
-    m.box(-17, 28, FLOOR+1, 34, 2, 5)                          # bay end stop (below antenna)
-    m.box(-15, -34, FLOOR, 30, 10, 2.0)                        # TP4056/IP5306 charger bay
-    m.box(-2, -24, FLOOR, 4, 4, 1.2)                           # wiring channel
+        m.box(x, 21.5, FLOOR, 3, 3, HEADER_CLEAR+4)            # antenna stops
+    # Battery under bridge, between pin channels: cell <=18x52x8
+    m.box(-10, -32, FLOOR, 20, 52, 1.0)
+    m.box(-10, -32, FLOOR+1, 2, 52, 5); m.box(8, -32, FLOOR+1, 2, 52, 5)
+    # Charger bay at top, USB-C at top wall
+    m.box(-9, 24, FLOOR, 18, 13, 2.0)
+    m.box(-2, 20, FLOOR, 4, 4, 1.2)
     return m
 
-def lid(cav=18.0, zoff=0.0):
+def lid(cav=20.0, zoff=0.0):
     return solid_lid(W, L, R, WALL, FLOOR+cav+zoff, LID_T)
 
 if __name__ == '__main__':

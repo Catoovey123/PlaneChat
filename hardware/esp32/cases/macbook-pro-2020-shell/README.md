@@ -59,12 +59,12 @@ measure and treat as a new fit check.
   (`logo_window`, on by default — set `false` for a solid plate).
 - Raised housing along the hinge-side third (256 × 64 mm), below the logo:
   ≈13.9 mm above the lid back at the wall, ≈15.7 mm with the cover.
-- ESP32 bay: board ≈52 × 28 mm (DevKitC-32 Type-C 38-pin, item 1005013033169318 unverified), antenna end pointing up
-  toward the top edge, USB-C cutout in the hinge-side wall. Boards
+- ESP32 bay: board ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB), antenna end pointing up
+  toward the top edge, dual USB-C cutouts in the hinge-side wall, centres ±6.7 mm from board centre, header pins in side channels under centre bridge. Boards
   differ — measure length, width, header height, antenna and USB position.
 - Battery bay: flat pouch up to ≈92 × 50 × 8 mm on a foam pad (roughly a
   4000–5000 mAh single-cell class pouch; check the actual cell's stated size).
-- Charger bay: ≈52 × 30 mm (TP4056 / IP5306 class), second USB-C cutout for
+- Charger bay: ≈52 × 30 mm (TP4056 / IP5306 class), charger USB-C cutout for
   charge-in and a switch slot in the hinge-side wall, plus a cable tray,
   guide posts and strain-relief exit for the USB-C cable to the Mac's ports.
 - **Antenna keep-out:** the top 30 mm strip of the plate is plastic only —
@@ -96,7 +96,7 @@ OpenSCAD.
 
 | Qty | Part | Spec / notes |
 | --- | --- | --- |
-| 1 | ESP32 relay board | AliExpress item 1005013033169318 (exact listing specs unverifiable from page/search 13 Dec 2026; sized for verified ESP32-DevKitC-32 Type-C 38-pin clone spec 52 x 28 mm, USB-C centred on short end — select Type-C option if offered, measure on arrival) |
+| 1 | ESP32 relay board | AliExpress item 1005013033169318 — select ESP32-S3 DevKitC-1 N8R2 or N16R8 option (ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB)) |
 | 1 | Protected LiPo pouch cell | ≤92 × 50 × 8 mm, single cell, with protection circuit |
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the ≈52 × 30 mm charger bay |
 | 1 | Slide switch | Fits the 12 mm switch slot in the hinge-side wall |

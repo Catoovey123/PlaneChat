@@ -41,7 +41,7 @@ automatically. For a clean CSG mesh, export from OpenSCAD.
 
 | Qty | Part | Spec / notes |
 | --- | --- | --- |
-| 1 | ESP32 relay board | AliExpress item 1005013033169318 (exact listing specs unverifiable from page/search 13 Dec 2026; sized for verified ESP32-DevKitC-32 Type-C 38-pin clone spec 52 x 28 mm, USB-C centred on short end — select Type-C option if offered, measure on arrival) |
+| 1 | ESP32 relay board | AliExpress item 1005013033169318 — select ESP32-S3 DevKitC-1 N8R2 or N16R8 option (ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB)) |
 | 1 | Magnetic accessory ring | 56 mm OD / ≈46 mm ID / ≈1.2 mm thick, for attachment only |
 | 1 | Protected LiPo cell | ≤30 × 62 × 8 mm, single cell, with protection circuit |
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the 18 × 24 mm charger bay |
@@ -54,15 +54,15 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
 
 ## Dimensions and compatibility
 
-- Case body: 76 × 98 mm; ≈28.7 mm overall thickness including the
-  magnetic-ring pad and solid lid (shell ≈21.5 mm, cavity
-  depth 17.5 mm).
-- Board: ESP32-DevKitC-32 Type-C 38-pin ≈52 × 28 mm (item 1005013033169318, exact specs unverified), USB end down (−Y), PCB
+- Case body: 76 × 98 mm; ≈25.7 mm overall thickness including the
+  magnetic-ring pad and solid lid (shell ≈23.5 mm, cavity
+  depth 19.5 mm). Dual USB-C holes in bottom wall, centres ±6.7 mm.
+- Board: ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB) (item 1005013033169318), USB end down (−Y), PCB
   antenna at the top (+Y) in the antenna keep-out. Boards differ in
   length, connector, header height and antenna position — measure
   yours and adjust `board_w`, `board_l`, `cavity_depth` in the
   OpenSCAD source before printing.
-- Battery bay: cell ≤30 × 62 × 8 mm (left side). Charger bay:
+- Battery bay: cell ≤62 × 30 × 8 mm across the top, clear of board/antenna. Charger bay:
   18 × 24 mm at the bottom right, its USB-C aligning with the second
   bottom-edge cutout. Switch slot: 14 mm, right wall.
 - Magnetic ring pocket (phone face): 56.6 × 45.4 mm, 1.5 mm deep,
@@ -88,8 +88,7 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
    via a proper regulator — follow your charger board's
    instructions). Insulate every joint; route wires through the
    channel, clear of the antenna keep-out.
-4. Slide the ESP32 in on the rails, USB-C aligned with the bottom
-   cutout, antenna toward the top. Route an external antenna cable
+4. Lower the ESP32-S3 onto the centre shelf, header pins hanging in the side pin channels, dual USB-C aligned with the two bottom cutouts, antenna toward the top. Do not force pins against the shelf. Route an external antenna cable
    through the lid channel if used.
 5. Snap the lid on (press evenly; a drop of glue or tape wrap if
    your printer runs loose).

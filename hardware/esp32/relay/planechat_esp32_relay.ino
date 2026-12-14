@@ -6,6 +6,8 @@
 // planechat_relay_core.h (pure C++, host-tested in tests/); this
 // sketch is only NimBLE glue with per-central targeted notify.
 //
+// Target: ESP32-S3 DevKitC-1 N8R2/N16R8 (44-pin, dual USB-C). Arduino board:
+// ESP32S3 Dev Module; flash via UART USB-C port. S3 is BLE-only.
 // Requires: ESP32 Arduino core + NimBLE-Arduino 2.x library
 // (Arduino IDE Library Manager). The bundled Bluedroid BLE library
 // cannot tell which central wrote a frame or notify one central,

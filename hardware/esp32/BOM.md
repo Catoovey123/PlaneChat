@@ -32,7 +32,7 @@ never puncture or solder a pouch, airline rules.
 
 | Part | Qty | Spec | Price | Cases |
 | --- | --- | --- | --- | --- |
-| ESP32 DevKit board | 1 | USB-C, CP2102, 38-pin; measure against case rails | A$10.77 | All |
+| ESP32 DevKit board | 1 | ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB) | A$10.77 | All |
 | LiPo battery | 1 | 3.7 V, ~1,100 mAh, protected, JST-PH; check size vs case bay. Buy locally in AU | A$8.65 | All |
 | TP4056 charger + protection board | 1 | USB-C in, **Type-C + protection (2-in-1)** variant | A$0.56 | All |
 | MT3608 boost module | 1 | Adjustable boost, set to 5.0 V before connecting the ESP32 | A$1.40 | All |

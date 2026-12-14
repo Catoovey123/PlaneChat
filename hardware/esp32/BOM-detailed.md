@@ -71,7 +71,7 @@ How power works:
 
 | # | Part | Qty | Spec | Price | Required | Where used |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | ESP32 DevKit board | 1 | USB-C, CP2102, 38-pin, 52 x 28 mm DevKitC-32 Type-C 38-pin class (item 1005013033169318 exact specs unverified); measure on arrival | A$10.77 | Yes | The relay itself; powered via VIN/5 V pin from the boost stage |
+| 1 | ESP32 DevKit board | 1 | ESP32-S3 DevKitC-1 N8R2/N16R8, 44-pin (22/side), 57.15 × 27.94 mm, pin rows 53.34 mm, 25.40 mm between rows, dual USB-C side by side at short end, soldered headers protruding below PCB into pin channels (9.5 mm clearance under PCB) (item 1005013033169318, select N8R2/N16R8 variant) | A$10.77 | Yes | The relay itself; powered via VIN/5 V pin from the boost stage |
 | 2 | LiPo battery | 1 | 3.7 V, ~1,100 mAh in basket (1,000–2,000 mAh if it fits the bay), protected, JST-PH lead. Buy locally in AU | A$8.65 | Yes | Battery bay, foam-padded |
 | 3 | TP4056 charger + protection board | 1 | USB-C in, **Type-C + protection (2-in-1)** variant, 1 A | A$0.56 | Yes | Charger bay; charges the cell. TP4056 alone outputs battery voltage — do not wire it straight to VIN/3V3 without the boost stage |
 | 4 | MT3608 boost module | 1 | Adjustable boost; set output to **5.0 V** before connecting the ESP32 | A$1.40 | Yes | TP4056 OUT to switch to ESP32 VIN |
