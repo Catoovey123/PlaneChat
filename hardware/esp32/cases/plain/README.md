@@ -1,10 +1,12 @@
 # PlaneChat ESP32 Plain Case (no magnetic ring)
 
+> **Simple design:** plain case, battery bay, board bay, USB power/charging hole(s) and one minimal battery switch slot only (essential to turn the battery off for a plane). No vents, lanyard, antenna bump, LED/reset holes or extra indents. MagSafe versions keep only the plain ring pocket. Solid lid — charge supervised, never in a bag.
+
 Labels: `[ESP32] [Case] [Plain] [USB-C] [Battery]`
 
 Slim pocket case for one ESP32 relay board — the same relay as the
 [magnetic-ring case](../magsafe/README.md) but without the ring, for a
-bag, desk or lanyard instead of a phone back. Firmware:
+bag or desk instead of a phone back. Firmware:
 [`../../relay/README.md`](../../relay/README.md). Native PlaneChat
 apps do not need this accessory; it exists so web/Bluefy users get a
 BLE peripheral.
@@ -21,7 +23,7 @@ from the internal battery, or charge the battery over USB-C.
 | File | Purpose |
 | --- | --- |
 | [`shell.stl`](shell.stl) | Case body with battery/charger bays — print this |
-| [`lid.stl`](lid.stl) | Snap-on vented lid — print this |
+| [`lid.stl`](lid.stl) | plain solid lid — print this |
 | [`assembly.stl`](assembly.stl) | Assembled model, viewing only |
 | [`exploded.stl`](exploded.stl) | Exploded model, viewing only |
 | [`planechat_esp32_plain.scad`](planechat_esp32_plain.scad) | Parametric OpenSCAD source (`part` parameter) |
@@ -42,8 +44,6 @@ automatically. For a clean CSG mesh, export from OpenSCAD.
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the 30 × 10 mm charger bay at the USB end |
 | 1 | Slide switch | Fits the 12 mm switch slot in the right wall |
 | 1 | Foam pad | Under the cell in the battery bay |
-| — | Hook-up wire, heat-shrink / insulating tape | Cell → charger → switch → ESP32 |
-| — | PETG filament | ≈30–45 g for shell + lid |
 
 Never use a bare/unprotected cell, and never charge a swollen or
 damaged cell. If you do not fit a battery, leave the bay empty and
@@ -52,8 +52,7 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
 ## Dimensions and compatibility
 
 - Case body: 44 × 72 mm; ≈27.2 mm overall including the lid antenna
-  bump (shell ≈20 mm, cavity depth 18 mm). Lanyard loop projects
-  ≈11 mm on +X.
+  bump (shell ≈20 mm, cavity depth 18 mm).
 - Board: typical ESP32 DevKit ≈55 × 28 mm on the raised shelf, USB
   end down (−Y), PCB antenna at the top (+Y). Boards differ in
   length, connector, header height and antenna position — measure
@@ -61,10 +60,9 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
   the OpenSCAD source before printing.
 - Battery bay: cell ≤34 × 52 × 8 mm under the board shelf, end stop
   below the antenna zone. Charger bay: 30 × 10 mm at the USB end.
-  Switch slot: 12 mm, right wall. LED window and boot/reset pinholes
-  are in the OpenSCAD model.
+  Switch slot: 12 mm, right wall.  are in the OpenSCAD model.
 - Antenna keep-out: the top ~10 mm of the cavity (above the board
-  stops) and the lid antenna bump/channel must stay free of metal,
+  stops) and the solid lid/channel must stay free of metal,
   battery and wiring. The bump can route an optional U.FL
   external-antenna pigtail if your board has one.
 

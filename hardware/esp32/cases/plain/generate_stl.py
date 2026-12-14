@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
+"""SIMPLE DESIGN: plain case, battery bay, board bay, USB power/charging hole(s) + minimal battery switch slot only. No vents/lanyard/antenna bump/LED/reset/extra indents. MagSafe ring pocket only on MagSafe versions.
+Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
 Single merged design: USB-C power/charging, LiPo battery bay under a raised
 board shelf, charger bay and switch slot in one shell + lid set.
 Pattern follows ../esp32/cases/magsafe/generate_stl.py: overlapping closed solids
 (floor, two-band perimeter wall with port gaps in the lower band, rails/bosses,
-slatted vent lid with snap lip). Most slicers union these automatically.
+plain solid lid with snap lip). Most slicers union these automatically.
 Straight wall edges are subdivided so port gaps actually cut the wall.
 """
 import math, struct, pathlib
@@ -81,38 +82,15 @@ class Mesh:
     def boss(self, cx, cy, z0, h, r_out=3.2, r_in=1.4):
         """Screw boss / standoff with pilot hole (M2.5 self-tap approx.)."""
         self.annulus(cx, cy, r_out, r_in, z0, z0+h, seg=28)
-    def tube_x(self, cx, cy, cz, r_out, r_in, length, seg=28):
-        """Hollow half-pipe antenna bump along X (open underside sits on lid)."""
-        for i in range(seg):
-            a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-            def P(r, a, x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-            x0, x1 = cx-length/2, cx+length/2
-            self.quad(P(r_out,a0,x0),P(r_out,a1,x0),P(r_out,a1,x1),P(r_out,a0,x1))
-            self.quad(P(r_in,a1,x0),P(r_in,a0,x0),P(r_in,a0,x1),P(r_in,a1,x1))
-        for sgn in (1, -1):
-            self.quad((cx-length/2,cy+sgn*r_out,cz),(cx+length/2,cy+sgn*r_out,cz),
-                      (cx+length/2,cy+sgn*r_in,cz),(cx-length/2,cy+sgn*r_in,cz))
-        for x in (cx-length/2, cx+length/2):
-            for i in range(seg):
-                a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-                def P(r, a, x=x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-                if x < cx: self.quad(P(r_out,a1),P(r_out,a0),P(r_in,a0),P(r_in,a1))
-                else:      self.quad(P(r_out,a0),P(r_out,a1),P(r_in,a1),P(r_in,a0))
 
-def slatted_lid(w, l, r, wall, z, lid_t, antenna_y=None, slat_pitch=9.6):
-    """Vent lid: perimeter frame + slats (gaps = vents) + snap lip below."""
+def solid_lid(w, l, r, wall, z, lid_t):
+    """Plain solid lid + snap lip. No vents, no antenna bump."""
     m = Mesh()
     nx, ny = max(8, int(w/3)), max(8, int(l/3))
-    m.ring_wall(rrect(w, l, r, nx=nx, ny=ny), rrect(w-7, l-7, max(r-3.5, 1), nx=nx, ny=ny),
-                z, z+lid_t)
-    x = -w/2 + 7
-    while x < w/2 - 9:
-        m.box(x, -l/2+3.5, z, 5.2, l-7, lid_t); x += slat_pitch
+    m.prism(rrect(w, l, r, nx=nx, ny=ny), z, z+lid_t)
     m.ring_wall(rrect(w-2*wall-0.6, l-2*wall-0.6, max(r-wall, 1), nx=nx, ny=ny),
                 rrect(w-2*wall-4.6, l-2*wall-4.6, max(r-wall-2, 1), nx=nx, ny=ny),
                 z-2.6, z)  # snap lip
-    if antenna_y is not None:
-        m.tube_x(0, antenna_y, z+lid_t, 5, 3.4, min(34, w-10))  # antenna bump/channel
     return m
 
 def write_stl(mesh, name, title):
@@ -160,12 +138,10 @@ def shell(cav=18.0):
     m.box(-17, 28, FLOOR+1, 34, 2, 5)                          # bay end stop (below antenna)
     m.box(-15, -34, FLOOR, 30, 10, 2.0)                        # TP4056/IP5306 charger bay
     m.box(-2, -24, FLOOR, 4, 4, 1.2)                           # wiring channel
-    m.annulus(W/2+4, -L/2+12, 7, 4, 3, 7, seg=36)                  # lanyard loop
-    m.box(W/2-2, -L/2+10, 3, 4, 4, 4)                              # loop neck
     return m
 
 def lid(cav=18.0, zoff=0.0):
-    return slatted_lid(W, L, R, WALL, FLOOR+cav+zoff, LID_T, antenna_y=L/2-12)
+    return solid_lid(W, L, R, WALL, FLOOR+cav+zoff, LID_T)
 
 if __name__ == '__main__':
     s, l = shell(), lid()

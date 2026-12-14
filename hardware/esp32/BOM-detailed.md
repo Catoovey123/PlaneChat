@@ -30,9 +30,9 @@ Print the battery shell/lid for your case:
 
 | Case | Print | Basket total (shipping excluded) |
 | --- | --- | --- |
-| MagSafe | `shell.stl` + `lid.stl` (~27.5 mm thick) | **A$40.09** |
-| Plain | `shell.stl` + `lid.stl` | **A$32.88** |
-| MacBook Pro 2020 shell | `shell.stl` + `cover.stl` | **A$33.38** |
+| MagSafe | `shell.stl` + `lid.stl` (~27.5 mm thick) | **A$25.01** |
+| Plain | `shell.stl` + `lid.stl` | **A$21.48** |
+| MacBook Pro 2020 shell | `shell.stl` + `cover.stl` | **A$21.98** |
 
 How power works:
 
@@ -76,18 +76,12 @@ How power works:
 | 3 | TP4056 charger + protection board | 1 | USB-C in, **Type-C + protection (2-in-1)** variant, 1 A | A$0.56 | Yes | Charger bay; charges the cell. TP4056 alone outputs battery voltage — do not wire it straight to VIN/3V3 without the boost stage |
 | 4 | MT3608 boost module | 1 | Adjustable boost; set output to **5.0 V** before connecting the ESP32 | A$1.40 | Yes | TP4056 OUT to switch to ESP32 VIN |
 | 5 | Power switch | 1 | SPDT slide switch, SS-12D00 style; check current rating against relay peaks | A$0.10 consumed | Yes | Switch slot in case wall; between boost output and ESP32 VIN |
-| 6 | USB-C data cable | 1 | Data-capable, 0.5–1 m | A$7.54 | Yes | Charging via TP4056; flashing via ESP32 port (switch off) |
 | 7 | JST-PH 2.0 pigtail | 1 | 2-pin, matching battery lead | A$1.01 | Recommended | Disconnectable battery connection to charger board |
 | 8 | Hookup wire | ~20 cm | 26–28 AWG silicone, red/black | A$0.50 consumed | Yes | Battery to charger to boost to switch to ESP32 wiring channel |
-| 9 | Foam tape | ~10 cm | 1–2 mm adhesive foam | A$0.50 consumed | Yes | Pads battery in bay, stops movement/chafing |
-| 10 | Kapton tape | 1 roll | 10–20 mm polyimide | A$1.00 consumed | Recommended | Insulates joints; covers cell terminals |
 | 11 | Filament (PETG) | ~65 g | 1.75 mm PETG preferred, PLA prototypes only | A$0.85 consumed | Yes | Printed shell + lid/cover |
 | 12 | MagSafe accessory ring | 1 | 56 mm OD / ~46 mm ID; cheap rings are steel plate, not a magnet array — glue/shim and test hold | A$3.53 | MagSafe case only | Phone-face pocket; attaches case to phone |
-| 13 | Alignment magnet | 1 | ~14 x 5 x 1.5 mm neodymium bar | A$1.68 allowance | MagSafe case, optional but in basket | Alignment slot; stops case rotating on phone. Test polarity before gluing |
-| 14 | Superglue or epoxy | 1 | Small tube | A$2.00 consumed | MagSafe case only | Bonds MagSafe ring into pocket glue channels |
 | 15 | Screws M2 | 1 set | Cover screws | A$0.50 consumed | MacBook shell, optional but in basket | Cover retention; snap lip works without them |
 | 16 | USB-C wall charger | 1 | 5 V, ≥1 A (20 W PD in PRODUCTS.md) | A$19.00 | Only if not owned | Charging power source; not in basket totals |
-| 17 | Fuel-gauge module (MAX17048) | 1 | I2C, 3.7 V LiPo | A$11.70 | No | Optional accurate battery % readout; not in basket totals |
 | 18 | External 2.4 GHz antenna + U.FL pigtail | 1 | Only for boards with U.FL/IPEX connector | A$1.96 | No | Lid antenna channel; improves range. Not in basket totals |
 
 Wiring order: **LiPo → TP4056 (B+/B-) → TP4056 OUT+/OUT- → MT3608
@@ -97,7 +91,7 @@ ESP32, and check polarity twice before first switch-on. Never feed
 more than 5.5 V into VIN or more than 3.6 V into the 3V3 pin.
 
 **Basket totals (parts-consumed, shipping excluded): MagSafe
-A$40.09, plain A$32.88, MacBook Pro 2020 shell A$33.38** (+A$19
+A$25.01, plain A$21.48, MacBook Pro 2020 shell A$21.98** (+A$19
 charger if not owned). Buying every pack/spool/tube from scratch
 adds roughly A$20–25.
 
@@ -106,7 +100,6 @@ adds roughly A$20–25.
 1. Flash firmware over USB first (switch off / battery not yet
    connected); test the relay before sealing the case.
 2. MagSafe case only: glue the ring into the phone-face pocket,
-   seat the alignment magnet after testing its polarity, and let
    the glue cure.
 3. Foam-pad the battery bay, seat the cell, route its lead through
    the wiring channel. No sharp edges against the pouch.
@@ -123,3 +116,5 @@ adds roughly A$20–25.
 All three cases are untested physical prototypes: board fit, magnet
 strength, heat and runtime need bench testing before relying on
 them, especially on a flight.
+
+> **Plane-allowed:** cabin-allowed build — battery ~3.7-4.07 Wh (well under 100 Wh), spare/loose batteries carry-on only never checked, installed relay off in cabin, do not charge/use as power bank on board, Bluetooth off for takeoff/landing or as crew direct. Full per-part notes in the PRODUCTS file for this build.

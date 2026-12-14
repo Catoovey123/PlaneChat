@@ -3,6 +3,8 @@ Labels: `[Raspberry Pi] [Pi Zero] [Case] [Plain] [USB] [Battery]`
 
 # PlaneChat Pi Zero Plain Case (non-MagSafe, USB + battery)
 
+> **Simple design:** plain case, battery bay, board bay, USB power/charging hole(s) and one minimal battery switch slot only (essential to turn the battery off for a plane). No vents, lanyard, antenna bump, LED/reset holes or extra indents. MagSafe versions keep only the plain ring pocket. Solid lid — charge supervised, never in a bag.
+
 Pocket/desk case for a Raspberry Pi Zero 2 W running the PlaneChat Pi
 relay ([`../../relay/`](../../relay/README.md)) — same board as
 [`../zero-magsafe/`](../zero-magsafe/README.md) without the phone ring,
@@ -20,10 +22,10 @@ board for battery use — same print either way.
 ## Dimensions / compatibility
 
 - Board: Pi Zero 2 W, 65 × 30 mm (Pi Zero / Zero W share the outline; the
-  original Zero has no Wi-Fi/BLE, so it cannot relay). Tall bosses
+- Board sits in the plain bay walls (no screw bosses).
   (9 mm shelf) at the standard 58 × 23 mm mounting-hole spacing
   (M2.5 self-tapping) raise the board over the battery bay.
-- Case: 40 × 84 × ~30 mm including lid antenna bump and foot pads (body
+- Case: 40 × 84 × ~30 mm including solid lid and foot pads (body
   ~24 mm); cavity depth 20 mm (battery bay + raised board + soldered
   GPIO header clearance).
 - Battery/UPS bay (under board, clear of the antenna end): pouch cell
@@ -38,10 +40,9 @@ board for battery use — same print either way.
   `usb_pwr_y`) are approximate — verify against your board and plugs
   before printing.
 - Antenna keep-out: PCB antenna at the top (+Y) end; keep the top
-  ~12 mm of the cavity and the lid bump free of metal, battery and
+  ~12 mm of the cavity free of metal, battery and
   wiring (the bay end stop marks the edge).
-- Snap-on slatted vent lid, board guide/bay walls, lanyard loop,
-  underside pads for stick-on rubber feet.
+  plain underside.
 
 ## Power (merged USB + battery)
 
@@ -55,7 +56,7 @@ board for battery use — same print either way.
   has no pass-through, switch the battery off while USB power is
   plugged in.
 - Battery safety: use a protected cell, insulate terminals, keep the
-  cell away from screws/boss edges, never use or charge a swollen or
+  cell away from sharp edges, never use or charge a swollen or
   damaged cell, and do not leave charging unattended. Follow
   airline/crew rules for lithium batteries and Bluetooth in flight.
 
@@ -65,12 +66,9 @@ board for battery use — same print either way.
 |---|---|---|
 | 1 | Printed shell + lid | `shell.stl`, `lid.stl` |
 | 1 | Raspberry Pi Zero 2 W + microSD | Relay image, see `../../relay/` |
-| 4 | M2.5 self-tapping screws | Board to tall bosses |
-| 1 | Micro-USB 5 V supply/cable (≥1 A) | Mains power / charging |
 | 0–1 | Protected LiPo pouch cell ≤ 28 × 33 × 7 mm | Battery use only; foam pad |
 | 0–1 | Charge+boost/UPS board ≤ 28 × 14 mm | 5 V out ≥1 A; pass-through preferred |
 | 0–1 | Small slide switch | Fits 9 mm end-wall slot; measure yours |
-| 0–4 | Stick-on rubber feet | Underside pads |
 
 Files: `shell.stl` + `lid.stl` to print; `assembly.stl` /
 `exploded.stl` for viewing. Parametric source:
@@ -90,9 +88,9 @@ discs), lid top face down. ~35–45 g filament.
    cell → charger → switch → 5 V output, keeping wiring out of the
    antenna keep-out. Test output voltage/polarity before connecting
    the Pi.
-2. Screw the Pi Zero 2 W onto the four tall bosses (M2.5), antenna end
+2. Sit the Pi Zero 2 W in the board bay, antenna end
    up, ports against the +X cutouts; insert the microSD card.
-3. Snap the vent lid on; stick rubber feet on the underside pads if
+3. Snap the plain solid lid on; stick rubber feet on the underside pads if
    desk-mounting.
 4. Power via micro-USB PWR (and/or switch the battery on), boot the
    relay, pick **PlaneChat Relay** in PlaneChat.

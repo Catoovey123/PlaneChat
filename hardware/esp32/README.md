@@ -10,9 +10,9 @@ the phone.
 | Label | Folder | What |
 | --- | --- | --- |
 | `[Relay]` `[Firmware]` | [`relay/`](relay/README.md) | ESP32 Bluetooth relay firmware |
-| `[Case]` `[MagSafe]` | [`cases/magsafe/`](cases/magsafe/README.md) | MagSafe case — battery + USB-C, basket A$40.09 |
-| `[Case]` `[Plain]` | [`cases/plain/`](cases/plain/README.md) | Non-MagSafe case — battery + USB-C, basket A$32.88 |
-| `[Case]` `[MacBook]` | [`cases/macbook-pro-2020-shell/`](cases/macbook-pro-2020-shell/README.md) | MacBook Pro 2020 13-inch lid shell — battery + USB-C, basket A$33.38 |
+| `[Case]` `[MagSafe]` | [`cases/magsafe/`](cases/magsafe/README.md) | MagSafe case — battery + USB-C, basket A$25.01 |
+| `[Case]` `[Plain]` | [`cases/plain/`](cases/plain/README.md) | Non-MagSafe case — battery + USB-C, basket A$21.48 |
+| `[Case]` `[MacBook]` | [`cases/macbook-pro-2020-shell/`](cases/macbook-pro-2020-shell/README.md) | MacBook Pro 2020 13-inch lid shell — battery + USB-C, basket A$21.98 |
 | `[BOM]` | [`BOM.md`](BOM.md) | Merged parts list, one basket total per case (shipping excluded) |
 | `[BOM]` `[Detailed]` | [`BOM-detailed.md`](BOM-detailed.md) | Wiring, assembly, safety |
 | `[Products]` | [`PRODUCTS.md`](PRODUCTS.md) | Direct product links and prices |

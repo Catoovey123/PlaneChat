@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate PlaneChat MacBook Pro 13" (2020) lid-back shell STLs (no OpenSCAD
+"""SIMPLE DESIGN: plain case, battery bay, board bay, USB power/charging hole(s) + minimal battery switch slot only. No vents/lanyard/antenna bump/LED/reset/extra indents. MagSafe ring pocket only on MagSafe versions.
+Generate PlaneChat MacBook Pro 13" (2020) lid-back shell STLs (no OpenSCAD
 needed). Mirrors planechat_macbook_pro_2020_shell.scad. Units: mm.
 
 Coordinate system (lid back facing you, laptop open, hinge at bottom):
   X: left(-) to right(+),  Y: hinge(-) to top edge(+),  Z: out of lid back(+)
-Meshes are overlapping closed solids (plate with real logo window, raised
-ESP32/battery housing with USB-C gaps in its hinge-side wall, vented cover,
+Meshes are overlapping closed solids (plain solid plate, raised
+ESP32/battery housing with USB-C gaps in its hinge-side wall, plain solid cover,
 edge clips, underside tape-pad frames); slicers union them. For clean CSG
 export from OpenSCAD.
 """
@@ -19,7 +20,6 @@ PLATE_W, PLATE_D = LID_W - 2*INSET, LID_D - 2*INSET   # 292.1 x 200.4
 CORNER_R = 12.0                  # approx lid corner radius -- MEASURE yours
 PLATE_T = 1.4                    # thin skin; keep lid weight down
 LOGO_WINDOW = True
-LOGO_R = 27.0                    # approx logo window radius, centred (0,0)
 KEEPOUT_D = 30.0                 # antenna keep-out strip along top edge
 # Raised housing along hinge-side third (below logo, away from keep-out)
 HOUSING = (-128.0, -90.0, 128.0, -26.0)   # x0,y0,x1,y1
@@ -78,50 +78,18 @@ class Mesh:
         for a, b in segs: self.box(a, y, z0, b-a, WALL, z1-z0)
 
 def plate(m):
-    """Thin lid cover plate. With LOGO_WINDOW the skin is built as panels
-    around a real circular window at the logo position."""
-    if not LOGO_WINDOW:
-        m.prism(rrect(PLATE_W, PLATE_D, CORNER_R), 0, PLATE_T); return
-    r = LOGO_R
-    # panels left/right/top/bottom of the window square, corners rounded
-    hw, hd, cr = PLATE_W/2, PLATE_D/2, CORNER_R
-    def arc(cx, cy, a0, a1, seg=6):
-        return [(cx+cr*math.cos(math.radians(a0+(a1-a0)*i/seg)),
-                 cy+cr*math.sin(math.radians(a0+(a1-a0)*i/seg)))
-                for i in range(seg+1)]
-    left = ([(-r,-hd), (-hw+cr,-hd)] + arc(-hw+cr,-hd+cr,-90,-180)
-            + [(-hw,hd-cr)] + arc(-hw+cr,hd-cr,180,90) + [(-r,hd)])
-    right = ([(r,hd), (hw-cr,hd)] + arc(hw-cr,hd-cr,90,0)
-             + [(hw,-hd+cr)] + arc(hw-cr,-hd+cr,0,-90) + [(r,-hd)])
-    m.prism(left, 0, PLATE_T); m.prism(right, 0, PLATE_T)
-    m.box(-r, r, 0, 2*r, hd-r, PLATE_T)                 # top panel
-    m.box(-r, -hd, 0, 2*r, hd-r, PLATE_T)               # bottom panel
-    m.annulus(0, 0, r+6, r, 0, PLATE_T)                 # window rim
-    # corner rounding illusion: perimeter frame proud of skin edges
-    m.ring_wall(rrect(PLATE_W, PLATE_D, CORNER_R),
-                rrect(PLATE_W-5, PLATE_D-5, max(CORNER_R-2.5, 2)), 0, PLATE_T+0.6)
+    m.prism(rrect(PLATE_W, PLATE_D, CORNER_R), 0, PLATE_T)  # plain solid plate
 
 def shell():
     m = Mesh(); plate(m)
     x0, y0, x1, y1 = HOUSING; h = BAY_H; zt = PLATE_T + h
-    # --- stiffening ribs (outer face, clear of logo + keep-out) ---
-    for x in (-128, -64, 64, 128):
-        m.box(x-1, -18, PLATE_T, 2, 78, 1.1)
-    m.box(-140, 58, PLATE_T, 280, 2, 1.1)
-    # --- antenna keep-out strip at top: marked, plastic only, no bays ---
-    ky = PLATE_D/2 - KEEPOUT_D
-    m.box(-PLATE_W/2+8, ky, PLATE_T, PLATE_W-16, 1.6, 0.9)      # boundary rib
-    for i in range(12):                                          # vent/marking ribs
-        m.box(-132 + i*24, ky+6, PLATE_T, 12, 2, 0.8)
     # --- raised housing walls; USB-C cutouts = gaps in hinge-side wall ---
     usb_board = (-103, -91)              # ESP32 USB-C, board centre x=-97
     gaps = [usb_board,
             (62, 74),                    # charger USB-C (charge in), x=68
             (92, 104)]                   # power switch slot, x=98
     m.wall_x(x0, x1, y0, PLATE_T, zt, gaps=gaps)                 # front (hinge side)
-    # back wall with vent gaps
-    m.wall_x(x0, x1, y1-WALL, PLATE_T, zt,
-             gaps=[(-80,-56), (-24,0), (32,56), (88,112)])
+    m.wall_x(x0, x1, y1-WALL, PLATE_T, zt)  # solid back wall
     m.box(x0, y0, PLATE_T, WALL, y1-y0, h)                       # side walls
     m.box(x1-WALL, y0, PLATE_T, WALL, y1-y0, h)
     # --- ESP32 bay (left): board vertical, antenna end toward keep-out ---
@@ -144,12 +112,6 @@ def shell():
     m.box(44, -58, PLATE_T+1, 52, 2, 3); m.box(94, -86, PLATE_T+1, 2, 30, 3)
     m.box(38, -70, PLATE_T, 6, 4, 1.2)                       # wiring channel batt->charger
     m.box(-76, -70, PLATE_T, 10, 4, 1.2)                     # wiring channel esp32->charger
-    # --- USB-C cable routing (merged in): tray + guide posts along the
-    #     housing top strip, strain-relief exit toward the Mac ports ---
-    m.box(38, -48, PLATE_T, 86, 8, 0.8)                      # cable tray strip
-    for i in range(4):                                       # cable guide posts
-        m.box(44 + i*18, -44, PLATE_T, 3, 3, 6)
-    m.box(112, -98, PLATE_T, 3, 10, 3); m.box(124, -98, PLATE_T, 3, 10, 3)
     # --- edge clips (optional, trim off for tape-only): tabs to lid edge,
     #     hook down past lid back plane; sides + top only, never hinge edge.
     #     WARNING: hooks can stop the lid closing fully -- see README.
@@ -174,25 +136,15 @@ def shell():
     return m
 
 def cover(zoff=0.0):
-    """Vented cover over the raised housing (the shell's 'lid')."""
+    """Plain solid cover over the housing. No vents, no screw bosses."""
     m = Mesh(); x0, y0, x1, y1 = HOUSING
     z = PLATE_T + BAY_H + zoff
-    # perimeter frame
-    m.ring_wall([(x0-1,y0-1),(x1+1,y0-1),(x1+1,y1+1),(x0-1,y1+1)],
-                [(x0+5,y0+5),(x1-5,y0+5),(x1-5,y1-5),(x0+5,y1-5)], z, z+COVER_T)
-    # slats leaving vent gaps over ESP32 + battery/charger
-    x = x0 + 5
-    while x < x1 - 12:
-        m.box(x, y0+5, z, 7, (y1-y0)-10, COVER_T); x += 14
-    # snap lip dropping inside housing walls
+    m.box(x0-1, y0-1, z, (x1-x0)+2, (y1-y0)+2, COVER_T)
     m.ring_wall([(x0+WALL+0.4,y0+WALL+0.4),(x1-WALL-0.4,y0+WALL+0.4),
                  (x1-WALL-0.4,y1-WALL-0.4),(x0+WALL+0.4,y1-WALL-0.4)],
                 [(x0+WALL+2.4,y0+WALL+2.4),(x1-WALL-2.4,y0+WALL+2.4),
                  (x1-WALL-2.4,y1-WALL-2.4),(x0+WALL+2.4,y1-WALL-2.4)],
-                z-3, z)
-    # screw bosses (M2 self-tap / heat-set; holes in OpenSCAD version)
-    for cx, cy in [(x0+9,y0+9),(x1-9,y0+9),(x0+9,y1-9),(x1-9,y1-9)]:
-        m.annulus(cx, cy, 4.5, 1.6, z-3, z+COVER_T, seg=24)
+                z-3, z)  # snap lip
     return m
 
 def write_stl(mesh, name):

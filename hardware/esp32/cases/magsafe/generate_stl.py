@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate the single PlaneChat magnetic-ring ESP32 case STL set
+"""SIMPLE DESIGN: plain case, battery bay, board bay, USB power/charging hole(s) + minimal battery switch slot only. No vents/lanyard/antenna bump/LED/reset/extra indents. MagSafe ring pocket only on MagSafe versions.
+Generate the single PlaneChat magnetic-ring ESP32 case STL set
 (no OpenSCAD needed). Mirrors planechat_magsafe_esp32.scad. Units: mm.
 One merged design: magnetic ring pocket for attachment only (no wireless
 charging), USB-C power/charging cutouts for the ESP32 and the charger
@@ -71,25 +72,6 @@ class Mesh:
         o = [(cx+r_out*math.cos(2*math.pi*i/seg), cy+r_out*math.sin(2*math.pi*i/seg)) for i in range(seg)]
         i_ = [(cx+r_in*math.cos(2*math.pi*i/seg), cy+r_in*math.sin(2*math.pi*i/seg)) for i in range(seg)]
         self.ring_wall(o, i_, z0, z1)
-    def tube_x(self, cx, cy, cz, r_out, r_in, length, seg=36):
-        """Hollow half-pipe antenna bump along X (open underside sits on lid)."""
-        for i in range(seg):
-            a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-            def P(r, a, x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-            x0, x1 = cx-length/2, cx+length/2
-            self.quad(P(r_out,a0,x0),P(r_out,a1,x0),P(r_out,a1,x1),P(r_out,a0,x1))
-            self.quad(P(r_in,a1,x0),P(r_in,a0,x0),P(r_in,a0,x1),P(r_in,a1,x1))
-            self.quad(P(r_out,a0,x0),P(r_out,a0,x1),P(r_in,a0,x1),P(r_in,a0,x0)) if i in (0, seg-1) else None
-        # close underside strips (outer->inner at both spring lines)
-        for sgn in (1,-1):
-            self.quad((cx-length/2,cy+sgn*r_out,cz),(cx+length/2,cy+sgn*r_out,cz),
-                      (cx+length/2,cy+sgn*r_in,cz),(cx-length/2,cy+sgn*r_in,cz))
-        for x in (cx-length/2, cx+length/2):
-            for i in range(seg):
-                a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-                def P(r, a, x=x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-                if x < cx: self.quad(P(r_out,a1),P(r_out,a0),P(r_in,a0),P(r_in,a1))
-                else: self.quad(P(r_out,a0),P(r_out,a1),P(r_in,a1),P(r_in,a0))
 
 def shell(cav=CAV):
     m = Mesh()
@@ -101,19 +83,10 @@ def shell(cav=CAV):
     m.ring_wall(outer, inner, FLOOR, FLOOR+6, gaps=gaps)      # lower band: port gaps
     m.ring_wall(outer, inner, FLOOR+6, FLOOR+cav)             # upper band: solid
     # Dedicated magnetic ring spot (attachment only, no charging): raised pad, recessed pocket for standard
-    # 56mm OD / 46mm ID / ~1.2mm ring, glue channels, retention lips.
+    # 56mm OD / 46mm ID / ~1.2mm ring. Plain pocket only.
     m.annulus(0, 6, 31.5, 28.3, -2.0, 0)                              # pad outer wall (pocket OD 56.6)
     m.annulus(0, 6, 22.7, 20.0, -2.0, -0.5)                           # pocket inner wall (ID 45.4)
     m.annulus(0, 6, 28.3, 22.7, -0.5, -0.4)                           # pocket floor (depth 1.5 from pad face)
-    for i in range(8):                                                # radial glue channels (raised ribs in floor gaps)
-        a=math.radians(i*45+22.5); cx,cy=25.5*math.cos(a),6+25.5*math.sin(a)
-        m.box(cx-0.8, cy-0.8, -0.4, 1.6, 1.6, 0.25)
-    for i in range(4):                                                # retention lips over ring outer edge
-        a=math.radians(45+i*90); cx,cy=27.8*math.cos(a),6+27.8*math.sin(a)
-        m.box(cx-1.6, cy-2.5, -2.0, 3.2, 5.0, 0.7)
-    # alignment magnet slot surround below ring (14x5 capsule approx.)
-    m.box(-4.5, 6-28-6-7, -2.0, 9, 14, 2.0)
-    m.box(-2.8, 6-28-6-4.5, -2.0, 5.6, 9, 0.5)                       # slot floor (recessed)
     for x in (-15, 13): m.box(x, -35.5, FLOOR, 2, 59, 2.2)             # board rails (28mm board)
     for x in (-14, 11): m.box(x, 23.5, FLOOR, 3, 3, 4)                 # board stops / antenna keep-out edge
     # Merged USB-C + battery power: LiPo bay (left), charger bay (bottom
@@ -125,19 +98,13 @@ def shell(cav=CAV):
     m.box(16, -22, FLOOR+2.0, CHARGER_W, 2, 2.0)              # charger bay end stop
     m.box(W/2-3, -8, FLOOR+4, 3, SWITCH_SLOT_L, 5)            # switch slot surround
     m.box(-2, -46, FLOOR, 4, 10, 1.2)                         # wiring channel battery->charger
-    m.annulus(W/2+4, -L/2+14, 7, 4, 3, 7, seg=36)                     # lanyard loop
-    m.box(W/2-2, -L/2+12, 3, 4, 4, 4)                                 # loop neck
     return m
 
 def lid(zoff=0.0, cav=CAV):
     m = Mesh(); z = FLOOR + cav + zoff
-    # slatted lid: perimeter frame + slats leaving vent gaps
-    m.ring_wall(rrect(W, L, R), rrect(W-7, L-7, R-3.5), z, z+LID_T)
-    for i in range(7):
-        m.box(-30 + i*9.6, -L/2+3.5, z, 5.6, L-7, LID_T)
+    m.prism(rrect(W, L, R), z, z+LID_T)  # plain solid lid, no vents/bump
     m.ring_wall(rrect(W-2*WALL-0.6, L-2*WALL-0.6, R-WALL),
-                rrect(W-2*WALL-4.6, L-2*WALL-4.6, R-WALL-2), z-2.6, z)  # snap lip
-    m.tube_x(0, L/2-16, z+LID_T, 5, 3.4, 34)                           # antenna bump/channel
+                rrect(W-2*WALL-4.6, L-2*WALL-4.6, R-WALL-2), z-2.6, z)
     return m
 
 def write_stl(mesh, name):

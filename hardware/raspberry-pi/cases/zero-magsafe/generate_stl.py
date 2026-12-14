@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
+"""SIMPLE DESIGN: plain case, battery bay, board bay, USB power/charging hole(s) + minimal battery switch slot only. No vents/lanyard/antenna bump/LED/reset/extra indents. MagSafe ring pocket only on MagSafe versions.
+Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
 Pattern follows ../esp32/cases/magsafe/generate_stl.py: overlapping closed solids
 (floor, two-band perimeter wall with port gaps in the lower band, rails/bosses,
-slatted vent lid with snap lip). Most slicers union these automatically.
+plain solid lid with snap lip). Most slicers union these automatically.
 Straight wall edges are subdivided so port gaps actually cut the wall.
 """
 import math, struct, pathlib
@@ -79,55 +80,24 @@ class Mesh:
     def boss(self, cx, cy, z0, h, r_out=3.2, r_in=1.4):
         """Screw boss / standoff with pilot hole (M2.5 self-tap approx.)."""
         self.annulus(cx, cy, r_out, r_in, z0, z0+h, seg=28)
-    def tube_x(self, cx, cy, cz, r_out, r_in, length, seg=28):
-        """Hollow half-pipe antenna bump along X (open underside sits on lid)."""
-        for i in range(seg):
-            a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-            def P(r, a, x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-            x0, x1 = cx-length/2, cx+length/2
-            self.quad(P(r_out,a0,x0),P(r_out,a1,x0),P(r_out,a1,x1),P(r_out,a0,x1))
-            self.quad(P(r_in,a1,x0),P(r_in,a0,x0),P(r_in,a0,x1),P(r_in,a1,x1))
-        for sgn in (1, -1):
-            self.quad((cx-length/2,cy+sgn*r_out,cz),(cx+length/2,cy+sgn*r_out,cz),
-                      (cx+length/2,cy+sgn*r_in,cz),(cx-length/2,cy+sgn*r_in,cz))
-        for x in (cx-length/2, cx+length/2):
-            for i in range(seg):
-                a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-                def P(r, a, x=x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-                if x < cx: self.quad(P(r_out,a1),P(r_out,a0),P(r_in,a0),P(r_in,a1))
-                else:      self.quad(P(r_out,a0),P(r_out,a1),P(r_in,a1),P(r_in,a0))
 
-def slatted_lid(w, l, r, wall, z, lid_t, antenna_y=None, slat_pitch=9.6):
-    """Vent lid: perimeter frame + slats (gaps = vents) + snap lip below."""
+def solid_lid(w, l, r, wall, z, lid_t):
+    """Plain solid lid + snap lip. No vents, no antenna bump."""
     m = Mesh()
     nx, ny = max(8, int(w/3)), max(8, int(l/3))
-    m.ring_wall(rrect(w, l, r, nx=nx, ny=ny), rrect(w-7, l-7, max(r-3.5, 1), nx=nx, ny=ny),
-                z, z+lid_t)
-    x = -w/2 + 7
-    while x < w/2 - 9:
-        m.box(x, -l/2+3.5, z, 5.2, l-7, lid_t); x += slat_pitch
+    m.prism(rrect(w, l, r, nx=nx, ny=ny), z, z+lid_t)
     m.ring_wall(rrect(w-2*wall-0.6, l-2*wall-0.6, max(r-wall, 1), nx=nx, ny=ny),
                 rrect(w-2*wall-4.6, l-2*wall-4.6, max(r-wall-2, 1), nx=nx, ny=ny),
                 z-2.6, z)  # snap lip
-    if antenna_y is not None:
-        m.tube_x(0, antenna_y, z+lid_t, 5, 3.4, min(34, w-10))  # antenna bump/channel
     return m
 
 def magsafe_pad(m, cy):
     """Recessed pocket for standard 56/46mm MagSafe ring on the -Z face,
-    glue channels, retention lips, alignment-magnet slot below the ring.
+    Plain ring pocket only.
     Same geometry as ../../esp32/cases/magsafe."""
     m.annulus(0, cy, 31.5, 28.3, -2.0, 0)          # pad outer wall (pocket OD 56.6)
     m.annulus(0, cy, 22.7, 20.0, -2.0, -0.5)       # pocket inner wall (ID 45.4)
     m.annulus(0, cy, 28.3, 22.7, -0.5, -0.4)       # pocket floor
-    for i in range(8):                             # glue channels
-        a = math.radians(i*45+22.5); cx, cyy = 25.5*math.cos(a), cy+25.5*math.sin(a)
-        m.box(cx-0.8, cyy-0.8, -0.4, 1.6, 1.6, 0.25)
-    for i in range(4):                             # retention lips
-        a = math.radians(45+i*90); cx, cyy = 27.8*math.cos(a), cy+27.8*math.sin(a)
-        m.box(cx-1.6, cyy-2.5, -2.0, 3.2, 5.0, 0.7)
-    m.box(-4.5, cy-41, -2.0, 9, 14, 2.0)           # alignment slot surround
-    m.box(-2.8, cy-38.5, -2.0, 5.6, 9, 0.5)        # slot floor (recessed)
 
 def write_stl(mesh, name, title):
     path = OUT / name
@@ -190,12 +160,10 @@ def shell():
     for sx in (-11.5, 11.5):                   # Pi Zero holes: 58 x 23mm spacing
         for sy in (-29, 29):
             m.boss(sx, BOARD_Y+sy, FLOOR, SHELF)
-    m.annulus(W/2+4, -L/2+14, 7, 4, 3, 7, seg=36)      # lanyard loop
-    m.box(W/2-2, -L/2+12, 3, 4, 4, 4)
     return m
 
 def lid(zoff=0.0):
-    return slatted_lid(W, L, R, WALL, FLOOR+CAV+zoff, LID_T, antenna_y=L/2-13)
+    return solid_lid(W, L, R, WALL, FLOOR+CAV+zoff, LID_T)
 
 if __name__ == '__main__':
     s, l = shell(), lid()

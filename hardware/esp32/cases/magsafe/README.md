@@ -1,5 +1,7 @@
 # PlaneChat Magnetic-Ring ESP32 Case
 
+> **Simple design:** plain case, battery bay, board bay, USB power/charging hole(s) and one minimal battery switch slot only (essential to turn the battery off for a plane). No vents, lanyard, antenna bump, LED/reset holes or extra indents. MagSafe versions keep only the plain ring pocket. Solid lid — charge supervised, never in a bag.
+
 Labels: `[ESP32] [Case] [Magnetic ring] [USB-C] [Battery]`
 
 An optional 3D-printed case for one PlaneChat ESP32 relay board (for the
@@ -22,7 +24,7 @@ accessory.
 | File | Purpose |
 | --- | --- |
 | [`shell.stl`](shell.stl) | Case body with battery/charger bays — print this |
-| [`lid.stl`](lid.stl) | Snap-on vented lid — print this |
+| [`lid.stl`](lid.stl) | plain solid lid — print this |
 | [`assembly.stl`](assembly.stl) | Assembled model, viewing only |
 | [`exploded.stl`](exploded.stl) | Exploded model, viewing only |
 | [`planechat_magsafe_esp32.scad`](planechat_magsafe_esp32.scad) | Parametric OpenSCAD source (`part` parameter) |
@@ -41,14 +43,10 @@ automatically. For a clean CSG mesh, export from OpenSCAD.
 | --- | --- | --- |
 | 1 | ESP32 relay board | Typical DevKit ≈55 × 28 mm, USB-C preferred; measure yours |
 | 1 | Magnetic accessory ring | 56 mm OD / ≈46 mm ID / ≈1.2 mm thick, for attachment only |
-| 1 | Alignment magnet (optional) | Fits the 14 × 5 mm slot below the ring |
 | 1 | Protected LiPo cell | ≤30 × 62 × 8 mm, single cell, with protection circuit |
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the 18 × 24 mm charger bay |
 | 1 | Slide switch | Fits the 14 mm switch slot in the right wall |
 | 1 | Foam pad | Under the cell in the battery bay |
-| — | Hook-up wire, heat-shrink / insulating tape | Cell → charger → switch → ESP32 |
-| — | Superglue or epoxy | For the magnetic ring glue channels |
-| — | PETG filament | ≈50–70 g for shell + lid |
 
 Never use a bare/unprotected cell, and never charge a swollen or
 damaged cell. If you do not fit a battery, leave the bay empty and
@@ -57,8 +55,8 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
 ## Dimensions and compatibility
 
 - Case body: 76 × 98 mm; ≈28.7 mm overall thickness including the
-  magnetic-ring pad and lid antenna bump (shell ≈21.5 mm, cavity
-  depth 17.5 mm). Lanyard loop projects ≈11 mm on +X.
+  magnetic-ring pad and solid lid (shell ≈21.5 mm, cavity
+  depth 17.5 mm).
 - Board: typical ESP32 DevKit ≈55 × 28 mm, USB end down (−Y), PCB
   antenna at the top (+Y) in the antenna keep-out. Boards differ in
   length, connector, header height and antenna position — measure
@@ -68,13 +66,8 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
   18 × 24 mm at the bottom right, its USB-C aligning with the second
   bottom-edge cutout. Switch slot: 14 mm, right wall.
 - Magnetic ring pocket (phone face): 56.6 × 45.4 mm, 1.5 mm deep,
-  eight radial glue channels, four retention lips, plus a separate
-  14 × 5 mm alignment-magnet slot. The printed case does not attach
-  by itself; glue the ring in. Attachment strength depends on the
-  ring, adhesive, phone case and alignment.
-- Antenna: keep the top of the cavity and the lid antenna
-  bump/channel free of metal, battery and wiring. The bump can route
-  an optional U.FL external-antenna pigtail if your board has one.
+  plain pocket only. Glue the ring in; attachment depends on ring/adhesive.
+- Antenna: keep the top of the cavity free of metal/battery/wiring.
 
 ## Printing
 
@@ -88,7 +81,6 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
 
 1. Test-fit the 56 mm ring in the pocket, glue it into the glue
    channels, press flat, and check alignment against the phone
-   before the adhesive sets. Fit the alignment magnet if using one.
 2. Fit the protected LiPo on a foam pad in the battery bay, the
    charger board in the charger bay (USB-C at the bottom cutout),
    and the switch in the right-wall slot.

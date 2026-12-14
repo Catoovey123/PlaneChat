@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
+"""SIMPLE DESIGN: plain case, battery bay, board bay, USB power/charging hole(s) + minimal battery switch slot only. No vents/lanyard/antenna bump/LED/reset/extra indents. MagSafe ring pocket only on MagSafe versions.
+Generate STLs (no OpenSCAD needed). Mirrors the .scad parameters. Units: mm.
 Pattern follows ../esp32/cases/magsafe/generate_stl.py: overlapping closed solids
 (floor, two-band perimeter wall with port gaps in the lower band, rails/bosses,
-slatted vent lid with snap lip). Most slicers union these automatically.
+plain solid lid with snap lip). Most slicers union these automatically.
 Straight wall edges are subdivided so port gaps actually cut the wall.
 """
 import math, struct, pathlib
@@ -79,55 +80,16 @@ class Mesh:
     def boss(self, cx, cy, z0, h, r_out=3.2, r_in=1.4):
         """Screw boss / standoff with pilot hole (M2.5 self-tap approx.)."""
         self.annulus(cx, cy, r_out, r_in, z0, z0+h, seg=28)
-    def tube_x(self, cx, cy, cz, r_out, r_in, length, seg=28):
-        """Hollow half-pipe antenna bump along X (open underside sits on lid)."""
-        for i in range(seg):
-            a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-            def P(r, a, x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-            x0, x1 = cx-length/2, cx+length/2
-            self.quad(P(r_out,a0,x0),P(r_out,a1,x0),P(r_out,a1,x1),P(r_out,a0,x1))
-            self.quad(P(r_in,a1,x0),P(r_in,a0,x0),P(r_in,a0,x1),P(r_in,a1,x1))
-        for sgn in (1, -1):
-            self.quad((cx-length/2,cy+sgn*r_out,cz),(cx+length/2,cy+sgn*r_out,cz),
-                      (cx+length/2,cy+sgn*r_in,cz),(cx-length/2,cy+sgn*r_in,cz))
-        for x in (cx-length/2, cx+length/2):
-            for i in range(seg):
-                a0, a1 = math.pi*i/seg, math.pi*(i+1)/seg
-                def P(r, a, x=x): return (x, cy + r*math.cos(a), cz + r*math.sin(a))
-                if x < cx: self.quad(P(r_out,a1),P(r_out,a0),P(r_in,a0),P(r_in,a1))
-                else:      self.quad(P(r_out,a0),P(r_out,a1),P(r_in,a1),P(r_in,a0))
 
-def slatted_lid(w, l, r, wall, z, lid_t, antenna_y=None, slat_pitch=9.6):
-    """Vent lid: perimeter frame + slats (gaps = vents) + snap lip below."""
+def solid_lid(w, l, r, wall, z, lid_t):
+    """Plain solid lid + snap lip. No vents, no antenna bump."""
     m = Mesh()
     nx, ny = max(8, int(w/3)), max(8, int(l/3))
-    m.ring_wall(rrect(w, l, r, nx=nx, ny=ny), rrect(w-7, l-7, max(r-3.5, 1), nx=nx, ny=ny),
-                z, z+lid_t)
-    x = -w/2 + 7
-    while x < w/2 - 9:
-        m.box(x, -l/2+3.5, z, 5.2, l-7, lid_t); x += slat_pitch
+    m.prism(rrect(w, l, r, nx=nx, ny=ny), z, z+lid_t)
     m.ring_wall(rrect(w-2*wall-0.6, l-2*wall-0.6, max(r-wall, 1), nx=nx, ny=ny),
                 rrect(w-2*wall-4.6, l-2*wall-4.6, max(r-wall-2, 1), nx=nx, ny=ny),
                 z-2.6, z)  # snap lip
-    if antenna_y is not None:
-        m.tube_x(0, antenna_y, z+lid_t, 5, 3.4, min(34, w-10))  # antenna bump/channel
     return m
-
-def magsafe_pad(m, cy):
-    """Recessed pocket for standard 56/46mm MagSafe ring on the -Z face,
-    glue channels, retention lips, alignment-magnet slot below the ring.
-    Same geometry as ../../esp32/cases/magsafe."""
-    m.annulus(0, cy, 31.5, 28.3, -2.0, 0)          # pad outer wall (pocket OD 56.6)
-    m.annulus(0, cy, 22.7, 20.0, -2.0, -0.5)       # pocket inner wall (ID 45.4)
-    m.annulus(0, cy, 28.3, 22.7, -0.5, -0.4)       # pocket floor
-    for i in range(8):                             # glue channels
-        a = math.radians(i*45+22.5); cx, cyy = 25.5*math.cos(a), cy+25.5*math.sin(a)
-        m.box(cx-0.8, cyy-0.8, -0.4, 1.6, 1.6, 0.25)
-    for i in range(4):                             # retention lips
-        a = math.radians(45+i*90); cx, cyy = 27.8*math.cos(a), cy+27.8*math.sin(a)
-        m.box(cx-1.6, cyy-2.5, -2.0, 3.2, 5.0, 0.7)
-    m.box(-4.5, cy-41, -2.0, 9, 14, 2.0)           # alignment slot surround
-    m.box(-2.8, cy-38.5, -2.0, 5.6, 9, 0.5)        # slot floor (recessed)
 
 def write_stl(mesh, name, title):
     path = OUT / name
@@ -158,7 +120,6 @@ W, L, R, WALL, FLOOR, CAV, LID_T = 104.0, 74.0, 6.0, 2.8, 2.5, 38.0, 2.4
 # Merged design: USB-C mains power AND an optional battery/UPS bay under the
 # raised board (shelf 12mm), slide-switch slot in the -X wall. Pi 4/5 fit and
 # port positions are unchanged apart from the raised shelf / deeper cavity.
-FAN_CX, FAN_CY = 8.0, 0.0   # 40mm fan centre on lid, over the SoC area approx.
 SHELF = 12.0  # board shelf height above floor; battery/UPS bay below board
 
 def battery_bay(m):
@@ -182,35 +143,14 @@ def shell():
              gap_bottom(16, 8, L),                # audio (Pi 4) / spare (Pi 5)
              gap_left(-14, 9, W)]                 # microSD access
     m.wall(W, L, R, WALL, FLOOR+11, FLOOR+28, gaps=ports)    # port band (raised board)
-    vents = [gap_left(y, 3, W) for y in (-24, -12, 0, 12, 24)] + \
-            [gap_right(y, 3, W) for y in (-24, 24)] + \
-            [gap_top(x, 3, L) for x in (-36, -24, -12, 0, 12, 24, 36)]
-    m.wall(W, L, R, WALL, FLOOR+28, FLOOR+36, gaps=vents)    # vent band: side slots
+    m.wall(W, L, R, WALL, FLOOR+28, FLOOR+36)  # solid band, no vents
     m.wall(W, L, R, WALL, FLOOR+36, FLOOR+CAV)               # top rim (lid seat)
     battery_bay(m)
-    for hx in (-39, 19):                                     # Pi 4/5 holes: 58 x 49mm
-        for hy in (-24.5, 24.5):
-            m.boss(hx, hy, FLOOR, SHELF, r_out=3.6, r_in=1.4)
-    for sx in (-W/2+7, W/2-7):                               # lid screw posts (corners)
-        for sy in (-L/2+7, L/2-7):
-            m.boss(sx, sy, FLOOR, CAV-2, r_out=4.2, r_in=1.5)
-    m.box(-44, 30, FLOOR, 88, 2, 18)                         # GPIO-side cable guide wall
-    for sx in (-W/2+12, W/2-12):                             # feet
-        for sy in (-L/2+12, L/2-12):
-            m.prism(circle(sx, sy, 6, seg=28), -3.0, 0)
     return m
 
 def lid(zoff=0.0):
     z = FLOOR + CAV + zoff
-    m = slatted_lid(W, L, R, WALL, z, LID_T, antenna_y=None, slat_pitch=10.4)
-    m.annulus(FAN_CX, FAN_CY, 23, 19.5, z+LID_T, z+LID_T+3)  # 40mm fan mount ring
-    for dx in (-16, 16):                                     # fan screw bosses (32mm spacing)
-        for dy in (-16, 16):
-            m.boss(FAN_CX+dx, FAN_CY+dy, z+LID_T, 3.0, r_out=3.0, r_in=1.4)
-    for sx in (-W/2+7, W/2-7):                               # lid screw pads w/ holes
-        for sy in (-L/2+7, L/2-7):
-            m.annulus(sx, sy, 4.2, 1.6, z, z+LID_T, seg=28)
-    return m
+    return solid_lid(W, L, R, WALL, z, LID_T)
 
 if __name__ == '__main__':
     s, l = shell(), lid()

@@ -1,5 +1,7 @@
 # PlaneChat MacBook Pro 13" (2020) Lid-Back Shell
 
+> **Simple design:** plain case, battery bay, board bay, USB power/charging hole(s) and one minimal battery switch slot only (essential to turn the battery off for a plane). No vents, lanyard, antenna bump, LED/reset holes or extra indents. MagSafe versions keep only the plain ring pocket. Solid lid — charge supervised, never in a bag.
+
 Labels: `[ESP32] [Case] [MacBook] [USB-C] [Battery]`
 
 
@@ -53,7 +55,7 @@ measure and treat as a new fit check.
 ### Design dimensions
 
 - Plate: 292.1 × 200.4 mm (6 mm inset from each lid edge), 1.4 mm skin with
-  perimeter frame and stiffening ribs; optional circular Apple-logo window
+  plain solid plate (no logo window/ribs)
   (`logo_window`, on by default — set `false` for a solid plate).
 - Raised housing along the hinge-side third (256 × 64 mm), below the logo:
   ≈13.9 mm above the lid back at the wall, ≈15.7 mm with the cover.
@@ -77,7 +79,7 @@ measure and treat as a new fit check.
 | File | Purpose |
 | --- | --- |
 | `shell.stl` | Lid-back plate + housing with battery/charger bays — print this |
-| `cover.stl` | Vented housing cover — print this |
+| `cover.stl` | plain solid cover — print this |
 | `assembly.stl` | Assembled, for viewing only |
 | `exploded.stl` | Exploded, for viewing only |
 | `planechat_macbook_pro_2020_shell.scad` | Parametric OpenSCAD source (`part`, `logo_window`, `use_clips`, `use_tape_pads`) |
@@ -100,9 +102,6 @@ OpenSCAD.
 | 1 | Slide switch | Fits the 12 mm switch slot in the hinge-side wall |
 | 1 | Foam pad | Under the cell in the battery bay |
 | 6 | Removable tape pads | 30 × 18 mm, e.g. 3M Command / removable gel pads rated for the weight |
-| 4 | M2 screws (optional) | Self-tap or heat-set, for the cover bosses |
-| — | Short USB-C cable | ESP32/charger to the MacBook side port or a power bank |
-| — | Hook-up wire, heat-shrink / insulating tape | Cell → charger → switch → ESP32 |
 | — | PETG or ASA filament | Plate + housing + cover; keep it light (see weight budget) |
 
 Never use a bare/unprotected cell, and never charge a swollen or
@@ -113,7 +112,7 @@ fine — it is the same shell either way.
 
 - **Bed size:** the plate is 292 × 200 mm — it needs a large-format printer
   (≈300 mm class bed) in one piece. On a smaller printer, split the plate in
-  the slicer (cut across the middle, avoiding the housing and logo window)
+  the slicer (cut across the middle, avoiding the housing)
   and glue/dovetail the halves, or print only the housing section as a
   smaller pod and tape-mount that. Don't scale the model down to fit — the
   bays and clips won't fit the laptop or the electronics.
@@ -152,7 +151,7 @@ Primary mount is **removable tape pads**, clips are optional locators:
 ## Assembly
 
 1. Print `shell.stl` + `cover.stl`; test-fit the empty shell on the lid
-   (inset, corners, logo window, clip closure) before fitting electronics.
+   (inset, corners, clip closure) before fitting electronics.
 2. ESP32: slide the board into the left bay rails, antenna end up (toward
    the keep-out strip), USB-C aligned with the hinge-side cutout. A strip of
    foam or a zip-tie through the rails stops rattling. Keep header pins from
@@ -162,15 +161,14 @@ Primary mount is **removable tape pads**, clips are optional locators:
    charger board in the right bay, switch in its slot. Wire cell → charger/
    protection → switch → ESP32 5 V/VIN (or 3.3 V via a proper regulator —
    follow your charger board's instructions). Insulate every joint; route
-   wires in the channels, clear of the cover slats and screw bosses.
+   wires in the channels, clear of the cover.
 4. USB-C cable: run a short USB-C cable from the ESP32 or charger cutout
    through the tray/guide posts to the strain-relief exit at the
    right-bottom corner, then to the MacBook's side port or a power bank
    for power/charging. Leave a service loop so opening/closing the lid
    doesn't yank the connector, and keep the cable out of the hinge pinch
    zone.
-5. Fit the vented cover (snap lip + optional M2 screws into the bosses).
-   Vents in the cover and housing wall must stay unobstructed.
+5. Fit the plain solid cover (snap lip).
 6. Tape-pad mount as above, then re-check: lid opens/closes, sleep/wake,
    Wi-Fi/Bluetooth range, ESP32 BLE range, and temperatures after 30 min.
 
@@ -183,8 +181,8 @@ Primary mount is **removable tape pads**, clips are optional locators:
   leave it open at extreme angles with the shell fitted, and remove the
   shell for transport. If the lid won't hold position, take weight off —
   don't tighten anything inside the laptop.
-- **Heat:** ESP32 + charger + a charging LiPo inside a vented plastic box
-  against an aluminium lid. Charge with the cover vents clear, not in a bag,
+- **Heat:** ESP32 + charger + a charging LiPo inside a plain plastic box
+  against an aluminium lid. Charge supervised, not in a bag,
   not in direct sun; check temperatures by hand/IR for the first charges.
   Stop and disconnect if the cell or charger gets hot (>~45 °C surface),
   swells, smells, or the print softens/warps. Never charge unattended
@@ -208,6 +206,10 @@ Primary mount is **removable tape pads**, clips are optional locators:
   range (aluminium lid + electronics), lid closure/sleep (clips), and
   finishes (tape). If anything presses, rubs, or stops the lid closing
   flush, remove it.
+
+## Untested
+
+Untested physical prototype — measure and test-fit first.
 
 ## Regenerating
 

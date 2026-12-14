@@ -489,8 +489,8 @@ files and parametric OpenSCAD source. Print the battery
 `shell.stl` and `lid.stl` for the merged design;
 assembly/exploded STLs are for viewing only. The MagSafe ring only sticks the case to the phone; it does
 not charge from the phone. One merged battery + USB-C basket per
-case, shipping excluded (MagSafe A$40.09, plain A$32.88, MacBook
-shell A$33.38): [`hardware/esp32/BOM.md`](hardware/esp32/BOM.md),
+case, shipping excluded (MagSafe A$25.01, plain A$21.48, MacBook
+shell A$21.98): [`hardware/esp32/BOM.md`](hardware/esp32/BOM.md),
 [`hardware/esp32/BOM-detailed.md`](hardware/esp32/BOM-detailed.md)
 and direct product links in
 [`hardware/esp32/PRODUCTS.md`](hardware/esp32/PRODUCTS.md).
@@ -512,8 +512,8 @@ and direct product links in
 | Pi Zero plain | [`hardware/raspberry-pi/cases/zero-plain/`](hardware/raspberry-pi/cases/zero-plain/README.md) | Pi Zero 2 W, slim case |
 | Pi PC/desktop | [`hardware/raspberry-pi/cases/pc/`](hardware/raspberry-pi/cases/pc/README.md) | Pi 4/5, fan mount, screw lid |
 
-One basket per case, shipping excluded (Pi Zero MagSafe A$157.66,
-Pi Zero plain A$152.13, Pi PC A$234.58 with Pi 4 4 GB / A$264.79
+One basket per case, shipping excluded (Pi Zero MagSafe A$151.51,
+Pi Zero plain A$147.98, Pi PC A$231.90 with Pi 4 4 GB / A$263.79
 with Pi 5 4 GB; buy the Pi, microSD and UPS from an official AU
 reseller, AliExpress only for accessories):
 [`hardware/raspberry-pi/BOM.md`](hardware/raspberry-pi/BOM.md) and
