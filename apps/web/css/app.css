@@ -352,3 +352,13 @@ body.settings .settings-only{display:block;position:fixed;z-index:45;
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 
+/* Relay setup guide */
+.guide-progress{height:8px;border-radius:99px;background:var(--fill);margin:14px 0 6px;overflow:hidden}
+.guide-progress i{display:block;height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .35s var(--slide)}
+.guide-list{display:grid;gap:8px;margin:10px 0;text-align:left}
+.guide-item{display:flex;gap:11px;align-items:flex-start;padding:12px;border-radius:16px;background:var(--fill);cursor:pointer}
+.guide-item input{width:24px;height:24px;flex:none;accent-color:var(--acc);margin-top:1px}
+.guide-item b{display:block;font-size:15px}
+.guide-item span{font-size:13px;color:var(--mut)}
+.guide-item.done b{color:var(--mut);text-decoration:line-through}
+.warn{border:1px solid #ff9f0a;background:rgba(255,159,10,.14);border-radius:16px;padding:12px 14px;font-size:14px;text-align:left}

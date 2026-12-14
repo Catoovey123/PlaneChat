@@ -41,6 +41,9 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
@@ -1536,12 +1539,12 @@ class MainActivity : Activity() {
         flow.addView(Button(this).apply {
             text = "Connect to relay"; isAllCaps = false
             settingsRow()
-            setOnClickListener {
-                relayStatus = "Searching for PlaneChat Relay…"
-                requestBlePermissions(); bleStarted = true; startBle()
-                router.reHelloAll()
-                refresh()
-            }
+            setOnClickListener { connectRelay(); refresh() }
+        })
+        flow.addView(Button(this).apply {
+            text = "Relay setup guide…"; isAllCaps = false
+            settingsRow()
+            setOnClickListener { showRelayGuide() }
         })
         flow.addView(note("Power the ESP32 or Pi — it advertises as " +
             "PlaneChat Relay — then tap Connect to relay. This app " +
@@ -1629,6 +1632,172 @@ class MainActivity : Activity() {
         content.addView(scroll)
     }
 
+
+    /** Existing relay connect action, shared by Settings + guide. */
+    private fun connectRelay() {
+        relayStatus = "Searching for PlaneChat Relay…"
+        requestBlePermissions(); bleStarted = true; startBle()
+        router.reHelloAll()
+    }
+
+    /**
+     * Interactive ESP32 / Raspberry Pi relay setup guide (Settings →
+     * Bluetooth relay). Optional on native: Skip/Close leaves at
+     * once with no warning — native apps talk directly and never
+     * need a relay (the no-relay warning is web-only). Checklist +
+     * progress live only while the guide is open; nothing is
+     * persisted, so skipping never nags on a later launch.
+     */
+    private fun showRelayGuide() {
+        var device = "ESP32"
+        val checked = mutableSetOf<String>()
+        fun stages(): List<Pair<String, List<String>>> {
+            val connect = "4 · Connect" to listOf(
+                "Tap Connect to relay below — the relay advertises " +
+                    "as PlaneChat Relay and this app connects " +
+                    "automatically")
+            val test = "5 · Test it" to listOf(
+                "Connect a second device to the same relay " +
+                    "(web/Bluefy or a native app)",
+                "Check that person appears in Nearby — tap the " +
+                    "person, not the relay",
+                "Send a test message. \u201CStored at relay\u201D " +
+                    "means the relay is holding it; it is not on " +
+                    "their phone yet")
+            return if (device == "ESP32") listOf(
+                "1 · Choose your relay" to listOf(
+                    "ESP32 development board",
+                    "USB cable and a USB power source",
+                    "Computer with Arduino IDE (or Arduino CLI)"),
+                "2 · Flash the relay" to listOf(
+                    "Install the ESP32 Arduino core",
+                    "Install NimBLE-Arduino 2.x " +
+                        "(Arduino IDE → Library Manager)",
+                    "Open hardware/esp32/relay/" +
+                        "planechat_esp32_relay.ino, keeping " +
+                        "planechat_relay_core.h in the same folder",
+                    "Select your board (e.g. ESP32 Dev Module) " +
+                        "and serial port",
+                    "Compile and upload"),
+                "3 · Power it" to listOf(
+                    "Power the board over USB",
+                    "Optional check: serial monitor at 115200 " +
+                        "shows \u201CPlaneChat Relay up: " +
+                        "esp32-relay-\u2026\u201D"),
+                connect, test)
+            else listOf(
+                "1 · Choose your relay" to listOf(
+                    "Raspberry Pi with Bluetooth LE " +
+                        "(Pi 3/4/5, Zero 2 W, \u2026)",
+                    "Raspberry Pi OS (Bookworm or later)",
+                    "USB power source"),
+                "2 · Install the relay" to listOf(
+                    "sudo apt update",
+                    "sudo apt install bluez python3-dbus python3-gi",
+                    "Get the relay: a repo checkout, or copy " +
+                        "planechat_pi_relay.py and " +
+                        "shared/protocol.py into one folder on the Pi",
+                    "Optional: require a private relay key with " +
+                        "the PLANECHAT_RELAY_KEY environment " +
+                        "variable (10 letters/numbers, never on " +
+                        "the command line)",
+                    "Optional: install the systemd service " +
+                        "(planechat-pi-relay.service) to run at boot"),
+                "3 · Power it" to listOf(
+                    "Power the Pi",
+                    "Run python3 hardware/raspberry-pi/relay/" +
+                        "planechat_pi_relay.py, or start the service",
+                    "It advertises as PlaneChat Relay"),
+                connect, test)
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(16))
+        }
+        body.addView(note("Optional. This app talks to nearby " +
+            "devices directly — a relay mainly lets web/Bluefy " +
+            "users join and holds messages for people out of " +
+            "range. Skip any time; nothing changes if you never " +
+            "set one up. Messages are plaintext inside the relay. " +
+            "Follow airline and crew instructions on Bluetooth."))
+        val progressLabel = note("")
+        val progress = ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal).apply {
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(16), 0, dp(16), dp(4)); layoutParams = lp
+        }
+        val stepsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        fun renderSteps() {
+            stepsBox.removeAllViews()
+            val all = stages()
+            val total = all.sumOf { it.second.size }
+            val done = checked.count { it.startsWith("$device-") }
+            progress.max = total; progress.progress = done
+            progressLabel.text = if (done == total)
+                "All steps done — relay ready"
+                else "Step ${minOf(done + 1, total)} of $total · " +
+                    "$done ticked off"
+            progress.contentDescription =
+                "Setup progress: $done of $total steps done"
+            for ((title, items) in all) {
+                stepsBox.addView(heading(title))
+                for (item in items) {
+                    val key = "$device-$item"
+                    stepsBox.addView(CheckBox(this).apply {
+                        text = item; settingsRow()
+                        isChecked = key in checked
+                        setOnCheckedChangeListener { _, on ->
+                            if (on) checked.add(key)
+                            else checked.remove(key)
+                            renderSteps()
+                        }
+                    })
+                }
+                if (title.startsWith("4")) {
+                    val status = note("Status: $relayStatus")
+                    stepsBox.addView(status)
+                    stepsBox.addView(Button(this).apply {
+                        text = "Connect to relay"; isAllCaps = false
+                        settingsRow()
+                        setOnClickListener {
+                            connectRelay()
+                            status.text = "Status: $relayStatus"
+                        }
+                    })
+                }
+            }
+        }
+        val chooser = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            setPadding(dp(16), dp(8), dp(16), 0)
+            addView(RadioButton(this@MainActivity).apply {
+                text = "ESP32"; isChecked = true
+                setOnClickListener { device = "ESP32"; renderSteps() }
+            })
+            addView(RadioButton(this@MainActivity).apply {
+                text = "Raspberry Pi"
+                setOnClickListener {
+                    device = "Raspberry Pi"; renderSteps()
+                }
+            })
+        }
+        body.addView(chooser)
+        body.addView(progressLabel)
+        body.addView(progress)
+        body.addView(stepsBox)
+        renderSteps()
+        AlertDialog.Builder(this)
+            .setTitle("Relay setup")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Done", null)
+            .setNegativeButton("Skip for now", null)
+            .show()
+    }
 
     /** Frosted-sheet spring entrance: rise + settle with overshoot. */
     private fun springIn(sheet: View) {

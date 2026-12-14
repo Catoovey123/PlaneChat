@@ -36,6 +36,94 @@ def _time_label(ts_ms) -> str:
         return ""
 
 
+# Interactive ESP32 / Raspberry Pi relay setup guide (Settings →
+# Bluetooth relay). Optional on Linux/native: Skip/Close leaves at
+# once with no warning — native apps talk directly and never need a
+# relay (the no-relay warning is web-only). Checklist + progress
+# live only while the guide is open; nothing is persisted, so
+# skipping never nags on a later launch. Steps mirror
+# hardware/esp32/relay/README.md and
+# hardware/raspberry-pi/relay/README.md.
+_RELAY_CONNECT_STAGE = ("4 · Connect", [
+    "Click Connect to relay below — the relay advertises as "
+    "PlaneChat Relay and this app connects automatically",
+])
+_RELAY_TEST_STAGE = ("5 · Test it", [
+    "Connect a second device to the same relay "
+    "(web/Bluefy or a native app)",
+    "Check that person appears in Nearby — click the person, "
+    "not the relay",
+    "Send a test message. “Stored at relay” means the relay is "
+    "holding it; it is not on their phone yet",
+])
+RELAY_GUIDE_STAGES = {
+    "ESP32": [
+        ("1 · Choose your relay", [
+            "ESP32 development board",
+            "USB cable and a USB power source",
+            "Computer with Arduino IDE (or Arduino CLI)",
+        ]),
+        ("2 · Flash the relay", [
+            "Install the ESP32 Arduino core",
+            "Install NimBLE-Arduino 2.x "
+            "(Arduino IDE → Library Manager)",
+            "Open hardware/esp32/relay/planechat_esp32_relay.ino, "
+            "keeping planechat_relay_core.h in the same folder",
+            "Select your board (e.g. ESP32 Dev Module) "
+            "and serial port",
+            "Compile and upload",
+        ]),
+        ("3 · Power it", [
+            "Power the board over USB",
+            "Optional check: serial monitor at 115200 shows "
+            "“PlaneChat Relay up: esp32-relay-…”",
+        ]),
+        _RELAY_CONNECT_STAGE,
+        _RELAY_TEST_STAGE,
+    ],
+    "Raspberry Pi": [
+        ("1 · Choose your relay", [
+            "Raspberry Pi with Bluetooth LE (Pi 3/4/5, Zero 2 W, …)",
+            "Raspberry Pi OS (Bookworm or later)",
+            "USB power source",
+        ]),
+        ("2 · Install the relay", [
+            "sudo apt update",
+            "sudo apt install bluez python3-dbus python3-gi",
+            "Get the relay: a repo checkout, or copy "
+            "planechat_pi_relay.py and shared/protocol.py "
+            "into one folder on the Pi",
+            "Optional: require a private relay key with the "
+            "PLANECHAT_RELAY_KEY environment variable "
+            "(10 letters/numbers, never on the command line)",
+            "Optional: install the systemd service "
+            "(planechat-pi-relay.service) to run at boot",
+        ]),
+        ("3 · Power it", [
+            "Power the Pi",
+            "Run python3 hardware/raspberry-pi/relay/"
+            "planechat_pi_relay.py, or start the service",
+            "It advertises as PlaneChat Relay",
+        ]),
+        _RELAY_CONNECT_STAGE,
+        _RELAY_TEST_STAGE,
+    ],
+}
+
+
+def relay_guide_progress(device, checked):
+    """(done, total) checklist counts for one guide device.
+
+    ``checked`` holds "device-item" keys, so progress is kept per
+    device while the guide is open.
+    """
+    stages = RELAY_GUIDE_STAGES[device]
+    total = sum(len(items) for _title, items in stages)
+    done = sum(1 for _title, items in stages for item in items
+               if f"{device}-{item}" in checked)
+    return done, total
+
+
 class PlaneChatApp:
     def __init__(self, root: tk.Tk, store: EncryptedStore | None = None):
         self.root = root
@@ -681,16 +769,8 @@ class PlaneChatApp:
              "infrastructure — it never appears as a person or chat; "
              "people behind it appear in Nearby.")
         button("Connect to relay", self._connect_relay)
-        button("Relay setup instructions", lambda: messagebox.showinfo(
-            "Bluetooth relay",
-            "ESP32: flash hardware/esp32/relay/, power it, it "
-            "advertises “PlaneChat Relay”.\n\n"
-            "Raspberry Pi: run hardware/raspberry-pi/relay/ "
-            "(BlueZ), same advertised name.\n\n"
-            "Then Nearby → tap the relay to connect. If the relay "
-            "has a private key, you will be asked for its "
-            "10-character key (an old 5-digit relay key still works).",
-            parent=win))
+        button("Relay setup guide…",
+               lambda: self.show_relay_guide(parent=win))
 
         heading("Pairing & Bluetooth")
         note("No pairing code. This computer advertises PlaneChat and "
@@ -774,6 +854,114 @@ class PlaneChatApp:
                       fill="x", padx=24, pady=4, ipady=6)
         tk.Button(win, text="Done", font=FONT, relief="flat",
                   command=win.destroy).pack(pady=(4, 14))
+
+    def show_relay_guide(self, parent=None):
+        """Optional ESP32/Pi setup checklist. Skip/Close leaves at
+        once with no warning (see RELAY_GUIDE_STAGES note)."""
+        win = tk.Toplevel(parent or self.root)
+        win.title("Relay setup")
+        win.geometry("480x660")
+        win.transient(parent or self.root)
+        device_var = tk.StringVar(value="ESP32")
+        checked = set()
+        item_vars = {}
+
+        tk.Label(win, text="Relay setup", font=FONT_BIG).pack(
+            anchor="w", padx=20, pady=(16, 4))
+        tk.Label(
+            win, font=FONT_SMALL, fg=MUTED, wraplength=440,
+            justify="left",
+            text="Optional. This app talks to nearby devices "
+                 "directly — a relay mainly lets web/Bluefy users "
+                 "join and holds messages for people out of range. "
+                 "Skip any time; nothing changes if you never set "
+                 "one up. Messages are plaintext inside the relay. "
+                 "Follow airline and crew instructions on "
+                 "Bluetooth.").pack(anchor="w", padx=20)
+        chooser = tk.Frame(win)
+        chooser.pack(anchor="w", padx=20, pady=(10, 2))
+        progress_label = tk.Label(win, font=FONT_SMALL, fg=MUTED)
+        progress_label.pack(anchor="w", padx=20)
+        progress = ttk.Progressbar(win, mode="determinate")
+        progress.pack(fill="x", padx=20, pady=(2, 8))
+
+        canvas = tk.Canvas(win, highlightthickness=0)
+        scroll = ttk.Scrollbar(win, orient="vertical",
+                               command=canvas.yview)
+        body = tk.Frame(canvas)
+        body.bind("<Configure>", lambda _e: canvas.configure(
+            scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=body, anchor="nw",
+                             width=430)
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        footer = tk.Frame(win)
+        footer.pack(side="bottom", fill="x", padx=20, pady=12)
+        tk.Button(footer, text="Skip for now", font=FONT,
+                  relief="flat", fg=BLUE,
+                  command=win.destroy).pack(side="left")
+        tk.Button(footer, text="Done", font=FONT, relief="flat",
+                  bg=BLUE, fg="#FFFFFF",
+                  command=win.destroy).pack(side="right")
+
+        def render_steps():
+            for child in body.winfo_children():
+                child.destroy()
+            device = device_var.get()
+            done, total = relay_guide_progress(device, checked)
+            progress.config(maximum=max(total, 1), value=done)
+            progress_label.config(
+                text="All steps done — relay ready"
+                if done == total else
+                f"Step {min(done + 1, total)} of {total} · "
+                f"{done} ticked off")
+            for title, items in RELAY_GUIDE_STAGES[device]:
+                tk.Label(body, text=title,
+                         font=("DejaVu Sans", 13, "bold")).pack(
+                             anchor="w", padx=20, pady=(14, 4))
+                for item in items:
+                    key = f"{device}-{item}"
+                    var = item_vars.setdefault(
+                        key, tk.BooleanVar(value=key in checked))
+
+                    def toggled(key=key, var=var):
+                        if var.get():
+                            checked.add(key)
+                        else:
+                            checked.discard(key)
+                        render_steps()
+
+                    tk.Checkbutton(
+                        body, text=item, variable=var, font=FONT,
+                        wraplength=380, justify="left", anchor="w",
+                        command=toggled).pack(
+                            anchor="w", padx=20, fill="x")
+                if title.startswith("4"):
+                    status = tk.Label(
+                        body, font=FONT_SMALL, fg=MUTED,
+                        text="Status: "
+                             f"{self.state.relay_name or 'none connected'}")
+                    status.pack(anchor="w", padx=20, pady=(4, 2))
+
+                    def connect(status=status):
+                        self._connect_relay()
+                        status.config(
+                            text="Status: "
+                                 f"{self.state.relay_name or 'searching…'}")
+
+                    tk.Button(body, text="Connect to relay",
+                              font=FONT, relief="flat", bg=SIDEBAR_BG,
+                              fg=BLUE, command=connect).pack(
+                                  fill="x", padx=20, pady=3, ipady=5)
+
+        for name in RELAY_GUIDE_STAGES:
+            tk.Radiobutton(chooser, text=name, value=name,
+                           variable=device_var, font=FONT,
+                           command=render_steps).pack(side="left")
+        render_steps()
+        return win
 
     def _connect_relay(self):
         self.start_bluetooth()

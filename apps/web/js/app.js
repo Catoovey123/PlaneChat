@@ -24,6 +24,10 @@ import {
   resolveTheme, haptic, HAPTIC, shortcutAction, chatListEmpty,
   canRetryMessage,
 } from "./qol.js";
+import {
+  RELAY_SKIP_WARNING, relayGuideSteps, normalizeRelayGuide,
+  relayGuideProgress,
+} from "./relay-guide.js";
 
 export function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({
@@ -323,7 +327,17 @@ async function init() {
     chatEmptyBody: "chatEmptyBody", recentList: "recentList",
     recentEmpty: "recentEmpty", hapticsToggle: "hapticsToggle",
     privQrBtn: "privateQrBtn", privQrWrap: "privateQrWrap",
-    privQr: "privateQr",
+    privQr: "privateQr", guideStep: "guideStep",
+    guideList: "guideList", guideBar: "guideBar",
+    guideProgress: "guideProgress",
+    guideProgressText: "guideProgressText",
+    guideStatus: "guideStatus", guideWarn: "guideWarn",
+    guideWarnText: "guideWarnText",
+    guideSkipConfirm: "guideSkipConfirm",
+    guideSkipBack: "guideSkipBack", guideActions: "guideActions",
+    guideConnect: "guideConnectBtn", guideDone: "guideDoneBtn",
+    guideSkip: "guideSkipBtn", relayGuideBtn: "relayGuideBtn",
+    relaySkippedWarn: "relaySkippedWarn",
   })) e[k] = $(id);
   const themeBtns = [...document.querySelectorAll("[data-theme-pref]")];
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -428,6 +442,7 @@ async function init() {
       !(bleState.peer?.hardwareRelay &&
         (bleState.connected || bleState.status === "reconnecting"));
     e.relayStatus.textContent = relayStatusLabel(bleState);
+    updateGuideStatus();
     e.pair.textContent = bleState.hasDevice
       ? "Find different people" : "Find nearby people";
     e.disconnect.disabled =
@@ -611,6 +626,73 @@ async function init() {
     setTimeout(() => { e.bluefy.hidden = true; }, 180);
     if (profileNeedsSetup(state.identity)) openProfile(true);
   }
+  const GUIDE_KEY = "planechat.relayGuide";
+  let guide = normalizeRelayGuide(null);
+  try { guide = normalizeRelayGuide(
+    JSON.parse(localStorage.getItem(GUIDE_KEY))); } catch { /* ignore */ }
+  let guideMode = "onboard";
+  function saveGuide() {
+    try { localStorage.setItem(GUIDE_KEY, JSON.stringify(guide)); }
+    catch { /* ignore */ }
+    e.relaySkippedWarn.hidden = !(guide.skipped && !guide.completed);
+  }
+  function renderGuide() {
+    for (const b of document.querySelectorAll("[data-guide-device]"))
+      b.setAttribute("aria-pressed",
+        String(b.dataset.guideDevice === guide.device));
+    e.guideList.innerHTML = relayGuideSteps(guide.device).map((st) =>
+      `<label class="guide-item${guide.done[st.id] ? " done" : ""}">` +
+      `<input type="checkbox" data-guide-step="${st.id}"` +
+      `${guide.done[st.id] ? " checked" : ""}>` +
+      `<span><b>${escapeHtml(st.title)}</b>` +
+      `<span>${escapeHtml(st.body)}</span></span></label>`).join("");
+    const prog = relayGuideProgress(guide);
+    e.guideBar.style.width = `${prog.percent}%`;
+    e.guideProgress.setAttribute("aria-valuenow", prog.percent);
+    e.guideProgressText.textContent =
+      `${prog.count} of ${prog.total} done · ${prog.percent}%`;
+    e.guideDone.disabled = !prog.complete;
+    e.guideDone.textContent = prog.complete
+      ? (guideMode === "onboard" ? "Continue" : "Done")
+      : "Tick every step to continue";
+    updateGuideStatus();
+  }
+  function updateGuideStatus() {
+    if (!e.guideStatus) return;
+    const ready = bleState?.status === "ready" &&
+      bleState.peer?.hardwareRelay;
+    if (ready && !guide.done.connect) {
+      guide.done.connect = true; saveGuide();
+      if (!e.guideStep.hidden) renderGuide();
+    }
+    e.guideStatus.textContent = ready
+      ? `Connected to relay ✓ — now test with a friend.`
+      : relayStatusLabel(bleState);
+    e.relaySkippedWarn.hidden = !(guide.skipped && !guide.completed);
+  }
+  function showGuide(mode) {
+    guideMode = mode;
+    e.profileStep.hidden = true; e.pairStep.hidden = true;
+    e.profileActions.hidden = true; e.guideStep.hidden = false;
+    e.guideWarn.hidden = true; e.guideActions.hidden = false;
+    e.sheetTitle.textContent = "Relay setup";
+    e.profileSub.textContent = mode === "onboard"
+      ? "Step 2 of 3 · ESP32/Pi relay"
+      : "ESP32/Pi relay · needed for web-to-web";
+    renderGuide();
+    e.sheet.hidden = false;
+    requestAnimationFrame(() => e.sheet.classList.add("open"));
+  }
+  function finishGuide() {
+    if (guideMode === "onboard") {
+      e.guideStep.hidden = true; e.pairStep.hidden = false;
+      e.sheetTitle.textContent = "Pair nearby";
+      e.profileSub.textContent = support.available
+        ? "Step 3 of 3 · Bluetooth pairing" : support.message;
+      e.pairStatus.textContent = e.status.textContent;
+      e.onboardPair.focus();
+    } else closeProfile();
+  }
   function openProfile(first = false) {
     sheetFirst = first;
     const id = state.identity || {};
@@ -631,10 +713,11 @@ async function init() {
       : "";
     e.sheetCancel.hidden = first;
     e.profileStep.hidden = false; e.pairStep.hidden = true;
+    e.guideStep.hidden = true;
     e.profileActions.hidden = false;
     e.sheetSave.textContent = first ? "Continue" : "Save";
     e.profileSub.textContent = first
-      ? "Step 1 of 2 · How nearby people see you."
+      ? "Step 1 of 3 · How nearby people see you."
       : "How nearby people see you.";
     renderSheetPreview();
     e.sheet.hidden = false;
@@ -642,7 +725,7 @@ async function init() {
     setTimeout(() => e.sheetName.focus(), 60);
   }
   function closeProfile() {
-    if (sheetFirst && profileNeedsSetup(state.identity)) return;
+    if (sheetFirst) return; // onboarding: finish via Skip/Done
     sheetFirst = false;
     e.sheet.classList.remove("open");
     setTimeout(() => { e.sheet.hidden = true; }, 180);
@@ -680,15 +763,8 @@ async function init() {
                        color: check.color, setup: true };
     ble?.setIdentity(state.identity);
     ble?.refreshPrivateHello().catch(() => {}); // broadcast new name
-    if (wasFirst) {
-      e.profileStep.hidden = true; e.profileActions.hidden = true;
-      e.pairStep.hidden = false;
-      e.sheetTitle.textContent = "Pair nearby";
-      e.profileSub.textContent = support.available
-        ? "Bluetooth pairing" : support.message;
-      e.pairStatus.textContent = e.status.textContent;
-      e.onboardPair.focus();
-    } else closeProfile();
+    if (wasFirst) showGuide("onboard");
+    else closeProfile();
     if (!wasFirst) sheetFirst = false;
     log(`Profile saved: ${check.name}` +
       `${state.privateMode?.enabled
@@ -1301,7 +1377,39 @@ async function init() {
   on(e.messages,"pointercancel", unreveal);
   on(e.editProfile,"click", () => openProfile(false));
   on(e.onboardPair,"click", () => e.pair.click());
-  on(e.onboardDone,"click", closeProfile);
+  on(e.onboardDone,"click", () => { sheetFirst = false; closeProfile(); });
+  on(e.relayGuideBtn,"click", () => { setSettings(false); showGuide("settings"); });
+  on(e.guideList,"change", (ev) => {
+    const id = ev.target.dataset?.guideStep;
+    if (!id) return;
+    guide.done[id] = ev.target.checked;
+    if (relayGuideProgress(guide).complete) {
+      guide.completed = true; guide.skipped = false;
+    }
+    saveGuide(); renderGuide();
+  });
+  for (const b of document.querySelectorAll("[data-guide-device]"))
+    on(b,"click", () => {
+      guide.device = b.dataset.guideDevice;
+      guide.done.choose = true; saveGuide(); renderGuide();
+    });
+  on(e.guideConnect,"click", () => e.relayConnect.click());
+  on(e.guideDone,"click", () => {
+    guide.completed = true; guide.skipped = false;
+    saveGuide(); finishGuide();
+  });
+  on(e.guideSkip,"click", () => {
+    e.guideWarnText.textContent = "⚠️ " + RELAY_SKIP_WARNING;
+    e.guideWarn.hidden = false; e.guideActions.hidden = true;
+    e.guideSkipBack.focus();
+  });
+  on(e.guideSkipBack,"click", () => {
+    e.guideWarn.hidden = true; e.guideActions.hidden = false;
+  });
+  on(e.guideSkipConfirm,"click", () => {
+    guide.skipped = true; guide.completed = false;
+    saveGuide(); finishGuide();
+  });
   on(e.sheetCancel,"click", closeProfile);
   on(e.sheetSave,"click", saveProfile);
   on(e.sheetName,"input", renderSheetPreview);

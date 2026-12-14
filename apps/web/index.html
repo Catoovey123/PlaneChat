@@ -108,6 +108,8 @@
             their phone. Private keys still apply; messages are
             plaintext inside the relay.</li>
         </ol>
+        <p id="relaySkippedWarn" class="warn" hidden>⚠️ Relay setup skipped — web phones can't see each other without a relay or nearby native app.</p>
+        <button id="relayGuideBtn">ESP32/Pi setup guide</button>
         <p class="muted small">Follow crew Bluetooth rules.</p>
       </section>
 
@@ -219,7 +221,7 @@
     <div class="grabber"></div>
     <div id="profileAvatar" class="avatar big">P</div>
     <h2 id="profileTitle">Username</h2>
-    <p class="muted sub" id="profileSub">Step 1 of 2 · How people see you.</p>
+    <p class="muted sub" id="profileSub">Step 1 of 3 · How people see you.</p>
     <div id="profileStep">
       <label class="field">Username
         <input id="profileName" type="text" maxlength="64" placeholder="Name">
@@ -234,8 +236,31 @@
       </label>
       <p id="profileHint" class="muted small" role="status"></p>
     </div>
+    <div id="guideStep" hidden>
+      <p class="muted sub">Step 2 of 3 · Set up your ESP32/Pi relay. Web phones need one (or a nearby native app) to see each other.</p>
+      <div class="segmented" role="group" aria-label="Relay type">
+        <button data-guide-device="esp32" aria-pressed="true">ESP32</button>
+        <button data-guide-device="pi" aria-pressed="false">Raspberry Pi</button>
+      </div>
+      <div class="guide-progress" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="guideProgress"><i id="guideBar"></i></div>
+      <p id="guideProgressText" class="muted small" role="status"></p>
+      <div id="guideList" class="guide-list"></div>
+      <p id="guideStatus" class="muted small" role="status"></p>
+      <div id="guideWarn" class="warn" hidden>
+        <p id="guideWarnText"></p>
+        <div class="stack">
+          <button id="guideSkipConfirm" class="danger">Skip anyway — I understand it won't work</button>
+          <button id="guideSkipBack" class="primary">Go back to setup</button>
+        </div>
+      </div>
+      <div class="stack" id="guideActions">
+        <button id="guideConnectBtn" class="primary">Connect to relay</button>
+        <button id="guideDoneBtn" class="primary" disabled>Continue</button>
+        <button id="guideSkipBtn">Skip setup</button>
+      </div>
+    </div>
     <div id="pairStep" hidden>
-      <p class="muted sub">Step 2 of 2 · Allow Bluetooth, pair
+      <p class="muted sub">Step 3 of 3 · Allow Bluetooth, pair
         nearby, tap a person to message.</p>
       <p id="pairStatus" class="muted" role="status"></p>
       <div class="stack">

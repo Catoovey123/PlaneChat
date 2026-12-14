@@ -70,8 +70,8 @@ test("PWA + deploy drop (no duplicates)", () => {
   assert.ok(!existsSync(webRoot + "deploy/planechat.html"),
     "no duplicate single file in deploy drop");
   assert.ok(!existsSync(repoRoot + "web"), "no duplicate web/ mirror");
-  assert.ok(Buffer.byteLength(html) < 136000,
-    `single file size budget (136 KB: raised from 112 KB for the local QR encoder + QoL UI): ${Buffer.byteLength(html)} bytes`);
+  assert.ok(Buffer.byteLength(html) < 140000,
+    `single file size budget (140 KB: raised for QR/QoL + relay setup guide): ${Buffer.byteLength(html)} bytes`);
   assert.match(html, /safe-area-inset-top/);
   assert.match(html, /100dvh/);
   assert.match(readFileSync(webRoot + "deploy/index.html", "utf8"),
@@ -138,8 +138,8 @@ test("onboarding pairing + settings-hidden controls", () => {
                     "editProfileBtn"]) {
     assert.ok(html.includes(`id=${id}`), `onboarding #${id}`);
   }
-  assert.match(html, /Step 1 of 2/);
-  assert.match(html, /Step 2 of 2/);
+  assert.match(html, /Step 1 of 3/);
+  assert.match(html, /Step 2 of 3/);
   assert.match(html, /Pair nearby/);
   assert.match(html, /settings-only/);
   assert.match(html, /Settings/);

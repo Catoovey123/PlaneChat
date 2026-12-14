@@ -4,6 +4,7 @@
 // WinForms has no real backdrop blur), SF-like type via Segoe UI
 // (SF itself can't be bundled), minimal chrome. No HTML/WebView.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -687,6 +688,292 @@ namespace PlaneChat
                 // Must finish (connect or Not now) to reach Nearby.
                 if (!_finished) e.Cancel = true;
             };
+        }
+    }
+
+    // Interactive ESP32 / Raspberry Pi relay setup guide (Settings →
+    // Bluetooth relay). Optional on native: Skip/Close leaves at
+    // once with no warning — native apps talk directly and never
+    // need a relay (the no-relay warning is web-only). Checklist +
+    // progress live only while the guide is open; nothing is
+    // persisted, so skipping never nags on a later launch. The
+    // Connect step reuses MainForm's existing relay connect action
+    // and status text.
+    internal sealed class RelayGuideDialog : Form
+    {
+        private readonly Action _onConnect;
+        private readonly Func<string> _relayStatus;
+        private readonly HashSet<string> _checked =
+            new HashSet<string>();
+        private readonly FlowLayoutPanel _steps;
+        private readonly Label _progressLabel;
+        private readonly ProgressBar _progress;
+        private string _device = "ESP32";
+
+        public RelayGuideDialog(Action onConnect,
+            Func<string> relayStatus)
+        {
+            _onConnect = onConnect; _relayStatus = relayStatus;
+            Text = "Relay setup";
+            ClientSize = new Size(460, 680);
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = UiDraw.Bg;
+            ForeColor = UiDraw.Ink;
+            Font = new Font("Segoe UI", 10f);
+            UiDraw.GlassFadeIn(this);
+
+            var title = new Label
+            {
+                Text = "Relay setup",
+                Font = new Font("Segoe UI", 18f, FontStyle.Bold),
+                ForeColor = UiDraw.Ink,
+                Location = new Point(20, 14), Size = new Size(420, 32)
+            };
+            var intro = Note("Optional. This app talks to nearby " +
+                "devices directly — a relay mainly lets web/Bluefy " +
+                "users join and holds messages for people out of " +
+                "range. Skip any time; nothing changes if you never " +
+                "set one up. Messages are plaintext inside the " +
+                "relay. Follow airline and crew instructions on " +
+                "Bluetooth.");
+            intro.Location = new Point(20, 50);
+            var esp32 = new RadioButton
+            {
+                Text = "ESP32", Checked = true, AutoSize = true,
+                Location = new Point(20, intro.Bottom + 8)
+            };
+            var pi = new RadioButton
+            {
+                Text = "Raspberry Pi", AutoSize = true,
+                Location = new Point(120, intro.Bottom + 8)
+            };
+            esp32.CheckedChanged += (s, e) =>
+            { if (esp32.Checked) { _device = "ESP32"; RenderSteps(); } };
+            pi.CheckedChanged += (s, e) =>
+            { if (pi.Checked) { _device = "Raspberry Pi"; RenderSteps(); } };
+            _progressLabel = new Label
+            {
+                ForeColor = UiDraw.Muted,
+                Location = new Point(20, esp32.Bottom + 8),
+                Size = new Size(420, 20)
+            };
+            _progress = new ProgressBar
+            {
+                Location = new Point(20, _progressLabel.Bottom + 2),
+                Size = new Size(420, 16)
+            };
+            var scroll = new Panel
+            {
+                AutoScroll = true,
+                Location = new Point(12, _progress.Bottom + 8),
+                Size = new Size(436, 680 - _progress.Bottom - 76)
+            };
+            _steps = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, AutoSize = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false
+            };
+            scroll.Controls.Add(_steps);
+            var skip = new Button
+            {
+                Text = "Skip for now", FlatStyle = FlatStyle.Flat,
+                ForeColor = UiDraw.Blue,
+                Location = new Point(20, 632), Size = new Size(200, 36)
+            };
+            skip.FlatAppearance.BorderSize = 0;
+            skip.Click += (s, e) => Close();
+            var done = new Button
+            {
+                Text = "Done", FlatStyle = FlatStyle.Flat,
+                BackColor = UiDraw.Blue, ForeColor = Color.White,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                Location = new Point(240, 632), Size = new Size(200, 36)
+            };
+            done.FlatAppearance.BorderSize = 0;
+            done.Click += (s, e) => Close();
+            Controls.AddRange(new Control[]
+                { title, intro, esp32, pi, _progressLabel,
+                  _progress, scroll, skip, done });
+            AcceptButton = done;
+            CancelButton = skip;
+            RenderSteps();
+        }
+
+        private static Label Note(string text) => new Label
+        {
+            Text = text, AutoSize = true,
+            MaximumSize = new Size(420, 0), ForeColor = UiDraw.Muted
+        };
+
+        private List<KeyValuePair<string, string[]>> Stages()
+        {
+            var connect = new KeyValuePair<string, string[]>(
+                "4 · Connect", new[]
+                {
+                    "Click Connect to relay below — the relay " +
+                    "advertises as PlaneChat Relay and this app " +
+                    "connects automatically"
+                });
+            var test = new KeyValuePair<string, string[]>(
+                "5 · Test it", new[]
+                {
+                    "Connect a second device to the same relay " +
+                    "(web/Bluefy or a native app)",
+                    "Check that person appears in Nearby — click " +
+                    "the person, not the relay",
+                    "Send a test message. \u201CStored at " +
+                    "relay\u201D means the relay is holding it; " +
+                    "it is not on their phone yet"
+                });
+            if (_device == "ESP32")
+                return new List<KeyValuePair<string, string[]>>
+                {
+                    new KeyValuePair<string, string[]>(
+                        "1 · Choose your relay", new[]
+                        {
+                            "ESP32 development board",
+                            "USB cable and a USB power source",
+                            "Computer with Arduino IDE " +
+                            "(or Arduino CLI)"
+                        }),
+                    new KeyValuePair<string, string[]>(
+                        "2 · Flash the relay", new[]
+                        {
+                            "Install the ESP32 Arduino core",
+                            "Install NimBLE-Arduino 2.x " +
+                            "(Arduino IDE → Library Manager)",
+                            "Open hardware/esp32/relay/" +
+                            "planechat_esp32_relay.ino, keeping " +
+                            "planechat_relay_core.h in the same folder",
+                            "Select your board (e.g. ESP32 Dev " +
+                            "Module) and serial port",
+                            "Compile and upload"
+                        }),
+                    new KeyValuePair<string, string[]>(
+                        "3 · Power it", new[]
+                        {
+                            "Power the board over USB",
+                            "Optional check: serial monitor at " +
+                            "115200 shows \u201CPlaneChat Relay " +
+                            "up: esp32-relay-\u2026\u201D"
+                        }),
+                    connect, test
+                };
+            return new List<KeyValuePair<string, string[]>>
+            {
+                new KeyValuePair<string, string[]>(
+                    "1 · Choose your relay", new[]
+                    {
+                        "Raspberry Pi with Bluetooth LE " +
+                        "(Pi 3/4/5, Zero 2 W, \u2026)",
+                        "Raspberry Pi OS (Bookworm or later)",
+                        "USB power source"
+                    }),
+                new KeyValuePair<string, string[]>(
+                    "2 · Install the relay", new[]
+                    {
+                        "sudo apt update",
+                        "sudo apt install bluez python3-dbus " +
+                        "python3-gi",
+                        "Get the relay: a repo checkout, or copy " +
+                        "planechat_pi_relay.py and " +
+                        "shared/protocol.py into one folder on the Pi",
+                        "Optional: require a private relay key " +
+                        "with the PLANECHAT_RELAY_KEY environment " +
+                        "variable (10 letters/numbers, never on " +
+                        "the command line)",
+                        "Optional: install the systemd service " +
+                        "(planechat-pi-relay.service) to run at boot"
+                    }),
+                new KeyValuePair<string, string[]>(
+                    "3 · Power it", new[]
+                    {
+                        "Power the Pi",
+                        "Run python3 hardware/raspberry-pi/relay/" +
+                        "planechat_pi_relay.py, or start the service",
+                        "It advertises as PlaneChat Relay"
+                    }),
+                connect, test
+            };
+        }
+
+        private void RenderSteps()
+        {
+            _steps.Controls.Clear();
+            var stages = Stages();
+            int total = 0, done = 0;
+            foreach (var stage in stages)
+            {
+                total += stage.Value.Length;
+                foreach (var item in stage.Value)
+                    if (_checked.Contains(_device + "-" + item))
+                        done++;
+            }
+            _progress.Maximum = Math.Max(total, 1);
+            _progress.Value = done;
+            _progressLabel.Text = done == total
+                ? "All steps done — relay ready"
+                : "Step " + Math.Min(done + 1, total) + " of " +
+                  total + " · " + done + " ticked off";
+            _progress.AccessibleName = "Setup progress: " + done +
+                " of " + total + " steps done";
+            foreach (var stage in stages)
+            {
+                _steps.Controls.Add(new Label
+                {
+                    Text = stage.Key, AutoSize = true,
+                    Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                    ForeColor = UiDraw.Ink,
+                    Margin = new Padding(8, 14, 0, 4)
+                });
+                foreach (var item in stage.Value)
+                {
+                    string key = _device + "-" + item;
+                    var box = new CheckBox
+                    {
+                        Text = item, ForeColor = UiDraw.Ink,
+                        Checked = _checked.Contains(key),
+                        Width = 400, Margin = new Padding(8, 2, 0, 2)
+                    };
+                    // Wrap long items instead of clipping them.
+                    box.Height = Math.Max(24, TextRenderer
+                        .MeasureText(item, Font, new Size(372, 0),
+                            TextFormatFlags.WordBreak).Height + 6);
+                    box.CheckedChanged += (s, e) =>
+                    {
+                        if (box.Checked) _checked.Add(key);
+                        else _checked.Remove(key);
+                        RenderSteps();
+                    };
+                    _steps.Controls.Add(box);
+                }
+                if (stage.Key.StartsWith("4"))
+                {
+                    var status = Note("Status: " + _relayStatus());
+                    status.Margin = new Padding(8, 4, 0, 4);
+                    _steps.Controls.Add(status);
+                    var connect = new Button
+                    {
+                        Text = "Connect to relay",
+                        FlatStyle = FlatStyle.Flat,
+                        ForeColor = UiDraw.Blue, AutoSize = true,
+                        MinimumSize = new Size(0, 36),
+                        Margin = new Padding(8, 2, 0, 4)
+                    };
+                    connect.FlatAppearance.BorderSize = 0;
+                    connect.Click += (s, e) =>
+                    {
+                        _onConnect?.Invoke();
+                        status.Text = "Status: " + _relayStatus();
+                    };
+                    _steps.Controls.Add(connect);
+                }
+            }
         }
     }
 }

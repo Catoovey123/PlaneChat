@@ -655,6 +655,17 @@ namespace PlaneChat
             return panel;
         }
 
+        // Existing relay connect action, shared by Settings and
+        // the relay setup guide (ProfileUi.cs).
+        private void ConnectRelay()
+        {
+            _relayStatusText = "Searching for PlaneChat Relay…";
+            if (_relayStatusLabel != null)
+                _relayStatusLabel.Text = _relayStatusText;
+            StartBle();
+            _router.ReHelloAll();
+        }
+
         private Panel BuildSettingsPanel()
         {
             var panel = new Panel { BackColor = UiDraw.Bg,
@@ -761,14 +772,16 @@ namespace PlaneChat
             _relayStatusLabel.ForeColor = Ink;
             flow.Controls.Add(_relayStatusLabel);
             var relayConnect = FlatButton("Connect to relay");
-            relayConnect.Click += (s, e) =>
-            {
-                _relayStatusText = "Searching for PlaneChat Relay…";
-                _relayStatusLabel.Text = _relayStatusText;
-                StartBle();
-                _router.ReHelloAll();
-            };
+            relayConnect.Click += (s, e) => ConnectRelay();
             flow.Controls.Add(relayConnect);
+            var relayGuide = FlatButton("Relay setup guide…");
+            relayGuide.Click += (s, e) =>
+            {
+                using (var dlg = new RelayGuideDialog(ConnectRelay,
+                    () => _relayStatusText))
+                    dlg.ShowDialog(this);
+            };
+            flow.Controls.Add(relayGuide);
             flow.Controls.Add(Note("Power the ESP32 or Pi — it " +
                 "advertises as PlaneChat Relay — then click Connect " +
                 "to relay. This app connects automatically and people " +

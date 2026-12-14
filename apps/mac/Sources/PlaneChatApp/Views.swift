@@ -2284,10 +2284,200 @@ struct MessageBubble: View {
     }
 }
 
+/// Interactive ESP32 / Raspberry Pi relay setup guide (Settings →
+/// Bluetooth relay). Optional on native: Skip/Close leaves at once
+/// with no warning — native apps talk directly and never need a
+/// relay (the no-relay warning is web-only). Checklist + progress
+/// live only while the guide is open; nothing is persisted, so
+/// skipping never nags on a later launch.
+struct RelaySetupGuideView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    @State private var device = "ESP32"
+    @State private var checked: Set<String> = []
+
+    private struct Stage {
+        let title: String
+        let items: [String]
+    }
+
+    private var stages: [Stage] {
+        let connect = Stage(title: "4 · Connect", items: [
+            "Tap Connect to relay below — the relay advertises as "
+                + "PlaneChat Relay and this app connects automatically",
+        ])
+        let test = Stage(title: "5 · Test it", items: [
+            "Connect a second device to the same relay "
+                + "(web/Bluefy or a native app)",
+            "Check that person appears in Nearby — tap the person, "
+                + "not the relay",
+            "Send a test message. \u{201C}Stored at relay\u{201D} "
+                + "means the relay is holding it; it is not on "
+                + "their phone yet",
+        ])
+        if device == "ESP32" {
+            return [
+                Stage(title: "1 · Choose your relay", items: [
+                    "ESP32 development board",
+                    "USB cable and a USB power source",
+                    "Computer with Arduino IDE (or Arduino CLI)",
+                ]),
+                Stage(title: "2 · Flash the relay", items: [
+                    "Install the ESP32 Arduino core",
+                    "Install NimBLE-Arduino 2.x "
+                        + "(Arduino IDE → Library Manager)",
+                    "Open hardware/esp32/relay/"
+                        + "planechat_esp32_relay.ino, keeping "
+                        + "planechat_relay_core.h in the same folder",
+                    "Select your board (e.g. ESP32 Dev Module) "
+                        + "and serial port",
+                    "Compile and upload",
+                ]),
+                Stage(title: "3 · Power it", items: [
+                    "Power the board over USB",
+                    "Optional check: serial monitor at 115200 shows "
+                        + "\u{201C}PlaneChat Relay up: "
+                        + "esp32-relay-\u{2026}\u{201D}",
+                ]),
+                connect, test,
+            ]
+        }
+        return [
+            Stage(title: "1 · Choose your relay", items: [
+                "Raspberry Pi with Bluetooth LE "
+                    + "(Pi 3/4/5, Zero 2 W, \u{2026})",
+                "Raspberry Pi OS (Bookworm or later)",
+                "USB power source",
+            ]),
+            Stage(title: "2 · Install the relay", items: [
+                "sudo apt update",
+                "sudo apt install bluez python3-dbus python3-gi",
+                "Get the relay: a repo checkout, or copy "
+                    + "planechat_pi_relay.py and shared/protocol.py "
+                    + "into one folder on the Pi",
+                "Optional: require a private relay key with the "
+                    + "PLANECHAT_RELAY_KEY environment variable "
+                    + "(10 letters/numbers, never on the command line)",
+                "Optional: install the systemd service "
+                    + "(planechat-pi-relay.service) to run at boot",
+            ]),
+            Stage(title: "3 · Power it", items: [
+                "Power the Pi",
+                "Run python3 hardware/raspberry-pi/relay/"
+                    + "planechat_pi_relay.py, or start the service",
+                "It advertises as PlaneChat Relay",
+            ]),
+            connect, test,
+        ]
+    }
+
+    private var total: Int { stages.reduce(0) { $0 + $1.items.count } }
+    private var done: Int {
+        checked.filter { $0.hasPrefix(device + "-") }.count
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Optional. This app talks to nearby devices "
+                         + "directly — a relay mainly lets web/Bluefy "
+                         + "users join and holds messages for people "
+                         + "out of range. Skip any time; nothing "
+                         + "changes if you never set one up. Messages "
+                         + "are plaintext inside the relay. Follow "
+                         + "airline and crew instructions on Bluetooth.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Picker("Relay", selection: $device) {
+                        Text("ESP32").tag("ESP32")
+                        Text("Raspberry Pi").tag("Raspberry Pi")
+                    }
+                    .pickerStyle(.segmented)
+                    ProgressView(value: Double(done),
+                                 total: Double(max(total, 1))) {
+                        Text(done == total
+                             ? "All steps done — relay ready"
+                             : "Step \(min(done + 1, total)) of "
+                               + "\(total) · \(done) ticked off")
+                            .font(.caption)
+                    }
+                    .accessibilityLabel(
+                        "Setup progress: \(done) of \(total) steps done")
+                }
+                ForEach(Array(stages.enumerated()), id: \.offset) {
+                    _, stage in
+                    Section(stage.title) {
+                        ForEach(stage.items, id: \.self) { item in
+                            let key = device + "-" + item
+                            Button {
+                                if checked.contains(key) {
+                                    checked.remove(key)
+                                } else {
+                                    checked.insert(key)
+                                }
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName:
+                                        checked.contains(key)
+                                        ? "checkmark.circle.fill"
+                                        : "circle")
+                                        .foregroundStyle(
+                                            checked.contains(key)
+                                            ? Theme.blue : .secondary)
+                                    Text(item)
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false,
+                                                   vertical: true)
+                                }
+                                .frame(minHeight: Theme.tap,
+                                       alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(
+                                checked.contains(key)
+                                ? [.isSelected] : [])
+                        }
+                        if stage.title.hasPrefix("4") {
+                            LabeledContent("Status",
+                                           value: model.relayStatus)
+                            Button("Connect to relay") {
+                                model.connectRelay()
+                            }
+                            .frame(minHeight: Theme.tap)
+                        }
+                    }
+                }
+                Section {
+                    Button("Skip for now") { dismiss() }
+                        .frame(minHeight: Theme.tap)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.groupedBackground)
+            .navigationTitle("Relay setup")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 560,
+               minHeight: 520, idealHeight: 640)
+        #endif
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
     @State private var editingProfile = false
+    @State private var showRelayGuide = false
     @State private var confirmWipe = false
     @State private var copiedShareCode = false
     var body: some View {
@@ -2344,6 +2534,10 @@ struct SettingsView: View {
                     LabeledContent("Status", value: model.relayStatus)
                     Button("Connect to relay") {
                         model.connectRelay()
+                    }
+                    .frame(minHeight: Theme.tap)
+                    Button("Relay setup guide") {
+                        showRelayGuide = true
                     }
                     .frame(minHeight: Theme.tap)
                     Text("Optional ESP32 / Raspberry Pi relay, so web users can reach each other without a native app nearby. Power the relay — it advertises as PlaneChat Relay — then tap Connect to relay; this app connects automatically and people on the relay appear in Nearby. Tap a person, not the relay. “Stored at relay” means the relay is holding the message; it is not on their phone yet. Messages are plaintext inside the relay. Follow airline and crew instructions on Bluetooth.")
@@ -2415,6 +2609,9 @@ struct SettingsView: View {
             .sheet(isPresented: $editingProfile) {
                 ProfileEditorView(initial: model.profile, isOnboarding: false,
                                   hasPrivateKey: model.hasPrivateKey)
+            }
+            .sheet(isPresented: $showRelayGuide) {
+                RelaySetupGuideView()
             }
             .confirmationDialog("Erase your profile, all chats, peers and the private code?",
                                 isPresented: $confirmWipe, titleVisibility: .visible) {

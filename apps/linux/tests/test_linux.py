@@ -202,6 +202,42 @@ class LoopbackTests(unittest.TestCase):
         self.assertIn("old-peer01", session.state.peer_verifiers)
 
 
+class RelayGuideTests(unittest.TestCase):
+    def test_stages_cover_flash_power_connect_test(self):
+        from planechat_linux.app import (RELAY_GUIDE_STAGES,
+                                         relay_guide_progress)
+        self.assertEqual(set(RELAY_GUIDE_STAGES),
+                         {"ESP32", "Raspberry Pi"})
+        for device, stages in RELAY_GUIDE_STAGES.items():
+            titles = [title for title, _items in stages]
+            self.assertEqual(len(titles), 5)
+            self.assertTrue(titles[0].startswith("1 · Choose"))
+            self.assertTrue(titles[2].startswith("3 · Power"))
+            self.assertTrue(titles[3].startswith("4 · Connect"))
+            self.assertTrue(titles[4].startswith("5 · Test"))
+            done, total = relay_guide_progress(device, set())
+            self.assertEqual(done, 0)
+            self.assertGreater(total, 5)
+            every = {f"{device}-{item}"
+                     for _t, items in stages for item in items}
+            self.assertEqual(relay_guide_progress(device, every),
+                             (total, total))
+        # ESP32 flashes, Pi installs; progress is per-device.
+        esp = " ".join(item for _t, items
+                       in RELAY_GUIDE_STAGES["ESP32"] for item in items)
+        pi = " ".join(item for _t, items
+                      in RELAY_GUIDE_STAGES["Raspberry Pi"]
+                      for item in items)
+        self.assertIn("NimBLE-Arduino 2.x", esp)
+        self.assertIn("Compile and upload", esp)
+        self.assertIn("apt install bluez", pi)
+        self.assertIn("planechat_pi_relay.py", pi)
+        one = {f"ESP32-{RELAY_GUIDE_STAGES['ESP32'][0][1][0]}"}
+        self.assertEqual(relay_guide_progress("ESP32", one)[0], 1)
+        self.assertEqual(
+            relay_guide_progress("Raspberry Pi", one)[0], 0)
+
+
 @unittest.skipUnless(os.environ.get("DISPLAY"), "needs DISPLAY/xvfb")
 class GuiTests(unittest.TestCase):
     def test_main_window_and_onboarding_build(self):
@@ -219,6 +255,10 @@ class GuiTests(unittest.TestCase):
                 root.update_idletasks()
                 app.show_settings()
                 root.update_idletasks()
+                guide = app.show_relay_guide()
+                root.update_idletasks()
+                self.assertEqual(guide.title(), "Relay setup")
+                guide.destroy()  # skip/close: no warning, no state
                 app.show_nearby()
                 root.update_idletasks()
             finally:

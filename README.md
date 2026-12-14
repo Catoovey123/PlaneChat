@@ -451,8 +451,13 @@ confirm that the recipient accepted the file.
 
 ### 7. Use an optional hardware relay (ESP32 or Raspberry Pi)
 
-Hardware relays are optional. Native applications do not require
-them. One relay acts as a Bluetooth peripheral for nearby web and
+Hardware relays are optional for native/Linux apps (their setup
+guide can be skipped with no warning — phone-to-phone works).
+On the web they are effectively required unless a nearby native
+app relays: web onboarding step 2 is an interactive ESP32/Pi
+setup checklist (choose, flash/install, power, connect, test),
+and skipping it warns that two Bluefy/web phones can't see each
+other and needs explicit confirmation. One relay acts as a Bluetooth peripheral for nearby web and
 Bluefy users, useful when no participant is running a native
 PlaneChat app that can relay web traffic. Full index:
 [`hardware/README.md`](hardware/README.md); consolidated parts lists:

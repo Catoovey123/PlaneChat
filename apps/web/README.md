@@ -1,8 +1,8 @@
 # PlaneChat web app
 
 Canonical web source. `planechat.html` is the generated single-file
-release (about 129 KB, about 38 KB gzipped (136 KB budget, raised
-from 112 KB for the local QR share-code encoder + QoL UI), layout optimised for
+release (about 137 KB (140 KB budget, raised for the local QR
+share-code encoder, QoL UI and relay setup guide), layout optimised for
 iPhone 14 390x844 in Bluefy); `deploy/` is a Vercel-ready PWA
 drop with no duplicate single file. Edit source here, run
 `npm run build` at repo root.
@@ -19,6 +19,14 @@ drop with no duplicate single file. Edit source here, run
   who is via the relay, with setup instructions. The relay is
   never listed as a person/chat; its directory people appear in
   Nearby. A nearby native app can relay with no hardware.
+- Onboarding step 2 is an interactive ESP32/Pi relay setup guide
+  (choose device, flash/install, power, connect, test; progress
+  bar, state saved on-device, reopenable from Settings →
+  Bluetooth relay → ESP32/Pi setup guide). Skipping it shows a
+  warning that web won't work without a relay/native app — two
+  Bluefy/web phones can't see each other — and needs an explicit
+  "Skip anyway" confirm; Settings then keeps a skipped warning.
+  Native/Linux apps show the same guide as optional, no warning.
 - Private mode: 10-character letters/numbers key gate (case doesn't matter; legacy 5-digit peer keys still accepted), share code with copy button + locally generated QR (byte-mode EC-M, no library/network; scan with a camera, paste the code), rotation.
 - QoL: connection status pill, unread count badges, recent people
   with last-seen, search across names + message text (⌘K/Ctrl+K,

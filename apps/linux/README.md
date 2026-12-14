@@ -66,8 +66,12 @@ signed; a `.deb`/AppImage/Flatpak can wrap the same zipapp later.
   there). Discovered ESP32/Pi relays are labelled as relays, never
   listed as people; people behind a relay appear via its directory.
 - **Settings → Bluetooth relay (ESP32 / Raspberry Pi):** status,
-  Connect to relay, setup instructions. Optional infrastructure for
-  web/Bluefy users and store-and-forward; native apps need none.
+  Connect to relay, and a **Relay setup guide** — pick ESP32 or
+  Raspberry Pi, then tick off choose → flash/install → power →
+  connect (reuses Connect to relay) → test, with a progress bar.
+  Optional: Skip/Close leaves with no warning and nothing is saved,
+  so it never nags. Infrastructure for web/Bluefy users and
+  store-and-forward; native apps need none.
 - **Outbox:** messages with no route queue in encrypted storage and
   flush when a peer/relay appears. "Held by relay" explicitly means
   not delivered yet.

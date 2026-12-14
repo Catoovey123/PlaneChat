@@ -153,7 +153,11 @@ build.ps1
 ## Bluetooth relay (ESP32 / Raspberry Pi, optional)
 
 Settings (behind the avatar) has a **Bluetooth relay** section with
-status, **Connect to relay** and instructions. Power an ESP32
+status, **Connect to relay** and a **Relay setup guide**: pick ESP32
+or Raspberry Pi, then tick off choose → flash/install → power →
+connect (reuses **Connect to relay**) → test, with a progress bar.
+The guide is optional — Skip/Close leaves with no warning, and
+nothing is saved, so it never nags. Power an ESP32
 (`../../hardware/esp32/relay/`) or Raspberry Pi
 (`../../hardware/raspberry-pi/relay/`) relay — it advertises as
 **PlaneChat Relay** — and this app connects automatically; people

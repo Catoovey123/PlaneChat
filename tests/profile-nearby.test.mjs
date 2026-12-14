@@ -113,8 +113,8 @@ test("sheet + radar + Apple Messages look in source", () => {
                     "profileBtn", "radar", "radarHint", "peerList"]) {
     assert.ok(index.includes(`id="${id}"`), `index has #${id}`);
   }
-  assert.match(index, /Step 1 of 2/);
-  assert.match(index, /Step 2 of 2/);
+  assert.match(index, /Step 1 of 3/);
+  assert.match(index, /Step 2 of 3/);
   assert.match(index, /settings-only/);
   assert.match(index, /Private mode/);
   assert.match(index, /10-character key \(optional\)/);
@@ -142,8 +142,8 @@ test("sheet + radar + Apple Messages look in source", () => {
 test("root index is the deploy drop, both under the size budget", () => {
   const deploy = readFileSync(web + "deploy/index.html", "utf8");
   assert.equal(readFileSync(root + "index.html", "utf8"), deploy);
-  assert.ok(Buffer.byteLength(deploy) < 136000,
+  assert.ok(Buffer.byteLength(deploy) < 140000,
             `root/deploy size ${Buffer.byteLength(deploy)}`);
   assert.ok(Buffer.byteLength(
-    readFileSync(web + "planechat.html", "utf8")) < 136000);
+    readFileSync(web + "planechat.html", "utf8")) < 140000);
 });
