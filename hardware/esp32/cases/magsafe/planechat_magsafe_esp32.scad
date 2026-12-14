@@ -4,7 +4,7 @@
 // LED/reset holes or extra indents. MagSafe ring pocket only.
 part = "all"; // shell | lid | all | exploded
 w = 76; l = 98; cavity_depth = 17.5; wall = 2.4; floor_t = 2; lid_t = 2.2; r = 8;
-board_w = 28; board_l = 55; battery_w = 30; battery_l = 62;
+board_w = 28; board_l = 52; battery_w = 30; battery_l = 62;
 charger_bay_w = 18; switch_slot_l = 12;
 magsafe_ring_d = 56; magsafe_ring_id = 46;
 $fn = 64;

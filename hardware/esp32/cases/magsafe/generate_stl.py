@@ -87,7 +87,7 @@ def shell(cav=CAV):
     m.annulus(0, 6, 31.5, 28.3, -2.0, 0)                              # pad outer wall (pocket OD 56.6)
     m.annulus(0, 6, 22.7, 20.0, -2.0, -0.5)                           # pocket inner wall (ID 45.4)
     m.annulus(0, 6, 28.3, 22.7, -0.5, -0.4)                           # pocket floor (depth 1.5 from pad face)
-    for x in (-15, 13): m.box(x, -35.5, FLOOR, 2, 59, 2.2)             # board rails (28mm board)
+    for x in (-16.3, 14.3): m.box(x, -35.5, FLOOR, 2, 56, 2.2)        # rails: 28.6mm inner for 52x28 board
     for x in (-14, 11): m.box(x, 23.5, FLOOR, 3, 3, 4)                 # board stops / antenna keep-out edge
     # Merged USB-C + battery power: LiPo bay (left), charger bay (bottom
     # right, its USB-C aligns with the second bottom cutout), switch slot.

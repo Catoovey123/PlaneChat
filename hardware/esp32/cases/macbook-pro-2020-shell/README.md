@@ -59,7 +59,7 @@ measure and treat as a new fit check.
   (`logo_window`, on by default — set `false` for a solid plate).
 - Raised housing along the hinge-side third (256 × 64 mm), below the logo:
   ≈13.9 mm above the lid back at the wall, ≈15.7 mm with the cover.
-- ESP32 bay: board ≈55 × 28 mm (typical DevKit), antenna end pointing up
+- ESP32 bay: board ≈52 × 28 mm (DevKitC-32 Type-C 38-pin, item 1005013033169318 unverified), antenna end pointing up
   toward the top edge, USB-C cutout in the hinge-side wall. Boards
   differ — measure length, width, header height, antenna and USB position.
 - Battery bay: flat pouch up to ≈92 × 50 × 8 mm on a foam pad (roughly a
@@ -96,7 +96,7 @@ OpenSCAD.
 
 | Qty | Part | Spec / notes |
 | --- | --- | --- |
-| 1 | ESP32 relay board | Typical DevKit ≈55 × 28 mm, USB-C preferred; measure yours |
+| 1 | ESP32 relay board | AliExpress item 1005013033169318 (exact listing specs unverifiable from page/search 13 Dec 2026; sized for verified ESP32-DevKitC-32 Type-C 38-pin clone spec 52 x 28 mm, USB-C centred on short end — select Type-C option if offered, measure on arrival) |
 | 1 | Protected LiPo pouch cell | ≤92 × 50 × 8 mm, single cell, with protection circuit |
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the ≈52 × 30 mm charger bay |
 | 1 | Slide switch | Fits the 12 mm switch slot in the hinge-side wall |

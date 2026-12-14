@@ -4,7 +4,7 @@
 // No vents, logo window, ribs, cable tray or extra indents.
 part = "all"; lid_w = 304.1; lid_d = 212.4; plate_w = 292.1; plate_d = 200.4;
 plate_t = 1.4; housing_w = 256; housing_d = 64; bay_h = 12.5; wall = 2.4;
-board_w = 28; board_l = 55; battery_w = 92; battery_l = 50; switch_slot_l = 12;
+board_w = 28; board_l = 52; battery_w = 92; battery_l = 50; switch_slot_l = 12;
 module shell() difference() {
   union() { cube([plate_w,plate_d,plate_t],center=true);
     translate([-housing_w/2,-90,plate_t]) cube([housing_w,housing_d,bay_h]);

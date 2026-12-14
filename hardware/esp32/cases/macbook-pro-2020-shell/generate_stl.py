@@ -26,7 +26,7 @@ HOUSING = (-128.0, -90.0, 128.0, -26.0)   # x0,y0,x1,y1
 WALL = 2.2
 BAY_H = 12.5                     # housing wall height above plate (merged design)
 COVER_T = 1.8
-BOARD_W, BOARD_L = 28.0, 55.0    # typical ESP32 DevKit, antenna end up (+Y)
+BOARD_W, BOARD_L = 28.0, 52.0    # DevKitC-32 Type-C 38-pin 52x28, item 1005013033169318 unverified, antenna up
 BATTERY_W, BATTERY_L = 92.0, 50.0  # max flat LiPo pouch, e.g. ~5000mAh class
 
 def rrect(w, d, r, seg=8, cx=0.0, cy=0.0):

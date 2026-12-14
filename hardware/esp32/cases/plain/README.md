@@ -39,7 +39,7 @@ automatically. For a clean CSG mesh, export from OpenSCAD.
 
 | Qty | Part | Spec / notes |
 | --- | --- | --- |
-| 1 | ESP32 relay board | Typical DevKit ≈55 × 28 mm, USB-C preferred; measure yours |
+| 1 | ESP32 relay board | AliExpress item 1005013033169318 (exact listing specs unverifiable from page/search 13 Dec 2026; sized for verified ESP32-DevKitC-32 Type-C 38-pin clone spec 52 x 28 mm, USB-C centred on short end — select Type-C option if offered, measure on arrival) |
 | 1 | Protected LiPo cell | ≤34 × 52 × 8 mm, single cell, with protection circuit |
 | 1 | Charger/boost board | TP4056 or IP5306 class, USB-C input, fits the 30 × 10 mm charger bay at the USB end |
 | 1 | Slide switch | Fits the 12 mm switch slot in the right wall |
@@ -53,7 +53,7 @@ power the ESP32 from its USB-C cutout — the same shell works either way.
 
 - Case body: 44 × 72 mm; ≈27.2 mm overall including the lid antenna
   bump (shell ≈20 mm, cavity depth 18 mm).
-- Board: typical ESP32 DevKit ≈55 × 28 mm on the raised shelf, USB
+- Board: ESP32-DevKitC-32 Type-C 38-pin ≈52 × 28 mm (item 1005013033169318, exact specs unverified) on the raised shelf, USB
   end down (−Y), PCB antenna at the top (+Y). Boards differ in
   length, connector, header height and antenna position — measure
   yours and adjust `board_w`, `board_l`, `cavity_depth`, `usb_w` in

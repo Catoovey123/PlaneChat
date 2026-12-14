@@ -4,7 +4,7 @@
 // LED/reset holes or extra indents.
 part = "all"; // shell | lid | all | exploded
 w = 44; l = 72; cavity_depth = 18; wall = 2.4; floor_t = 2; lid_t = 2.2; r = 8;
-board_w = 28; board_l = 55; battery_w = 34; battery_l = 52;
+board_w = 28; board_l = 52; battery_w = 34; battery_l = 52;
 charger_bay_w = 18; switch_slot_l = 12;
 $fn = 64;
 module rrect(w,l,r) hull() for(x=[-w/2+r,w/2-r]) for(y=[-l/2+r,l/2-r]) translate([x,y]) circle(r=r);

@@ -117,7 +117,7 @@ def emit(title, parts):
 
 TITLE = 'PlaneChat ESP32 plain case'
 W, L, R, WALL, FLOOR, LID_T = 44.0, 72.0, 7.0, 2.4, 2.0, 2.2
-# Board: typical ESP32 DevKit ~55 x 28mm, USB end at -Y, PCB antenna at +Y.
+# Board: ESP32-DevKitC-32 Type-C 38-pin ~52 x 28mm (item 1005013033169318 unverified), USB end at -Y, PCB antenna at +Y.
 
 def shell(cav=18.0):
     m = Mesh()
@@ -127,8 +127,8 @@ def shell(cav=18.0):
     m.wall(W, L, R, WALL, FLOOR, FLOOR+6, gaps=usb)                # lower band: port gaps
     m.wall(W, L, R, WALL, FLOOR+6, FLOOR+cav)                      # upper band: solid
     rail_z = FLOOR + 9                                             # raised board shelf over battery
-    for x in (-15, 13):
-        m.box(x, -30, rail_z, 2, 56, 2.2)                          # board slide rails
+    for x in (-16.3, 14.3):  # 28.6mm inner width for 28mm board
+        m.box(x, -30, rail_z, 2, 54, 2.2)                          # board slide rails
         m.box(x, -30, FLOOR, 2, 56, 9)                             # shelf legs
     for x in (-14, 11):
         m.box(x, 24, rail_z, 3, 3, 4)                              # stops / antenna keep-out edge
