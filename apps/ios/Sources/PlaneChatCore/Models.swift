@@ -1,6 +1,6 @@
 import Foundation
 
-public struct PrivateInfo: Codable, Equatable {
+public struct PrivateInfo: Codable, Equatable, Hashable {
     public var required: Bool
     public var salt: String       // 32 hex, public by design
     public var challenge: String  // 32 hex, public by design
