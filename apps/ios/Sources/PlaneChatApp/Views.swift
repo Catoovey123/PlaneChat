@@ -124,6 +124,21 @@ enum AvatarPalette {
 
 /// Initials avatar, Messages/AirDrop style. Private peers get a small
 /// lock badge; open peers get nothing — tap and message.
+struct UnreadBadge: View {
+    var count: Int
+    var body: some View {
+        if let badge = MessagesPresentation.unreadBadgeLabel(count: count) {
+            Text(badge)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 18, minHeight: 18)
+                .background(Capsule().fill(Color.red))
+                .overlay(Capsule().strokeBorder(Theme.background, lineWidth: 2))
+                .offset(x: 7, y: -7)
+        }
+    }
+}
 struct AvatarView: View {
     var name: String
     var colorIndex: Int
@@ -1232,27 +1247,13 @@ struct MessagesRootView: View {
                     AvatarView(name: model.profile.name,
                                colorIndex: model.profile.colorIndex,
                                size: 36,
-                               photoData: model.profile.photoData,
-                               isPrivate: model.profile.privateMode)
+                               isPrivate: model.profile.privateMode,
+                               photoData: model.profile.photoData)
                         .frame(width: 36, height: 36)
                         .fixedSize()
                         .contentShape(Circle())
                         .overlay(alignment: .topTrailing) {
-                            if let badge = MessagesPresentation
-                                .unreadBadgeLabel(
-                                    count: model.unreadPeerIDs.count) {
-                                Text(badge)
-                                    .font(.system(size: 11,
-                                                  weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .frame(minWidth: 18, minHeight: 18)
-                                    .background(Capsule()
-                                        .fill(Color.red))
-                                    .overlay(Capsule().strokeBorder(
-                                        Theme.background, lineWidth: 2))
-                                    .offset(x: 7, y: -7)
-                            }
+                            UnreadBadge(count: model.unreadPeerIDs.count)
                         }
                 }
                 .buttonStyle(.plain)
@@ -1712,8 +1713,8 @@ struct RadarCard: View {
                     .scaleEffect(pulsing ? 2.1 : 0.85)
                 AvatarView(name: model.profile.name,
                            colorIndex: model.profile.colorIndex, size: 64,
-                           photoData: model.profile.photoData,
-                           isPrivate: model.profile.privateMode)
+                           isPrivate: model.profile.privateMode,
+                           photoData: model.profile.photoData)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.7),
                                                    lineWidth: 2))
                     .shadow(color: Color.black.opacity(0.16), radius: 12, y: 5)
