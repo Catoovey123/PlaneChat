@@ -124,11 +124,12 @@ final class AppModel: ObservableObject {
                                   colorIndex: UserProfile.colorIndex(forSeed: deviceID),
                                   privateMode: false)
         }
-        onboardingStep = Onboarding.step(
+        let step = Onboarding.step(
             profileChosen: savedProfile != nil,
             onboardingDone: savedOnboardingDone,
             hasLegacyIdentity: legacyName != nil || gateRecord != nil)
-        needsOnboarding = onboardingStep != .done
+        onboardingStep = step
+        needsOnboarding = step != .done
         // The Keychain gate record is the truth about private mode.
         if !needsOnboarding { profile.privateMode = gateRecord != nil }
         isUnlocked = gateRecord == nil
