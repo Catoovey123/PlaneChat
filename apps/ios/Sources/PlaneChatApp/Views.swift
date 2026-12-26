@@ -2319,8 +2319,7 @@ struct BubbleShape: Shape {
                               control: CGPoint(x: 7, y: h - 5))
         }
         tail.closeSubpath()
-        path.addPath(tail)
-        return path
+        return path.union(tail)
     }
 }
 
