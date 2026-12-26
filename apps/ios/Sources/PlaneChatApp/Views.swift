@@ -914,43 +914,40 @@ struct MessagesRootView: View {
         #endif
     }
 
+    @ViewBuilder
+    private func conversationRow(item: (peer: Peer, last: ChatMessage)) -> some View {
+        let isUnread: Bool = model.unreadPeerIDs.contains(item.peer.id)
+        row(for: item.peer, last: item.last)
+            .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+            .listRowSeparatorTint(Theme.separator)
+            #if os(iOS)
+            .listRowSeparatorInsets(.init(top: 0, leading: 102, bottom: 0, trailing: 0))
+            #endif
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) {
+                    model.deleteConversation(peerID: item.peer.id)
+                } label: { Label("Delete", systemImage: "trash") }
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                Button { model.toggleUnread(peerID: item.peer.id) } label: {
+                    Label(isUnread ? "Read" : "Unread",
+                          systemImage: isUnread ? "envelope.open" : "envelope.badge")
+                }.tint(Theme.blue)
+            }
+            .contextMenu {
+                Button(isUnread ? "Mark as Read" : "Mark as Unread") {
+                    model.toggleUnread(peerID: item.peer.id)
+                }
+                Button("Delete Conversation", role: .destructive) {
+                    model.deleteConversation(peerID: item.peer.id)
+                }
+            }
+    }
+
     private var list: some View {
         List {
             ForEach(conversations, id: \.peer.id) { item in
-                let isUnread: Bool = model.unreadPeerIDs.contains(item.peer.id)
-                row(for: item.peer, last: item.last)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 16,
-                                              bottom: 2, trailing: 16))
-                    .listRowSeparatorTint(Theme.separator)
-                    #if os(iOS)
-                    .listRowSeparatorInsets(.init(top: 0, leading: 102,
-                                                  bottom: 0, trailing: 0))
-                    #endif
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            model.deleteConversation(peerID: item.peer.id)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button {
-                            model.toggleUnread(peerID: item.peer.id)
-                        } label: {
-                            Label(isUnread ? "Read" : "Unread",
-                                  systemImage: isUnread ? "envelope.open" : "envelope.badge")
-                        }
-                        .tint(Theme.blue)
-                    }
-                    .contextMenu {
-                        Button(isUnread ? "Mark as Read" : "Mark as Unread") {
-                            model.toggleUnread(peerID: item.peer.id)
-                        }
-                        Button("Delete Conversation",
-                               role: .destructive) {
-                            model.deleteConversation(peerID: item.peer.id)
-                        }
-                    }
+                conversationRow(item: item)
             }
         }
         .listStyle(.plain)
