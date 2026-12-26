@@ -1290,6 +1290,9 @@ struct MessagesRootView: View {
                 .presentationDragIndicator(.visible)
             #endif
         }
+        .onChange(of: showNearby) { _, open in
+            if open { model.refreshNearby() }
+        }
         .sheet(isPresented: $showNearby) {
             NavigationStack {
                 NearbyView()

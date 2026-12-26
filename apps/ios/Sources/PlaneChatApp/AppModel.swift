@@ -983,6 +983,14 @@ final class AppModel: ObservableObject {
         persist()
     }
 
+    /// Called every time the Nearby/menu opens: restart discovery,
+    /// re-hello connected peers, drop stale connected flags.
+    func refreshNearby() {
+        bluetooth.refreshDiscovery()
+        sendHello(kind: "hello")
+        objectWillChange.send()
+    }
+
     private func sendHello(kind: String) {
         guard bluetooth.hasAnyLink else { return }
         let hello = HelloEnvelope(

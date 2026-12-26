@@ -74,6 +74,18 @@ final class BluetoothService: NSObject {
         for link in links.values { central?.cancelPeripheralConnection(link) }
     }
 
+    /// Restart scan + advertising so Nearby re-discovers people
+    /// every time the menu opens.
+    func refreshDiscovery() {
+        guard enabled else { return }
+        central?.stopScan()
+        if central?.state == .poweredOn { scan() }
+        if peripheral?.state == .poweredOn {
+            peripheral?.stopAdvertising()
+            advertise()
+        }
+    }
+
     private func scan() {
         guard enabled, let central else { return }
         central.scanForPeripherals(withServices: [serviceUUID],
