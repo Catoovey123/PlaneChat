@@ -917,6 +917,7 @@ struct MessagesRootView: View {
     private var list: some View {
         List {
             ForEach(conversations, id: \.peer.id) { item in
+                let isUnread: Bool = model.unreadPeerIDs.contains(item.peer.id)
                 row(for: item.peer, last: item.last)
                     .listRowInsets(EdgeInsets(top: 2, leading: 16,
                                               bottom: 2, trailing: 16))
@@ -936,17 +937,13 @@ struct MessagesRootView: View {
                         Button {
                             model.toggleUnread(peerID: item.peer.id)
                         } label: {
-                            Label(model.unreadPeerIDs.contains(item.peer.id)
-                                  ? "Read" : "Unread",
-                                  systemImage: model.unreadPeerIDs
-                                      .contains(item.peer.id)
-                                      ? "envelope.open" : "envelope.badge")
+                            Label(isUnread ? "Read" : "Unread",
+                                  systemImage: isUnread ? "envelope.open" : "envelope.badge")
                         }
                         .tint(Theme.blue)
                     }
                     .contextMenu {
-                        Button(model.unreadPeerIDs.contains(item.peer.id)
-                               ? "Mark as Read" : "Mark as Unread") {
+                        Button(isUnread ? "Mark as Read" : "Mark as Unread") {
                             model.toggleUnread(peerID: item.peer.id)
                         }
                         Button("Delete Conversation",
@@ -1516,9 +1513,9 @@ struct NearbyPeerCell: View {
         guard peer.isConnected else { return "Just seen" }
         guard let rssi = peer.rssi else { return "In range" }
         switch rssi {
-        case -50...: return "Very close"
-        case -65...: return "Nearby"
-        case -80...: return "In range"
+        case let v where v >= -50: return "Very close"
+        case let v where v >= -65: return "Nearby"
+        case let v where v >= -80: return "In range"
         default: return "Far"
         }
     }
@@ -1540,9 +1537,9 @@ struct SignalBars: View {
     private var filled: Int {
         guard let rssi else { return 2 }
         switch rssi {
-        case -50...: return 4
-        case -65...: return 3
-        case -80...: return 2
+        case let v where v >= -50: return 4
+        case let v where v >= -65: return 3
+        case let v where v >= -80: return 2
         default: return 1
         }
     }
@@ -2630,3 +2627,4 @@ struct SettingsView: View {
         #endif
     }
 }
+
