@@ -19,6 +19,7 @@ targets:
     platform: iOS
     sources:
       - Sources/PlaneChatApp
+      - Resources/Assets.xcassets
     dependencies:
       - target: PlaneChatCore
     info:
@@ -50,6 +51,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.caspar.planechat.ios
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   PlaneChatCoreTests:
     type: bundle.unit-test
     platform: iOS
