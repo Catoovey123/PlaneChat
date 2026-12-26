@@ -198,6 +198,7 @@ extension View {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     var body: some View {
       DeviceLayoutReader {
         Group {
@@ -218,6 +219,11 @@ struct RootView: View {
         // and connect. Not dismissible; finishing step 2 flips
         // needsOnboarding, which is what actually closes it, landing
         // on the pure Messages conversation list.
+        .onChange(of: scenePhase) { _, phase in
+            // Locked chats re-lock in the background. Not on
+            // .inactive: the Face ID prompt itself goes inactive.
+            if phase == .background { model.relockChats() }
+        }
         .sheet(isPresented: Binding(get: { model.needsOnboarding },
                                     set: { _ in })) {
             OnboardingView(initialStep: model.onboardingStep)
@@ -343,7 +349,7 @@ struct BluetoothOnboardingView: View {
                             icon: "antenna.radiowaves.left.and.right",
                             title: "You appear as \(model.profile.name)",
                             detail: model.profile.privateMode
-                                ? "Private mode is on: people need your 10-character key before they can message you."
+                                ? "Private mode is on: people need your 6-character key before they can message you."
                                 : "Anyone nearby with PlaneChat can tap your name and message you, no code needed.")
                         onboardingRow(
                             icon: "person.2.wave.2",
@@ -465,7 +471,7 @@ struct BluetoothOnboardingView: View {
 
 /// Username choosing / profile editing. Same sheet for onboarding
 /// step 1 and from Settings: name, avatar initials + colour, private
-/// mode with an optional 10-character key.
+/// mode with an optional 6-character key.
 struct ProfileEditorView: View {
     @Environment(\.layoutMetrics) private var layout
     @EnvironmentObject var model: AppModel
@@ -630,7 +636,7 @@ struct ProfileEditorView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Private mode").font(.body.weight(.medium))
                                     Text(privateMode
-                                         ? "People need your 10-character key to message you."
+                                         ? "People need your 6-character key to message you."
                                          : "Anyone nearby can tap your name and message you.")
                                         .font(.caption).foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -641,15 +647,15 @@ struct ProfileEditorView: View {
 
                             if privateMode {
                                 SecureField(hasPrivateKey
-                                            ? "New 10-character key (optional)"
-                                            : "10 letters/numbers",
+                                            ? "New 6-character key (optional)"
+                                            : "6 letters/numbers",
                                             text: $key)
                                     .font(.title3.monospaced().weight(.semibold))
                                     .multilineTextAlignment(.center)
                                     .textFieldStyle(.plain)
                                     #if os(iOS)
                                     .keyboardType(.asciiCapable)
-                                    .textInputAutocapitalization(.characters)
+                                    .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
                                     #endif
                                     .padding(.horizontal, 18)
@@ -660,13 +666,13 @@ struct ProfileEditorView: View {
                                             String(value.filter {
                                                 $0.isASCII
                                                     && ($0.isLetter || $0.isNumber)
-                                            }.prefix(10)))
+                                            }.prefix(6)))
                                         if cleaned != value { key = cleaned }
                                         error = nil
                                     }
                                 Text(hasPrivateKey
-                                     ? "10 letters/numbers, case doesn't matter. Leave blank to keep your current key. A new key locks out the old one immediately."
-                                     : "Exactly 10 letters/numbers — case doesn't matter, no symbols or spaces. Share it in person; it's a casual gate, not strong encryption, so don't reuse an important password.")
+                                     ? "6 letters/numbers, case sensitive. Leave blank to keep your current key. A new key locks out the old one immediately."
+                                     : "Exactly 6 letters/numbers — case sensitive, no symbols or spaces. Share it in person; it's a casual gate, not strong encryption, so don't reuse an important password.")
                                     .font(.caption).foregroundStyle(.secondary)
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -733,14 +739,14 @@ struct ProfileEditorView: View {
             }
         } else {
             error = privateMode && !PrivateKey.isValid(key) && !hasPrivateKey
-                ? "Choose a key of exactly 10 letters/numbers (case doesn't matter), or turn private mode off."
+                ? "Choose a key of exactly 6 letters/numbers (case sensitive), or turn private mode off."
                 : "Enter a name to continue."
         }
     }
 }
 
-/// Key entry for unlocking a private profile: a 10-character key
-/// (letters/numbers, case doesn't matter), or a legacy 5-digit key
+/// Key entry for unlocking a private profile: a 6-character key
+/// (letters/numbers, case sensitive), or a legacy 5-digit key
 /// if the stored verifier predates the longer format.
 struct KeyEntryView: View {
     var title: String
@@ -773,13 +779,13 @@ struct KeyEntryView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 340)
                 }
-                SecureField("10 letters/numbers", text: $entry)
+                SecureField("6 letters/numbers", text: $entry)
                     .font(.title3.monospaced().weight(.semibold))
                     .multilineTextAlignment(.center)
                     .textFieldStyle(.plain)
                     #if os(iOS)
                     .keyboardType(.asciiCapable)
-                    .textInputAutocapitalization(.characters)
+                    .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     #endif
                     .padding(.horizontal, 18)
@@ -792,7 +798,7 @@ struct KeyEntryView: View {
                         let cleaned = PrivateKey.normalize(
                             String(value.filter {
                                 $0.isASCII && ($0.isLetter || $0.isNumber)
-                            }.prefix(10)))
+                            }.prefix(6)))
                         if cleaned != value { entry = cleaned }
                         error = nil
                     }
@@ -836,7 +842,7 @@ struct UnlockView: View {
                                                   : "Hi, \(model.profile.name)",
                 subtitle: model.lockWait > 0
                     ? "Too many wrong tries. Wait \(Int(model.lockWait))s and try again."
-                    : "Enter your 10-character key to unlock PlaneChat (letters/numbers, case doesn't matter) — or your old 5-digit key.",
+                    : "Enter your 6-character key to unlock PlaneChat (letters/numbers, case sensitive) — or your old 5-digit key.",
                 confirmTitle: "Unlock",
                 avatarName: model.profile.name,
                 avatarColorIndex: model.profile.colorIndex) {
@@ -880,7 +886,8 @@ struct MessagesRootView: View {
         .filter {
             MessagesPresentation.matches(
                 query: searchText, name: $0.peer.name,
-                preview: previewText($0.last))
+                preview: model.isChatLocked($0.peer.id)
+                    ? "" : previewText($0.last))
         }
     }
 
@@ -943,6 +950,19 @@ struct MessagesRootView: View {
                 }.tint(Theme.blue)
             }
             .contextMenu {
+                if model.isChatLockEnabled(item.peer.id) {
+                    Button {
+                        removeLock(peerID: item.peer.id)
+                    } label: {
+                        Label("Remove Lock", systemImage: "lock.open")
+                    }
+                } else {
+                    Button {
+                        model.lockChat(peerID: item.peer.id)
+                    } label: {
+                        Label("Lock Chat", systemImage: "lock.fill")
+                    }
+                }
                 Button(isUnread ? "Mark as Read" : "Mark as Unread") {
                     model.toggleUnread(peerID: item.peer.id)
                 }
@@ -950,6 +970,23 @@ struct MessagesRootView: View {
                     model.deleteConversation(peerID: item.peer.id)
                 }
             }
+    }
+
+    /// Removing a lock needs the same authentication as opening
+    /// the chat, unless it is already unlocked this session. If
+    /// biometrics/passcode are unavailable, opening the chat
+    /// offers the private-key fallback, then Remove Lock works.
+    private func removeLock(peerID: String) {
+        if !model.isChatLocked(peerID) {
+            model.removeChatLock(peerID: peerID)
+            return
+        }
+        Task { @MainActor in
+            if await ChatLockAuthenticator.authenticate(
+                reason: "Remove the lock from this chat") {
+                model.removeChatLock(peerID: peerID)
+            }
+        }
     }
 
     private var list: some View {
@@ -1116,7 +1153,8 @@ struct MessagesRootView: View {
         } label: {
             ConversationRow(peer: peer, last: last,
                             unread: model.unreadPeerIDs.contains(peer.id),
-                            preview: previewText(last))
+                            preview: previewText(last),
+                            locked: model.isChatLocked(peer.id))
         }
         .buttonStyle(.plain)
         .listRowBackground(selectedPeerID == peer.id
@@ -1126,7 +1164,8 @@ struct MessagesRootView: View {
         // so List must not draw a second one.
         ConversationRow(peer: peer, last: last,
                         unread: model.unreadPeerIDs.contains(peer.id),
-                        preview: previewText(last))
+                        preview: previewText(last),
+                        locked: model.isChatLocked(peer.id))
             .background(
                 NavigationLink(value: peer.id) { EmptyView() }
                     .opacity(0))
@@ -1142,6 +1181,10 @@ struct ConversationRow: View {
     var last: ChatMessage
     var unread: Bool
     var preview: String
+    /// Locked and not yet unlocked this session: lock icon by
+    /// the name, preview blurred so it cannot be read (and the
+    /// accessibility label never speaks it).
+    var locked: Bool = false
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Circle()
@@ -1153,13 +1196,21 @@ struct ConversationRow: View {
                        size: layout.avatarSize, isPrivate: peer.isPrivate)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
-                Text(peer.name)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1).truncationMode(.tail)
+                HStack(spacing: 5) {
+                    Text(peer.name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1).truncationMode(.tail)
+                    if locked {
+                        Image(systemName: "lock.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.blue)
+                    }
+                }
                 Text(preview)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(2).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
+                    .blur(radius: locked ? 5 : 0)
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
@@ -1178,7 +1229,7 @@ struct ConversationRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "\(peer.name)\(unread ? ", unread" : ""), \(preview), "
+            "\(peer.name)\(unread ? ", unread" : "")\(locked ? ", locked chat" : ", \(preview)"), "
             + MessagesPresentation.listTimeLabel(for: last.date))
     }
 }
@@ -1624,6 +1675,58 @@ struct ChatView: View {
     }
 
     var body: some View {
+        Group {
+            if model.isChatLocked(peer.id) {
+                // Locked: thread/composer are not built at all
+                // until Face ID / passcode / private key unlocks
+                // it for this session. Covers every entry point
+                // (list, New Message, Nearby, Mac split view).
+                LockedChatView(peer: peer)
+            } else {
+                threadBody
+            }
+        }
+        .toolbar {
+            #if os(iOS)
+            ToolbarItem(placement: .topBarTrailing) { lockToggleButton }
+            #else
+            ToolbarItem(placement: .primaryAction) { lockToggleButton }
+            #endif
+        }
+    }
+
+    private var lockToggleButton: some View {
+        Button(action: toggleLock) {
+            Image(systemName: model.isChatLockEnabled(peer.id)
+                  ? "lock.fill" : "lock.open")
+                .font(.body.weight(.medium))
+                .foregroundStyle(model.isChatLockEnabled(peer.id)
+                                 ? Theme.blue : .secondary)
+                .frame(width: Theme.tap, height: Theme.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.isChatLockEnabled(peer.id)
+                            ? "Remove lock from this chat"
+                            : "Lock this chat")
+    }
+
+    private func toggleLock() {
+        if !model.isChatLockEnabled(peer.id) {
+            model.lockChat(peerID: peer.id)
+        } else if !model.isChatLocked(peer.id) {
+            model.removeChatLock(peerID: peer.id)
+        } else {
+            Task { @MainActor in
+                if await ChatLockAuthenticator.authenticate(
+                    reason: "Remove the lock from your chat with \(peer.name)") {
+                    model.removeChatLock(peerID: peer.id)
+                }
+            }
+        }
+    }
+
+    private var threadBody: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -1995,7 +2098,7 @@ struct PrivateGateCard: View {
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
             }
-            Text("Ask them for their 10-character key (letters/numbers, case doesn't matter) — or their old 5-digit key. It is proved over Bluetooth and never sent or stored.")
+            Text("Ask them for their 6-character key (letters/numbers, case sensitive) — or their old 5-digit key. It is proved over Bluetooth and never sent or stored.")
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2006,7 +2109,7 @@ struct PrivateGateCard: View {
                     .textFieldStyle(.plain)
                     #if os(iOS)
                     .keyboardType(.asciiCapable)
-                    .textInputAutocapitalization(.characters)
+                    .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     #endif
                     .padding(.horizontal, 14)
@@ -2017,7 +2120,7 @@ struct PrivateGateCard: View {
                             String(value.filter {
                                 $0.isASCII
                                     && ($0.isLetter || $0.isNumber)
-                            }.prefix(10)))
+                            }.prefix(6)))
                         if cleaned != value { code = cleaned }
                     }
                     .onSubmit(submit)
@@ -2103,6 +2206,30 @@ struct PeerDetailsView: View {
                     LabeledContent("Device", value: peer.platform)
                 }
                 Section {
+                    Button {
+                        if model.isChatLockEnabled(peer.id) {
+                            if !model.isChatLocked(peer.id) {
+                                model.removeChatLock(peerID: peer.id)
+                            } else {
+                                Task { @MainActor in
+                                    if await ChatLockAuthenticator
+                                        .authenticate(
+                                            reason: "Remove the lock from this chat") {
+                                        model.removeChatLock(peerID: peer.id)
+                                    }
+                                }
+                            }
+                        } else {
+                            model.lockChat(peerID: peer.id)
+                        }
+                        dismiss()
+                    } label: {
+                        Label(model.isChatLockEnabled(peer.id)
+                              ? "Remove Lock" : "Lock Chat",
+                              systemImage: model.isChatLockEnabled(peer.id)
+                                  ? "lock.open" : "lock.fill")
+                    }
+                    .frame(minHeight: Theme.tap)
                     Button(model.unreadPeerIDs.contains(peer.id)
                            ? "Mark as Read" : "Mark as Unread") {
                         model.toggleUnread(peerID: peer.id)
@@ -2370,7 +2497,7 @@ struct RelaySetupGuideView: View {
                     + "into one folder on the Pi",
                 "Optional: require a private relay key with the "
                     + "PLANECHAT_RELAY_KEY environment variable "
-                    + "(10 letters/numbers, never on the command line)",
+                    + "(6 letters/numbers, never on the command line)",
                 "Optional: install the systemd service "
                     + "(planechat-pi-relay.service) to run at boot",
             ]),
@@ -2597,10 +2724,6 @@ struct SettingsView: View {
                     LabeledContent("Settings", value: "⌘,")
                 }
                 #endif
-                Section("Honest limits") {
-                    Text("A 10-character key (letters/numbers, case doesn't matter) is a gate against nearby strangers, not strong encryption — and a legacy 5-digit key is only 100,000 combinations. Captured proofs can be brute-forced offline and chat text is plaintext on the radio. Your profile, chats and peers stored on this device are sealed with a separate strong device key in the Keychain.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 Section {
                     Button("Erase everything", role: .destructive) {
                         confirmWipe = true

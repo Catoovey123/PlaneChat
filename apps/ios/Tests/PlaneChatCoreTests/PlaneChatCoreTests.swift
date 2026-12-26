@@ -389,5 +389,13 @@ final class PlaneChatCoreTests: XCTestCase {
         let roundTripped = try! JSONDecoder().decode(
             StoreSnapshot.self, from: JSONEncoder().encode(snapshot))
         XCTAssertEqual(roundTripped.unreadPeerIDs, ["ios-abc123"])
+        // Locked chats: same optional-field deal — old stores
+        // (no lockedPeerIDs key) decode nil, new ones round-trip.
+        XCTAssertNil(roundTripped.lockedPeerIDs)
+        snapshot.lockedPeerIDs = ["ios-abc123", "mac-xyz789"]
+        let lockedRoundTripped = try! JSONDecoder().decode(
+            StoreSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(lockedRoundTripped.lockedPeerIDs,
+                       ["ios-abc123", "mac-xyz789"])
     }
 }

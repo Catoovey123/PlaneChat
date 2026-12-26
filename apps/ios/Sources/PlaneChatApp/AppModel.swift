@@ -45,6 +45,13 @@ final class AppModel: ObservableObject {
     @Published var authFeedback: [String: String] = [:]
     /// Conversations with unread incoming messages (blue dot).
     @Published var unreadPeerIDs: Set<String> = []
+    /// Locked chats (persisted peer IDs): opening one needs Face
+    /// ID / Touch ID / device passcode, or the private key if set.
+    @Published var lockedChatPeerIDs: Set<String> = []
+    /// Locked chats unlocked this session. In memory only; cleared
+    /// when the app goes to the background (see RootView), on
+    /// lock() and on wipe, so they re-lock automatically.
+    @Published var sessionUnlockedChatPeerIDs: Set<String> = []
     /// Peers currently showing the three-dot typing bubble.
     /// In memory only; each entry expires after 6s without a refresh.
     @Published var typingPeerIDs: Set<String> = []
@@ -105,6 +112,7 @@ final class AppModel: ObservableObject {
             savedProfile = snapshot.profile
             savedOnboardingDone = snapshot.onboardingDone
             unreadPeerIDs = Set(snapshot.unreadPeerIDs ?? [])
+            lockedChatPeerIDs = Set(snapshot.lockedPeerIDs ?? [])
         }
         onboardingDone = savedOnboardingDone
         if let data = KeychainStore.load(account: "gate-record") {
@@ -360,6 +368,7 @@ final class AppModel: ObservableObject {
     }
 
     func lock() {
+        sessionUnlockedChatPeerIDs = []
         sessionKey = nil
         isUnlocked = false
         peerKeys = [:]
@@ -378,7 +387,7 @@ final class AppModel: ObservableObject {
             || (sessionKey != nil && !rejectedPeerIDs.contains(peer.id))
     }
 
-    /// Enter a private peer's key (10 letters/numbers, case
+    /// Enter a private peer's key (6 letters/numbers, case
     /// doesn't matter, or their legacy 5-digit key). Sends AUTH;
     /// the composer unlocks only when their auth-result comes back ok, so a wrong
     /// code is told to you here instead of silently queueing messages
@@ -387,7 +396,7 @@ final class AppModel: ObservableObject {
     func submitPeerCode(_ code: String, for peer: Peer) {
         guard peer.isPrivate, let info = peer.privateInfo else { return }
         guard PrivateKey.isAccepted(code) else {
-            authFeedback[peer.id] = "Enter their 10-character key (letters/numbers, case doesn't matter) — or their old 5-digit key."
+            authFeedback[peer.id] = "Enter their 6-character key (letters/numbers, case sensitive) — or their old 5-digit key."
             return
         }
         let code = PrivateKey.normalize(code)
@@ -521,12 +530,68 @@ final class AppModel: ObservableObject {
         persist()
     }
 
+    // MARK: Locked chats
+
+    /// Persisted lock on this conversation (regardless of session).
+    func isChatLockEnabled(_ peerID: String) -> Bool {
+        lockedChatPeerIDs.contains(peerID)
+    }
+
+    /// Locked right now: needs authentication to open / preview.
+    func isChatLocked(_ peerID: String) -> Bool {
+        lockedChatPeerIDs.contains(peerID)
+            && !sessionUnlockedChatPeerIDs.contains(peerID)
+    }
+
+    /// Turn the lock on. The chat you are looking at stays open
+    /// for this session; it locks when the app backgrounds.
+    func lockChat(peerID: String) {
+        lockedChatPeerIDs.insert(peerID)
+        sessionUnlockedChatPeerIDs.insert(peerID)
+        persist()
+    }
+
+    /// Turn the lock off entirely. Callers must authenticate
+    /// first when the chat is not already session-unlocked.
+    func removeChatLock(peerID: String) {
+        lockedChatPeerIDs.remove(peerID)
+        sessionUnlockedChatPeerIDs.remove(peerID)
+        persist()
+    }
+
+    /// Authentication succeeded: open for this session only.
+    func markChatUnlocked(peerID: String) {
+        sessionUnlockedChatPeerIDs.insert(peerID)
+    }
+
+    /// App went to the background: every locked chat re-locks.
+    /// (Not on .inactive — the Face ID prompt itself makes the
+    /// scene inactive, which would re-lock mid-unlock.)
+    func relockChats() {
+        sessionUnlockedChatPeerIDs = []
+    }
+
+    /// Private-key fallback for a locked chat, when a key is set.
+    /// Same verifier + rate limit as the app unlock; a correct
+    /// key also becomes the session key, exactly as unlock(with:)
+    /// does, so private peers keep working.
+    func unlockChatWithPrivateKey(_ key: String, peerID: String) -> Bool {
+        guard hasPrivateKey else { return false }
+        if unlock(with: key) {
+            markChatUnlocked(peerID: peerID)
+            return true
+        }
+        return false
+    }
+
     /// Swipe-to-delete a conversation: its messages and any queued
     /// frames go; the peer themselves stays discoverable in Nearby.
     func deleteConversation(peerID: String) {
         messages.removeAll { $0.peerID == peerID }
         queue.remove(peerID: peerID)
         unreadPeerIDs.remove(peerID)
+        lockedChatPeerIDs.remove(peerID)
+        sessionUnlockedChatPeerIDs.remove(peerID)
         typingPeerIDs.remove(peerID)
         persist()
     }
@@ -848,7 +913,7 @@ final class AppModel: ObservableObject {
                 rejectedPeerIDs.insert(peerID)
                 authFeedback[peerID] = result.reason == "cooldown"
                     ? "Too many wrong tries on their device. Wait a minute and try again."
-                    : "That key didn't work for them. Ask for their 10-character key (or old 5-digit key) and enter it here."
+                    : "That key didn't work for them. Ask for their 6-character key (or old 5-digit key) and enter it here."
             }
         case .typing:
             guard let typing = try? JSONDecoder().decode(
@@ -899,6 +964,7 @@ final class AppModel: ObservableObject {
         lock()
         peers = []; messages = []; queue = OutboundQueue()
         unreadPeerIDs = []; typingPeerIDs = []; openPeerID = nil
+        lockedChatPeerIDs = []; sessionUnlockedChatPeerIDs = []
         typingExpiry.values.forEach { $0.cancel() }; typingExpiry = [:]
         gateRecord = nil; hasPrivateKey = false
         authFeedback = [:]
@@ -937,6 +1003,7 @@ final class AppModel: ObservableObject {
         snapshot.queue = queue.items
         snapshot.seenMessageIDs = Array(queue.seenMessageIDs)
         snapshot.unreadPeerIDs = Array(unreadPeerIDs).sorted()
+        snapshot.lockedPeerIDs = Array(lockedChatPeerIDs).sorted()
         try? store.save(snapshot)
     }
 }

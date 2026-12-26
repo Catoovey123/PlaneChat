@@ -10,7 +10,7 @@ public struct PrivateInfo: Codable, Equatable, Hashable {
 }
 
 /// The local user's chosen identity: display name, avatar colour and
-/// whether private mode (10-character key gate) is on. Persisted inside the
+/// whether private mode (6-character key gate) is on. Persisted inside the
 /// encrypted StoreSnapshot; the key itself never is (Keychain verifier
 /// only, see PrivateGate). Initials are derived from the name, never
 /// stored, so they can never disagree with it.
@@ -184,7 +184,7 @@ public struct Peer: Codable, Identifiable, Equatable, Hashable {
         avatarColorIndex.map(UserProfile.clampedColorIndex)
             ?? UserProfile.colorIndex(forSeed: id)
     }
-    /// Private peers need their key (10 letters/numbers, or a
+    /// Private peers need their key (6 letters/numbers, or a
     /// legacy 5-digit key) before you can message them; everyone
     /// else is tap-and-message.
     public var isPrivate: Bool { privateInfo?.required == true }
@@ -266,5 +266,11 @@ public struct StoreSnapshot: Codable, Equatable {
     /// the list). Optional so stores written before unread tracking
     /// still decode (nil = nothing unread).
     public var unreadPeerIDs: [String]?
+    /// Conversations the user locked (Face ID / passcode to open,
+    /// preview hidden in the list). Optional so stores written
+    /// before locked chats still decode (nil = none locked).
+    /// Only the peer IDs persist; which locked chats are unlocked
+    /// for the current session is in-memory only (AppModel).
+    public var lockedPeerIDs: [String]?
     public init() {}
 }

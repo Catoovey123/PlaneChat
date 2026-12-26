@@ -4,8 +4,8 @@ import CommonCrypto
 
 /// The private key gate (docs/PROTOCOL.md "Private mode").
 ///
-/// "Someone needs your key to message you." New keys are exactly 10
-/// letters/numbers (A-Za-z0-9, no symbols or spaces), case-insensitive
+/// "Someone needs your key to message you." New keys are exactly 6
+/// letters/numbers (A-Za-z0-9, no symbols or spaces), case-sensitive
 /// and normalised to uppercase before PBKDF2, storage, sharing or
 /// display. Legacy exactly-5-digit keys are accepted only when
 /// entering/verifying a peer's old key or parsing a share code (and
@@ -28,17 +28,11 @@ public enum PrivateKey {
 
     /// ASCII-uppercase a key (a-z -> A-Z; everything else unchanged,
     /// so legacy 5-digit keys pass through exactly as before).
-    public static func normalize(_ key: String) -> String {
-        String(key.map { ch -> Character in
-            guard let value = ch.asciiValue, (97...122).contains(value)
-            else { return ch }
-            return Character(UnicodeScalar(value - 32))
-        })
-    }
+    public static func normalize(_ key: String) -> String { key } // case-sensitive
 
-    /// NEW key format only: exactly 10 chars, A-Za-z0-9.
+    /// NEW key format only: exactly 6 chars, A-Za-z0-9.
     public static func isValid(_ key: String) -> Bool {
-        key.count == 10 && key.allSatisfy { ch in
+        key.count == 6 && key.allSatisfy { ch in
             guard let value = ch.asciiValue else { return false }
             return (48...57).contains(value) || (65...90).contains(value)
                 || (97...122).contains(value)
@@ -64,13 +58,13 @@ public enum PrivateKey {
     /// (bytes >= 252 = 7*36 are discarded) over the secure system
     /// RNG, so every character is unbiased.
     public static func generate() -> String {
-        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         var result = ""
-        result.reserveCapacity(10)
-        while result.count < 10 {
+        result.reserveCapacity(6)
+        while result.count < 6 {
             let byte = UInt8.random(in: 0...255)
-            guard byte < 252 else { continue }
-            result.append(alphabet[Int(byte) % 36])
+            guard byte < 248 else { continue }
+            result.append(alphabet[Int(byte) % 62])
         }
         return result
     }
@@ -169,7 +163,7 @@ public struct RateLimiter: Codable, Equatable {
 }
 
 /// Share code, exact text a QR code encodes:
-/// PLANECHAT1:<peerId>:<10 letters/numbers, uppercase>
+/// PLANECHAT1:<peerId>:<6 letters/numbers, uppercase>
 /// (a legacy 5-digit key still parses, for old share codes).
 public enum ShareCode {
     public static func make(peerId: String, key: String) -> String {

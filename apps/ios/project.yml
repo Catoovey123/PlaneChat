@@ -25,6 +25,7 @@ targets:
       path: Resources/Info.plist
       properties:
         CFBundleDisplayName: PlaneChat
+        NSFaceIDUsageDescription: PlaneChat uses Face ID to unlock chats you have locked.
         NSBluetoothAlwaysUsageDescription: PlaneChat uses Bluetooth to find and message people nearby, offline. Nothing is sent to a server.
         NSBluetoothPeripheralUsageDescription: PlaneChat advertises over Bluetooth so nearby PlaneChat devices can find you.
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral]
