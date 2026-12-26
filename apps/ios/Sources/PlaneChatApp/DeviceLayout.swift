@@ -53,12 +53,24 @@ struct LayoutMetrics: Equatable {
         }
     }
 
-    /// Chat reading column (bubbles + composer).
-    var columnWidth: CGFloat {
+    /// Side padding inside the chat thread / composer.
+    var chatHorizontalPadding: CGFloat {
         switch deviceClass {
-        case .tablet: return min(windowWidth - horizontalPadding * 2, 760)
-        default: return windowWidth
+        case .smallPhone: return 12
+        case .phone: return 16
+        case .largePhone: return 16
+        case .tablet: return 32
         }
+    }
+
+    /// Chat reading column (bubbles + composer). This is the
+    /// width *inside* chatHorizontalPadding, so column + padding
+    /// can never exceed the window. It used to be the full
+    /// window width with padding added on top (390 + 40 = 430pt
+    /// on an iPhone 14), which pushed bubbles, "Delivered" and
+    /// the composer off both edges of the screen.
+    var columnWidth: CGFloat {
+        min(max(0, windowWidth - chatHorizontalPadding * 2), 760)
     }
 
     /// Empty space kept opposite a message bubble. Was a fixed

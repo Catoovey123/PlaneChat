@@ -148,6 +148,10 @@ struct AvatarView: View {
                         .offset(x: size * 0.05, y: size * 0.05)
                 }
             }
+            .overlay(Circle().strokeBorder(
+                Color.white.opacity(0.28), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.12),
+                    radius: size * 0.06, y: 1)
             .accessibilityHidden(true)
     }
 }
@@ -227,9 +231,22 @@ struct RootView: View {
         // needsOnboarding, which is what actually closes it, landing
         // on the pure Messages conversation list.
         .onChange(of: scenePhase) { _, phase in
+            model.appIsActive = phase == .active
             // Locked chats re-lock in the background. Not on
             // .inactive: the Face ID prompt itself goes inactive.
             if phase == .background { model.relockChats() }
+        }
+        .task {
+            model.appIsActive = scenePhase == .active
+            // Ask after onboarding, not over the profile sheet.
+            if !model.needsOnboarding {
+                NotificationService.shared.requestAuthorization()
+            }
+        }
+        .onChange(of: model.needsOnboarding) { _, needs in
+            if !needs {
+                NotificationService.shared.requestAuthorization()
+            }
         }
         .sheet(isPresented: Binding(get: { model.needsOnboarding },
                                     set: { _ in })) {
@@ -880,6 +897,8 @@ struct MessagesRootView: View {
     @FocusState private var searchFocused: Bool
     #if os(macOS)
     @State private var selectedPeerID: String?
+    #else
+    @State private var navigationPath: [String] = []
     #endif
 
     /// Conversations only: peers you have actually exchanged
@@ -927,7 +946,7 @@ struct MessagesRootView: View {
             }
         }
         #else
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             list
                 .navigationDestination(for: String.self) { peerID in
                     if let peer = model.peers.first(
@@ -979,10 +998,9 @@ struct MessagesRootView: View {
             }
     }
 
-    /// Removing a lock needs the same authentication as opening
-    /// the chat, unless it is already unlocked this session. If
-    /// biometrics/passcode are unavailable, opening the chat
-    /// offers the private-key fallback, then Remove Lock works.
+    /// Removing a lock needs the same device authentication as
+    /// opening the chat (Face ID / Touch ID / passcode), unless
+    /// it is already unlocked this session.
     private func removeLock(peerID: String) {
         if !model.isChatLocked(peerID) {
             model.removeChatLock(peerID: peerID)
@@ -1082,25 +1100,30 @@ struct MessagesRootView: View {
                 } label: {
                     AvatarView(name: model.profile.name,
                                colorIndex: model.profile.colorIndex,
-                               size: 32,
+                               size: 36,
                                isPrivate: model.profile.privateMode)
-                        .frame(width: Theme.tap, height: Theme.tap)
-                        .contentShape(Rectangle())
+                        .frame(width: 36, height: 36)
+                        .fixedSize()
+                        .contentShape(Circle())
                         .overlay(alignment: .topTrailing) {
                             if let badge = MessagesPresentation
                                 .unreadBadgeLabel(
                                     count: model.unreadPeerIDs.count) {
                                 Text(badge)
-                                    .font(.caption2.weight(.bold))
+                                    .font(.system(size: 11,
+                                                  weight: .bold))
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 18, minHeight: 18)
                                     .background(Capsule()
                                         .fill(Color.red))
-                                    .offset(x: 4, y: -2)
+                                    .overlay(Capsule().strokeBorder(
+                                        Theme.background, lineWidth: 2))
+                                    .offset(x: 7, y: -7)
                             }
                         }
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(
                     "Account menu: Nearby, pairing, profile, private key and settings"
                     + (model.unreadPeerIDs.isEmpty ? ""
@@ -1116,6 +1139,17 @@ struct MessagesRootView: View {
                 }
                 .accessibilityLabel("New message")
             }
+        }
+        .onChange(of: model.pendingOpenPeerID) { _, peerID in
+            guard let peerID else { return }
+            // Tapped a notification: open that chat (the lock
+            // gate still applies inside ChatView).
+            #if os(macOS)
+            selectedPeerID = peerID
+            #else
+            navigationPath = [peerID]
+            #endif
+            model.pendingOpenPeerID = nil
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
@@ -1677,7 +1711,7 @@ struct ChatView: View {
         Group {
             if model.isChatLocked(peer.id) {
                 // Locked: thread/composer are not built at all
-                // until Face ID / passcode / private key unlocks
+                // until Face ID / Touch ID / device passcode unlocks
                 // it for this session. Covers every entry point
                 // (list, New Message, Nearby, Mac split view).
                 LockedChatView(peer: peer)
@@ -1795,7 +1829,7 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: layout.columnWidth)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, layout.horizontalPadding).padding(.vertical, 12)
+                .padding(.horizontal, layout.chatHorizontalPadding).padding(.vertical, 12)
                 .animation(.spring(response: 0.4, dampingFraction: 0.8),
                            value: thread.count)
                 .animation(.spring(response: 0.4, dampingFraction: 0.8),
@@ -1960,7 +1994,7 @@ struct ChatView: View {
             }
             .frame(maxWidth: layout.columnWidth)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, max(10, layout.horizontalPadding - 6))
+            .padding(.horizontal, layout.chatHorizontalPadding)
             .padding(.top, 6).padding(.bottom, 6)
         }
         .background(.ultraThinMaterial)
@@ -2146,7 +2180,6 @@ struct PrivateGateCard: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: Theme.column)
         .frame(maxWidth: .infinity)
         .background(GlassBackground(cornerRadius: 24))
         .padding(.horizontal, 12)
@@ -2293,6 +2326,7 @@ struct BubbleShape: Shape {
 
 /// Three-dot typing bubble, grey, dots pulsing in sequence.
 struct TypingBubble: View {
+    @Environment(\.layoutMetrics) private var layout
     var body: some View {
         HStack {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0)) {
@@ -2316,7 +2350,7 @@ struct TypingBubble: View {
                             in: BubbleShape(outgoing: false,
                                             hasTail: true))
             }
-            Spacer(minLength: 70)
+            Spacer(minLength: layout.bubbleGutter)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Typing")
@@ -2390,6 +2424,9 @@ struct MessageBubble: View {
                     }
                 }
             }
+            .frame(maxWidth: max(0, layout.columnWidth
+                                   - layout.bubbleGutter),
+                   alignment: message.outgoing ? .trailing : .leading)
             .contextMenu {
                 Button {
                     copyText(message.text)
@@ -2680,6 +2717,15 @@ struct SettingsView: View {
                     }
                     .frame(minHeight: Theme.tap)
                     Text("Optional ESP32 / Raspberry Pi relay, so web users can reach each other without a native app nearby. Power the relay — it advertises as PlaneChat Relay — then tap Connect to relay; this app connects automatically and people on the relay appear in Nearby. Tap a person, not the relay. “Stored at relay” means the relay is holding the message; it is not on their phone yet. Messages are plaintext inside the relay. Follow airline and crew instructions on Bluetooth.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Notifications") {
+                    Button("Turn on notifications") {
+                        NotificationService.shared
+                            .requestAuthorization()
+                    }
+                    .frame(minHeight: Theme.tap)
+                    Text("PlaneChat notifies you locally when a message arrives over Bluetooth while the app is in the background or another chat is open. There is no server, so if the app is closed by iOS no message can arrive. Locked chats never show the message text. If you said no before, turn them on in iOS Settings > PlaneChat > Notifications.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Privacy") {

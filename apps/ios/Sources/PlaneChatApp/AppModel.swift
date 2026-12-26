@@ -45,8 +45,8 @@ final class AppModel: ObservableObject {
     @Published var authFeedback: [String: String] = [:]
     /// Conversations with unread incoming messages (blue dot).
     @Published var unreadPeerIDs: Set<String> = []
-    /// Locked chats (persisted peer IDs): opening one needs Face
-    /// ID / Touch ID / device passcode, or the private key if set.
+    /// Locked chats (persisted peer IDs): opening one needs the
+    /// device passcode, Face ID or Touch ID.
     @Published var lockedChatPeerIDs: Set<String> = []
     /// Locked chats unlocked this session. In memory only; cleared
     /// when the app goes to the background (see RootView), on
@@ -56,8 +56,14 @@ final class AppModel: ObservableObject {
     /// In memory only; each entry expires after 6s without a refresh.
     @Published var typingPeerIDs: Set<String> = []
     /// Conversation on screen right now, so its incoming messages
-    /// do not mark themselves unread.
+    /// do not mark themselves unread or notify.
     var openPeerID: String?
+    /// Scene is active (set by RootView). A chat left open while
+    /// the app is backgrounded must still notify.
+    var appIsActive = true
+    /// Set when a notification is tapped; MessagesRootView
+    /// observes it, opens that chat and clears it.
+    @Published var pendingOpenPeerID: String?
     var displayName: String { profile.name }
 
     let deviceID: String   // peerId, e.g. "ios-8f3ka2"
@@ -185,6 +191,10 @@ final class AppModel: ObservableObject {
         flushTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flushQueue() }
         }
+        NotificationService.shared.onOpenChat = { [weak self] peerID in
+            self?.pendingOpenPeerID = peerID
+        }
+        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
     }
 
     static var defaultName: String {
@@ -520,13 +530,16 @@ final class AppModel: ObservableObject {
     // MARK: Unread / conversation list
 
     func markRead(peerID: String) {
+        NotificationService.shared.clearDelivered(peerID: peerID)
         guard unreadPeerIDs.remove(peerID) != nil else { return }
+        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
         persist()
     }
 
     func toggleUnread(peerID: String) {
         if unreadPeerIDs.contains(peerID) { unreadPeerIDs.remove(peerID) }
         else { unreadPeerIDs.insert(peerID) }
+        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
         persist()
     }
 
@@ -571,25 +584,14 @@ final class AppModel: ObservableObject {
         sessionUnlockedChatPeerIDs = []
     }
 
-    /// Private-key fallback for a locked chat, when a key is set.
-    /// Same verifier + rate limit as the app unlock; a correct
-    /// key also becomes the session key, exactly as unlock(with:)
-    /// does, so private peers keep working.
-    func unlockChatWithPrivateKey(_ key: String, peerID: String) -> Bool {
-        guard hasPrivateKey else { return false }
-        if unlock(with: key) {
-            markChatUnlocked(peerID: peerID)
-            return true
-        }
-        return false
-    }
-
     /// Swipe-to-delete a conversation: its messages and any queued
     /// frames go; the peer themselves stays discoverable in Nearby.
     func deleteConversation(peerID: String) {
         messages.removeAll { $0.peerID == peerID }
         queue.remove(peerID: peerID)
         unreadPeerIDs.remove(peerID)
+        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
+        NotificationService.shared.clearDelivered(peerID: peerID)
         lockedChatPeerIDs.remove(peerID)
         sessionUnlockedChatPeerIDs.remove(peerID)
         typingPeerIDs.remove(peerID)
@@ -864,15 +866,32 @@ final class AppModel: ObservableObject {
                                 avatarColorIndex: from.avatarColor))
             }
             noteTyping(peerID: from.peerId, isTyping: false)
-            if openPeerID != from.peerId {
+            let viewingThisChat = appIsActive
+                && openPeerID == from.peerId
+                && !isChatLocked(from.peerId)
+            if !viewingThisChat {
                 unreadPeerIDs.insert(from.peerId)
             }
+            let text = String(
+                chat.text.prefix(PlaneProtocol.maxChatChars))
             messages.append(ChatMessage(
                 id: chat.id, peerID: from.peerId,
-                text: String(chat.text.prefix(PlaneProtocol.maxChatChars)),
+                text: text,
                 outgoing: false,
                 date: Date(timeIntervalSince1970: TimeInterval(chat.ts) / 1000),
                 state: .received))
+            NotificationService.shared.setBadgeCount(
+                unreadPeerIDs.count)
+            if !viewingThisChat {
+                // Local notification (no push server): app
+                // backgrounded, or a different chat on screen.
+                NotificationService.shared.notifyMessage(
+                    peerID: from.peerId,
+                    senderName: String(from.name.prefix(64)),
+                    preview: text,
+                    isLocked: isChatLocked(from.peerId),
+                    badgeCount: unreadPeerIDs.count)
+            }
             sendAck(wireMessageId: wireMessageId, status: .accepted)
             persist()
         case .auth:
@@ -964,6 +983,7 @@ final class AppModel: ObservableObject {
         lock()
         peers = []; messages = []; queue = OutboundQueue()
         unreadPeerIDs = []; typingPeerIDs = []; openPeerID = nil
+        NotificationService.shared.setBadgeCount(0)
         lockedChatPeerIDs = []; sessionUnlockedChatPeerIDs = []
         typingExpiry.values.forEach { $0.cancel() }; typingExpiry = [:]
         gateRecord = nil; hasPrivateKey = false

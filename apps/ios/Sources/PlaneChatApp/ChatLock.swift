@@ -3,17 +3,21 @@ import LocalAuthentication
 import SwiftUI
 import PlaneChatCore
 
-/// Device-owner authentication for locked chats: Face ID /
-/// Touch ID where available, falling back to the device
-/// passcode (`.deviceOwnerAuthentication` covers both, and on
-/// Mac Touch ID / account password). No biometrics are handled
-/// by the app itself — LocalAuthentication does it all, and a
-/// fresh LAContext per attempt means no reusable auth window
-/// silently unlocks the next chat.
+/// Device-owner authentication for locked chats: the device
+/// passcode, Face ID or Touch ID. `.deviceOwnerAuthentication`
+/// is exactly that policy — biometrics first where enrolled,
+/// with the system passcode prompt as the fallback (tap
+/// "Use Passcode", or fail biometrics and iOS offers it). The
+/// PlaneChat private key is NOT an unlock method for locked
+/// chats; it only gates who can message you. No biometrics are
+/// handled by the app itself — LocalAuthentication does it
+/// all, and a fresh LAContext per attempt means no reusable
+/// auth window silently unlocks the next chat.
 enum ChatLockAuthenticator {
     /// True when the device can authenticate its owner at all
-    /// (biometrics enrolled or a passcode set). When false the
-    /// caller falls back to the private key, if one is set.
+    /// (biometrics enrolled or a passcode set). When false, no
+    /// passcode is set on the device and the chat cannot be
+    /// unlocked until one is.
     static var isAvailable: Bool {
         var error: NSError?
         return LAContext().canEvaluatePolicy(
@@ -54,19 +58,15 @@ enum ChatLockAuthenticator {
 }
 
 /// Full-screen gate shown instead of a locked thread, whichever
-/// door you came through (list, New Message, Nearby). Prompts
-/// for Face ID / passcode on appear; if a private key is set it
-/// can be typed instead (e.g. biometrics unavailable). The
-/// thread, composer and typing state are not built at all
-/// until this unlocks, so nothing leaks behind it.
+/// door you came through (list, New Message, Nearby, a tapped
+/// notification). Unlocks with Face ID / Touch ID / the device
+/// passcode only. The thread, composer and typing state are not
+/// built at all until this unlocks, so nothing leaks behind it.
 struct LockedChatView: View {
     @EnvironmentObject var model: AppModel
     var peer: Peer
     @State private var authenticating = false
     @State private var failed = false
-    @State private var showKeyEntry = false
-    @State private var key = ""
-    @State private var keyError: String?
 
     var body: some View {
         ScrollView {
@@ -80,6 +80,8 @@ struct LockedChatView: View {
                             .foregroundStyle(.white)
                             .padding(6)
                             .background(Circle().fill(Theme.blue))
+                            .overlay(Circle().strokeBorder(
+                                Theme.background, lineWidth: 2))
                     }
                 VStack(spacing: 6) {
                     Text(peer.name).font(.title3.weight(.semibold))
@@ -90,8 +92,13 @@ struct LockedChatView: View {
                         .frame(maxWidth: 320)
                 }
                 if failed {
-                    Text("That didn't unlock it. Try again.")
+                    Text(ChatLockAuthenticator.isAvailable
+                         ? "That didn't unlock it. Try again, or use your device passcode."
+                         : "This device has no passcode set, so the chat can't be unlocked. Set a passcode in iOS Settings, then try again.")
                         .font(.footnote).foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 320)
                 }
                 Button(action: authenticate) {
                     Group {
@@ -108,17 +115,6 @@ struct LockedChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(authenticating)
-                if model.hasPrivateKey {
-                    if showKeyEntry {
-                        keyEntry
-                    } else {
-                        Button("Use my private key instead") {
-                            showKeyEntry = true
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: Theme.tap)
-                    }
-                }
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
@@ -127,51 +123,11 @@ struct LockedChatView: View {
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.groupedBackground)
         .task {
-            // Straight to Face ID on open, like Messages' locked
-            // chats. The button stays for retries / passcode.
-            if ChatLockAuthenticator.isAvailable {
-                authenticate()
-            } else if model.hasPrivateKey {
-                showKeyEntry = true
-            }
-        }
-    }
-
-    private var keyEntry: some View {
-        VStack(spacing: 10) {
-            SecureField("6 letters/numbers", text: $key)
-                .font(.title3.monospaced().weight(.semibold))
-                .multilineTextAlignment(.center)
-                .textFieldStyle(.plain)
-                #if os(iOS)
-                .keyboardType(.asciiCapable)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                #endif
-                .padding(.horizontal, 18)
-                .frame(maxWidth: 340, minHeight: 56)
-                .background(GlassBackground(cornerRadius: 16))
-                .onChange(of: key) { _, value in
-                    // Case-sensitive key: keep case exactly as typed.
-                    let cleaned = String(value.filter {
-                        $0.isASCII && ($0.isLetter || $0.isNumber)
-                    }.prefix(6))
-                    if cleaned != value { key = cleaned }
-                    keyError = nil
-                }
-                .onSubmit(submitKey)
-            if let keyError {
-                Text(keyError).font(.footnote).foregroundStyle(.red)
-            }
-            Button(action: submitKey) {
-                Text("Unlock with Key").font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: 320, minHeight: 52)
-                    .background(Theme.blue, in: Capsule())
-                    .opacity(PrivateKey.isAccepted(key) ? 1 : 0.4)
-            }
-            .buttonStyle(.plain)
-            .disabled(!PrivateKey.isAccepted(key))
+            // Straight to Face ID / Touch ID on open, like
+            // Messages' locked chats; the system prompt offers
+            // the device passcode as its fallback. The button
+            // stays for retries.
+            authenticate()
         }
     }
 
@@ -185,22 +141,10 @@ struct LockedChatView: View {
             authenticating = false
             if ok {
                 model.markChatUnlocked(peerID: peer.id)
+                model.markRead(peerID: peer.id)
             } else {
                 failed = true
-                if model.hasPrivateKey { showKeyEntry = true }
             }
-        }
-    }
-
-    private func submitKey() {
-        guard PrivateKey.isAccepted(key) else { return }
-        if model.unlockChatWithPrivateKey(key, peerID: peer.id) {
-            key = ""
-        } else {
-            keyError = model.lockWait > 0
-                ? "Too many wrong tries. Wait \(Int(model.lockWait))s and try again."
-                : "That key didn't work. Check it and try again."
-            key = ""
         }
     }
 }
