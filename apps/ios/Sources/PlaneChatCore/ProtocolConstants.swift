@@ -18,7 +18,8 @@ public enum PlaneProtocol {
     public static let ackTimeout: TimeInterval = 4
     public static let maxRetries = 3
     public static let queueTTL: TimeInterval = 60 * 60
-    public static let caps = ["chat", "ack", "nack", "crc32", "private", "typing"]
+    public static let caps = ["chat", "ack", "nack", "crc32", "private", "typing",
+                         "control", "reactions", "reply", "status"]
     /// Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md):
     /// advertised local name + hello app ids. Infrastructure, not a
     /// person: never listed in Nearby/conversations.

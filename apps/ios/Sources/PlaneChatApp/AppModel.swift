@@ -52,6 +52,15 @@ final class AppModel: ObservableObject {
     /// when the app goes to the background (see RootView), on
     /// lock() and on wipe, so they re-lock automatically.
     @Published var sessionUnlockedChatPeerIDs: Set<String> = []
+    /// Blocked peers: messages/typing/auth dropped, no
+    /// notification, hidden from Nearby/New Message, marked in
+    /// the conversation list, listed in Settings > Blocked.
+    @Published var blockedPeerIDs: Set<String> = []
+    /// Muted: still arrives + unread dot, but no notification
+    /// and excluded from the app-icon badge.
+    @Published var mutedPeerIDs: Set<String> = []
+    @Published var pinnedPeerIDs: Set<String> = []
+    @Published var archivedPeerIDs: Set<String> = []
     /// Peers currently showing the three-dot typing bubble.
     /// In memory only; each entry expires after 6s without a refresh.
     @Published var typingPeerIDs: Set<String> = []
@@ -119,6 +128,10 @@ final class AppModel: ObservableObject {
             savedOnboardingDone = snapshot.onboardingDone
             unreadPeerIDs = Set(snapshot.unreadPeerIDs ?? [])
             lockedChatPeerIDs = Set(snapshot.lockedPeerIDs ?? [])
+            blockedPeerIDs = Set(snapshot.blockedPeerIDs ?? [])
+            mutedPeerIDs = Set(snapshot.mutedPeerIDs ?? [])
+            pinnedPeerIDs = Set(snapshot.pinnedPeerIDs ?? [])
+            archivedPeerIDs = Set(snapshot.archivedPeerIDs ?? [])
         }
         onboardingDone = savedOnboardingDone
         if let data = KeychainStore.load(account: "gate-record") {
@@ -194,7 +207,7 @@ final class AppModel: ObservableObject {
         NotificationService.shared.onOpenChat = { [weak self] peerID in
             self?.pendingOpenPeerID = peerID
         }
-        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
+        NotificationService.shared.setBadgeCount(badgeCount)
     }
 
     static var defaultName: String {
@@ -233,7 +246,7 @@ final class AppModel: ObservableObject {
     /// changes nothing.
     @discardableResult
     func saveProfile(name: String, colorIndex: Int, privateMode: Bool,
-                     newKey: String?) -> Bool {
+                     newKey: String?, status: String? = nil) -> Bool {
         let cleanName = UserProfile.normalizedName(name)
         guard !cleanName.isEmpty else { return false }
         let key = newKey?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -248,7 +261,8 @@ final class AppModel: ObservableObject {
         }
         let wasOnboarding = needsOnboarding
         profile = UserProfile(name: cleanName, colorIndex: colorIndex,
-                              privateMode: privateMode)
+                              privateMode: privateMode,
+                              status: status ?? profile.status)
         if wasOnboarding {
             // Step 1 done; step 2 (Bluetooth permission/connect) is
             // still ahead, so the sheet stays up and Bluetooth stays
@@ -393,8 +407,9 @@ final class AppModel: ObservableObject {
     /// their code has been accepted, or we hold a session key of our
     /// own (the shared group key model: same key, proof attached).
     func canMessage(_ peer: Peer) -> Bool {
-        !peer.isPrivate || unlockedPeerIDs.contains(peer.id)
-            || (sessionKey != nil && !rejectedPeerIDs.contains(peer.id))
+        !blockedPeerIDs.contains(peer.id)
+            && (!peer.isPrivate || unlockedPeerIDs.contains(peer.id)
+            || (sessionKey != nil && !rejectedPeerIDs.contains(peer.id)))
     }
 
     /// Enter a private peer's key (6 letters/numbers, case
@@ -476,14 +491,21 @@ final class AppModel: ObservableObject {
         messages.filter { $0.peerID == peerID }.sorted { $0.date < $1.date }
     }
 
-    func send(text: String, to peer: Peer) {
+    func send(text: String, to peer: Peer,
+              replyTo: ChatMessage? = nil, forwarded: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Private peer with no accepted code / session key: refuse
         // here too, not just in the UI, so nothing queues up to be
         // rejected by their gate.
         guard canMessage(peer), !trimmed.isEmpty,
               trimmed.count <= PlaneProtocol.maxChatChars else { return }
-        let message = ChatMessage(peerID: peer.id, text: trimmed, outgoing: true, state: .queued)
+        let message = ChatMessage(
+            peerID: peer.id, text: trimmed, outgoing: true, state: .queued,
+            replyToID: replyTo?.id,
+            replyPreview: replyTo.map {
+                String($0.displayText.prefix(120)) },
+            forwarded: forwarded ? true : nil)
+        archivedPeerIDs.remove(peer.id)
         messages.append(message)
         enqueue(message: message, peer: peer)
         lastTypingSent[peer.id] = nil
@@ -501,7 +523,9 @@ final class AppModel: ObservableObject {
             ts: Int64(message.date.timeIntervalSince1970 * 1000),
             from: ChatFrom(peerId: deviceID, name: displayName,
                            avatarColor: profile.colorIndex),
-            to: peer.id, hops: 1)
+            to: peer.id, hops: 1, replyToID: message.replyToID,
+            replyPreview: message.replyPreview,
+            forwarded: message.forwarded)
         // Their code if we entered one, else our own session key
         // (shared group key). Per-message proof either way.
         if let info = peer.privateInfo, info.required,
@@ -529,17 +553,31 @@ final class AppModel: ObservableObject {
 
     // MARK: Unread / conversation list
 
+    /// Badge excludes muted/blocked conversations.
+    var badgeCount: Int {
+        unreadPeerIDs.subtracting(mutedPeerIDs)
+            .subtracting(blockedPeerIDs).count
+    }
+
     func markRead(peerID: String) {
         NotificationService.shared.clearDelivered(peerID: peerID)
-        guard unreadPeerIDs.remove(peerID) != nil else { return }
-        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
+        let wasUnread = unreadPeerIDs.remove(peerID) != nil
+        NotificationService.shared.setBadgeCount(badgeCount)
+        if wasUnread { sendReadReceipt(peerID: peerID) }
         persist()
+    }
+
+    private func sendReadReceipt(peerID: String) {
+        guard let peer = peers.first(where: { $0.id == peerID }),
+              let last = messages(for: peerID).last(where: { !$0.outgoing })
+        else { return }
+        sendControl(action: "read", targetID: last.id, text: nil, to: peer)
     }
 
     func toggleUnread(peerID: String) {
         if unreadPeerIDs.contains(peerID) { unreadPeerIDs.remove(peerID) }
         else { unreadPeerIDs.insert(peerID) }
-        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
+        NotificationService.shared.setBadgeCount(badgeCount)
         persist()
     }
 
@@ -584,16 +622,196 @@ final class AppModel: ObservableObject {
         sessionUnlockedChatPeerIDs = []
     }
 
+    // MARK: Block / mute / pin / archive
+
+    func isBlocked(_ peerID: String) -> Bool {
+        blockedPeerIDs.contains(peerID)
+    }
+    func block(peerID: String) {
+        blockedPeerIDs.insert(peerID)
+        unreadPeerIDs.remove(peerID)
+        typingPeerIDs.remove(peerID)
+        queue.remove(peerID: peerID)
+        NotificationService.shared.clearDelivered(peerID: peerID)
+        NotificationService.shared.setBadgeCount(badgeCount)
+        persist()
+    }
+    func unblock(peerID: String) {
+        blockedPeerIDs.remove(peerID)
+        persist()
+    }
+    func toggleMuted(peerID: String) {
+        if mutedPeerIDs.contains(peerID) { mutedPeerIDs.remove(peerID) }
+        else { mutedPeerIDs.insert(peerID) }
+        NotificationService.shared.setBadgeCount(badgeCount)
+        persist()
+    }
+    func togglePinned(peerID: String) {
+        if pinnedPeerIDs.contains(peerID) { pinnedPeerIDs.remove(peerID) }
+        else { pinnedPeerIDs.insert(peerID) }
+        persist()
+    }
+    func toggleArchived(peerID: String) {
+        if archivedPeerIDs.contains(peerID) {
+            archivedPeerIDs.remove(peerID)
+        } else {
+            archivedPeerIDs.insert(peerID)
+            pinnedPeerIDs.remove(peerID)
+        }
+        persist()
+    }
+
+    /// Clear history but keep the conversation/peer + settings.
+    func clearChat(peerID: String) {
+        messages.removeAll { $0.peerID == peerID }
+        queue.remove(peerID: peerID)
+        unreadPeerIDs.remove(peerID)
+        NotificationService.shared.setBadgeCount(badgeCount)
+        NotificationService.shared.clearDelivered(peerID: peerID)
+        persist()
+    }
+
+    /// Plain-text transcript for ShareLink export.
+    func exportChat(peer: Peer) -> String {
+        var lines = ["PlaneChat with \(peer.name)", ""]
+        for m in messages(for: peer.id) {
+            let who = m.outgoing ? profile.name : peer.name
+            let when = m.date.formatted(date: .abbreviated,
+                                        time: .shortened)
+            var line = "[\(when)] \(who): \(m.displayText)"
+            if m.edited == true { line += " (edited)" }
+            if let r = m.reactions, !r.isEmpty {
+                line += "  " + r.values.sorted().joined()
+            }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Full-text search across all conversations (locked chats
+    /// excluded unless unlocked this session).
+    func searchMessages(query: String) -> [ChatMessage] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return messages.filter {
+            !blockedPeerIDs.contains($0.peerID)
+                && !isChatLocked($0.peerID)
+                && $0.displayText.localizedCaseInsensitiveContains(q)
+        }.sorted { $0.date > $1.date }
+    }
+
+    func starredMessages() -> [ChatMessage] {
+        messages.filter { $0.starred == true }
+            .sorted { $0.date > $1.date }
+    }
+
+    // MARK: Message actions (reaction/edit/delete/star/forward)
+
+    func toggleStar(messageID: String) {
+        guard let i = messages.firstIndex(where: { $0.id == messageID })
+        else { return }
+        messages[i].starred = messages[i].starred == true ? nil : true
+        persist()
+    }
+
+    func deleteMessageLocally(messageID: String) {
+        messages.removeAll { $0.id == messageID }
+        persist()
+    }
+
+    /// Tapback: same emoji again removes it. Applied locally and
+    /// sent as control; old peers just never see it.
+    func react(to message: ChatMessage, peer: Peer, emoji: String) {
+        guard !blockedPeerIDs.contains(peer.id),
+              let i = messages.firstIndex(where: { $0.id == message.id })
+        else { return }
+        var reactions = messages[i].reactions ?? [:]
+        let removing = reactions["me"] == emoji
+        if removing { reactions["me"] = nil } else { reactions["me"] = emoji }
+        messages[i].reactions = reactions.isEmpty ? nil : reactions
+        persist()
+        sendControl(action: "reaction", targetID: message.id,
+                    text: removing ? "" : emoji, to: peer)
+    }
+
+    func edit(message: ChatMessage, peer: Peer, newText: String) {
+        let trimmed = newText.trimmingCharacters(
+            in: .whitespacesAndNewlines)
+        guard message.outgoing, !trimmed.isEmpty,
+              trimmed.count <= PlaneProtocol.maxChatChars,
+              let i = messages.firstIndex(where: { $0.id == message.id })
+        else { return }
+        messages[i].text = trimmed
+        messages[i].edited = true
+        persist()
+        sendControl(action: "edit", targetID: message.id,
+                    text: trimmed, to: peer)
+    }
+
+    /// Delete for everyone: local tombstone + control. Old peers
+    /// keep their copy (they drop the control frame).
+    func deleteForEveryone(message: ChatMessage, peer: Peer) {
+        guard message.outgoing,
+              let i = messages.firstIndex(where: { $0.id == message.id })
+        else { return }
+        messages[i].deleted = true
+        messages[i].text = ""
+        messages[i].reactions = nil
+        persist()
+        sendControl(action: "delete", targetID: message.id,
+                    text: nil, to: peer)
+    }
+
+    func forward(message: ChatMessage, to peer: Peer) {
+        send(text: message.displayText, to: peer, forwarded: true)
+    }
+
+    /// Share my contact card as a normal message.
+    func shareContact(to peer: Peer) {
+        var card = "Contact: \(profile.name)"
+        if let status = profile.status { card += " — \(status)" }
+        card += "\nPlaneChat ID: \(deviceID)"
+        send(text: card, to: peer)
+    }
+
+    private func sendControl(action: String, targetID: String,
+                             text: String?, to peer: Peer) {
+        guard bluetooth.hasAnyLink,
+              !blockedPeerIDs.contains(peer.id) else { return }
+        var envelope = ControlEnvelope(
+            action: action, targetID: targetID, text: text,
+            ts: Int64(Date().timeIntervalSince1970 * 1000),
+            from: ChatFrom(peerId: deviceID, name: displayName,
+                           avatarColor: profile.colorIndex),
+            to: peer.id)
+        if let info = peer.privateInfo, info.required,
+           let key = peerKeys[peer.id] ?? sessionKey {
+            envelope.auth = PrivateKey.proof(
+                key: key, target: info, targetPeerId: peer.id,
+                senderPeerId: deviceID, chatId: envelope.id)
+        }
+        if let data = try? JSONEncoder().encode(envelope),
+           let frames = try? Wire.frames(
+               type: .control, messageId: freshWireId(),
+               envelope: data,
+               maxFrame: PlaneProtocol.defaultMaxFrame) {
+            bluetooth.send(frames: frames)
+        }
+    }
+
     /// Swipe-to-delete a conversation: its messages and any queued
     /// frames go; the peer themselves stays discoverable in Nearby.
     func deleteConversation(peerID: String) {
         messages.removeAll { $0.peerID == peerID }
         queue.remove(peerID: peerID)
         unreadPeerIDs.remove(peerID)
-        NotificationService.shared.setBadgeCount(unreadPeerIDs.count)
+        NotificationService.shared.setBadgeCount(badgeCount)
         NotificationService.shared.clearDelivered(peerID: peerID)
         lockedChatPeerIDs.remove(peerID)
         sessionUnlockedChatPeerIDs.remove(peerID)
+        mutedPeerIDs.remove(peerID)
+        pinnedPeerIDs.remove(peerID)
+        archivedPeerIDs.remove(peerID)
         typingPeerIDs.remove(peerID)
         persist()
     }
@@ -691,7 +909,8 @@ final class AppModel: ObservableObject {
         let hello = HelloEnvelope(
             kind: kind, peerId: deviceID, name: displayName, app: appName,
             maxFrame: bluetooth.receiveMaxFrame, caps: PlaneProtocol.caps,
-            private: gateRecord?.publicInfo, avatarColor: profile.colorIndex)
+            private: gateRecord?.publicInfo, avatarColor: profile.colorIndex,
+            status: profile.status)
         guard let data = try? JSONEncoder().encode(hello) else { return }
         // Hello goes at 20-byte frames until sizes are negotiated; a
         // welcome can use the peer's advertised size, but 20 always works.
@@ -752,7 +971,7 @@ final class AppModel: ObservableObject {
             }
         case .pong, .bye:
             break
-        case .hello, .welcome, .chat, .auth, .authResult, .typing:
+        case .hello, .welcome, .chat, .auth, .authResult, .typing, .control:
             guard let assembled = reassembler.ingest(frame) else {
                 // Final chunk but gaps: NACK the missing seqs.
                 if frame.seq == frame.total - 1 {
@@ -796,7 +1015,8 @@ final class AppModel: ObservableObject {
                                     platform: "via relay",
                                     lastSeen: Date(), isConnected: false,
                                     privateInfo: entry.`private`,
-                                    avatarColorIndex: entry.avatarColor))
+                                    avatarColorIndex: entry.avatarColor,
+                                    status: entry.status))
                 }
                 if type == .hello { sendHello(kind: "welcome") }
                 flushQueue()
@@ -807,7 +1027,8 @@ final class AppModel: ObservableObject {
                             platform: hello.app, rssi: existing?.rssi,
                             lastSeen: Date(), isConnected: true,
                             privateInfo: hello.`private`, maxFrame: max(20, hello.maxFrame),
-                            avatarColorIndex: hello.avatarColor ?? existing?.avatarColorIndex)
+                            avatarColorIndex: hello.avatarColor ?? existing?.avatarColorIndex,
+                            status: hello.status ?? existing?.status)
             upsertPeer(peer)
             for entry in hello.directory ?? []
             where entry.peerId != deviceID
@@ -817,10 +1038,13 @@ final class AppModel: ObservableObject {
                     upsertPeer(Peer(id: entry.peerId, name: entry.name, platform: "via relay",
                                     lastSeen: Date(), isConnected: false,
                                     privateInfo: entry.`private`,
-                                    avatarColorIndex: entry.avatarColor))
+                                    avatarColorIndex: entry.avatarColor,
+                                    status: entry.status))
                 }
             }
-            retryAuthIfNeeded(for: peer)
+            if !blockedPeerIDs.contains(peer.id) {
+                retryAuthIfNeeded(for: peer)
+            }
             if type == .hello { sendHello(kind: "welcome") } // duplicate hellos re-answered
             flushQueue()
         case .chat:
@@ -834,6 +1058,11 @@ final class AppModel: ObservableObject {
                                              peerId: from.peerId) { return }
             // Relayed frame for someone else: drop without ACKing.
             if let to = chat.to, to != deviceID, to != "*" { return }
+            // Blocked: ACK so retries stop, store/notify nothing.
+            if blockedPeerIDs.contains(from.peerId) {
+                sendAck(wireMessageId: wireMessageId, status: .accepted)
+                return
+            }
             if !queue.markSeen(chat.id) {
                 sendAck(wireMessageId: wireMessageId, status: .accepted) // re-ACK duplicate
                 persist()
@@ -874,15 +1103,20 @@ final class AppModel: ObservableObject {
             }
             let text = String(
                 chat.text.prefix(PlaneProtocol.maxChatChars))
+            archivedPeerIDs.remove(from.peerId)
             messages.append(ChatMessage(
                 id: chat.id, peerID: from.peerId,
                 text: text,
                 outgoing: false,
                 date: Date(timeIntervalSince1970: TimeInterval(chat.ts) / 1000),
-                state: .received))
+                state: .received,
+                replyToID: chat.replyToID,
+                replyPreview: chat.replyPreview.map {
+                    String($0.prefix(120)) },
+                forwarded: chat.forwarded))
             NotificationService.shared.setBadgeCount(
                 unreadPeerIDs.count)
-            if !viewingThisChat {
+            if !viewingThisChat && !mutedPeerIDs.contains(from.peerId) {
                 // Local notification (no push server): app
                 // backgrounded, or a different chat on screen.
                 NotificationService.shared.notifyMessage(
@@ -890,13 +1124,14 @@ final class AppModel: ObservableObject {
                     senderName: String(from.name.prefix(64)),
                     preview: text,
                     isLocked: isChatLocked(from.peerId),
-                    badgeCount: unreadPeerIDs.count)
+                    badgeCount: badgeCount)
             }
             sendAck(wireMessageId: wireMessageId, status: .accepted)
             persist()
         case .auth:
             guard let auth = try? JSONDecoder().decode(AuthEnvelope.self, from: data),
-                  auth.`for` == deviceID, let record = gateRecord else { return }
+                  auth.`for` == deviceID, let record = gateRecord,
+                  !blockedPeerIDs.contains(auth.from) else { return }
             let wait = rateLimiter.waitRemaining()
             let ok = wait <= 0 && record.verify(proof: auth.proof, targetPeerId: deviceID,
                                                 senderPeerId: auth.from)
@@ -939,7 +1174,8 @@ final class AppModel: ObservableObject {
                     TypingEnvelope.self, from: data),
                   let from = typing.from, from.peerId != deviceID,
                   Peer.isValidPeerID(from.peerId),
-                  typing.to == deviceID else { return }
+                  typing.to == deviceID,
+                  !blockedPeerIDs.contains(from.peerId) else { return }
             // Stale or future-dated signals are dropped, not shown.
             let ageMs = Int64(Date().timeIntervalSince1970 * 1000) - typing.ts
             guard ageMs > -30_000 && ageMs < 60_000 else { return }
@@ -960,6 +1196,65 @@ final class AppModel: ObservableObject {
                 guard ok else { return }
             }
             noteTyping(peerID: from.peerId, isTyping: typing.typing)
+        case .control:
+            guard let control = try? JSONDecoder().decode(
+                    ControlEnvelope.self, from: data),
+                  let from = control.from, from.peerId != deviceID,
+                  Peer.isValidPeerID(from.peerId),
+                  control.to == deviceID,
+                  !blockedPeerIDs.contains(from.peerId) else { return }
+            if let record = gateRecord {
+                let ok = control.auth.map {
+                    record.verify(proof: $0, targetPeerId: deviceID,
+                                  senderPeerId: from.peerId,
+                                  chatId: control.id)
+                } ?? false
+                guard ok else { return }
+            }
+            switch control.action {
+            case "reaction":
+                guard let i = messages.firstIndex(where: {
+                    $0.id == control.targetID
+                        && $0.peerID == from.peerId }) else { return }
+                var reactions = messages[i].reactions ?? [:]
+                let emoji = String((control.text ?? "").prefix(8))
+                if emoji.isEmpty { reactions[from.peerId] = nil }
+                else { reactions[from.peerId] = emoji }
+                messages[i].reactions = reactions.isEmpty
+                    ? nil : reactions
+            case "edit":
+                // Only the original sender may edit their message.
+                guard let i = messages.firstIndex(where: {
+                    $0.id == control.targetID
+                        && $0.peerID == from.peerId && !$0.outgoing }),
+                      let text = control.text, !text.isEmpty
+                else { return }
+                messages[i].text = String(
+                    text.prefix(PlaneProtocol.maxChatChars))
+                messages[i].edited = true
+            case "delete":
+                guard let i = messages.firstIndex(where: {
+                    $0.id == control.targetID
+                        && $0.peerID == from.peerId && !$0.outgoing })
+                else { return }
+                messages[i].deleted = true
+                messages[i].text = ""
+                messages[i].reactions = nil
+            case "read":
+                // Everything of ours up to that message is read.
+                guard let target = messages.first(where: {
+                    $0.id == control.targetID }) else { return }
+                for i in messages.indices
+                where messages[i].peerID == from.peerId
+                    && messages[i].outgoing
+                    && messages[i].date <= target.date
+                    && messages[i].state == .delivered {
+                    messages[i].state = .read
+                }
+            default:
+                return
+            }
+            persist()
         default:
             break
         }
@@ -985,6 +1280,8 @@ final class AppModel: ObservableObject {
         unreadPeerIDs = []; typingPeerIDs = []; openPeerID = nil
         NotificationService.shared.setBadgeCount(0)
         lockedChatPeerIDs = []; sessionUnlockedChatPeerIDs = []
+        blockedPeerIDs = []; mutedPeerIDs = []
+        pinnedPeerIDs = []; archivedPeerIDs = []
         typingExpiry.values.forEach { $0.cancel() }; typingExpiry = [:]
         gateRecord = nil; hasPrivateKey = false
         authFeedback = [:]
@@ -1024,6 +1321,10 @@ final class AppModel: ObservableObject {
         snapshot.seenMessageIDs = Array(queue.seenMessageIDs)
         snapshot.unreadPeerIDs = Array(unreadPeerIDs).sorted()
         snapshot.lockedPeerIDs = Array(lockedChatPeerIDs).sorted()
+        snapshot.blockedPeerIDs = Array(blockedPeerIDs).sorted()
+        snapshot.mutedPeerIDs = Array(mutedPeerIDs).sorted()
+        snapshot.pinnedPeerIDs = Array(pinnedPeerIDs).sorted()
+        snapshot.archivedPeerIDs = Array(archivedPeerIDs).sorted()
         try? store.save(snapshot)
     }
 }

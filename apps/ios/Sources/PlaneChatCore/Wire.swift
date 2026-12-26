@@ -6,6 +6,9 @@ public enum FrameType: UInt8 {
     /// Typing indicator (envelope, no ACK). Older peers drop the
     /// unknown type whole, so this is safe to send to any peer.
     case typing = 11
+    /// Reaction/edit/delete/read control. Older peers drop the
+    /// unknown type whole, so this is safe to send to any peer.
+    case control = 12
 }
 
 public enum AckStatus: UInt8 {

@@ -506,6 +506,7 @@ struct ProfileEditorView: View {
     /// advance to the Bluetooth step instead of dismissing.
     var onSaved: (() -> Void)?
     @State private var name: String
+    @State private var status: String
     @State private var colorIndex: Int
     @State private var privateMode: Bool
     @State private var key = ""
@@ -519,6 +520,7 @@ struct ProfileEditorView: View {
         self.hasPrivateKey = hasPrivateKey
         self.onSaved = onSaved
         _name = State(initialValue: initial.name)
+        _status = State(initialValue: initial.status ?? "")
         _colorIndex = State(initialValue: initial.colorIndex)
         _privateMode = State(initialValue: initial.privateMode)
     }
@@ -604,6 +606,20 @@ struct ProfileEditorView: View {
                                     name = String(value.prefix(UserProfile.maxNameLength))
                                 }
                                 error = nil
+                            }
+
+                        TextField("Status (optional, e.g. On the plane ✈️)",
+                                  text: $status)
+                            .font(.body)
+                            .multilineTextAlignment(.center)
+                            .textFieldStyle(.plain)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 48)
+                            .background(GlassBackground(cornerRadius: 18))
+                            .onChange(of: status) { _, value in
+                                if value.count > 60 {
+                                    status = String(value.prefix(60))
+                                }
                             }
 
                         VStack(spacing: 10) {
@@ -754,7 +770,8 @@ struct ProfileEditorView: View {
     private func save() {
         let ok = model.saveProfile(name: name, colorIndex: colorIndex,
                                    privateMode: privateMode,
-                                   newKey: key.isEmpty ? nil : key)
+                                   newKey: key.isEmpty ? nil : key,
+                                   status: status)
         if ok {
             if isOnboarding, let onSaved {
                 onSaved()
@@ -894,6 +911,8 @@ struct MessagesRootView: View {
     @State private var showSettings = false
     @State private var showNearby = false
     @State private var showNewMessage = false
+    @State private var showArchived = false
+    @State private var showStarred = false
     @FocusState private var searchFocused: Bool
     #if os(macOS)
     @State private var selectedPeerID: String?
@@ -908,18 +927,32 @@ struct MessagesRootView: View {
         model.peers.compactMap { peer in
             model.lastMessage(for: peer.id).map { (peer, $0) }
         }
-        .sorted { $0.last.date > $1.last.date }
         .filter {
-            MessagesPresentation.matches(
+            model.archivedPeerIDs.contains($0.peer.id) == showArchived
+        }
+        .sorted {
+            let pinA = model.pinnedPeerIDs.contains($0.peer.id)
+            let pinB = model.pinnedPeerIDs.contains($1.peer.id)
+            if pinA != pinB { return pinA }
+            return $0.last.date > $1.last.date
+        }
+        .filter {
+            // Search covers names, previews and full message text
+            // (never locked/blocked content).
+            if searchText.isEmpty { return true }
+            if MessagesPresentation.matches(
                 query: searchText, name: $0.peer.name,
                 preview: model.isChatLocked($0.peer.id)
-                    ? "" : previewText($0.last))
+                    ? "" : previewText($0.last)) { return true }
+            let peerID = $0.peer.id
+            return model.searchMessages(query: searchText)
+                .contains { $0.peerID == peerID }
         }
     }
 
     private func previewText(_ last: ChatMessage) -> String {
         if last.state == .handedOff { return last.text }
-        return (last.outgoing ? "You: " : "") + last.text
+        return (last.outgoing ? "You: " : "") + last.displayText
     }
 
     var body: some View {
@@ -974,6 +1007,15 @@ struct MessagesRootView: View {
                     Label(isUnread ? "Read" : "Unread",
                           systemImage: isUnread ? "envelope.open" : "envelope.badge")
                 }.tint(Theme.blue)
+                Button { model.togglePinned(peerID: item.peer.id) } label: {
+                    Label(model.pinnedPeerIDs.contains(item.peer.id)
+                          ? "Unpin" : "Pin", systemImage: "pin")
+                }.tint(.orange)
+                Button { model.toggleArchived(peerID: item.peer.id) } label: {
+                    Label(model.archivedPeerIDs.contains(item.peer.id)
+                          ? "Unarchive" : "Archive",
+                          systemImage: "archivebox")
+                }.tint(.gray)
             }
             .contextMenu {
                 if model.isChatLockEnabled(item.peer.id) {
@@ -991,6 +1033,28 @@ struct MessagesRootView: View {
                 }
                 Button(isUnread ? "Mark as Read" : "Mark as Unread") {
                     model.toggleUnread(peerID: item.peer.id)
+                }
+                Button(model.pinnedPeerIDs.contains(item.peer.id)
+                       ? "Unpin" : "Pin") {
+                    model.togglePinned(peerID: item.peer.id)
+                }
+                Button(model.mutedPeerIDs.contains(item.peer.id)
+                       ? "Unmute Notifications" : "Mute Notifications") {
+                    model.toggleMuted(peerID: item.peer.id)
+                }
+                Button(model.archivedPeerIDs.contains(item.peer.id)
+                       ? "Unarchive" : "Archive") {
+                    model.toggleArchived(peerID: item.peer.id)
+                }
+                if model.isBlocked(item.peer.id) {
+                    Button("Unblock") { model.unblock(peerID: item.peer.id) }
+                } else {
+                    Button("Block", role: .destructive) {
+                        model.block(peerID: item.peer.id)
+                    }
+                }
+                Button("Clear Chat", role: .destructive) {
+                    model.clearChat(peerID: item.peer.id)
                 }
                 Button("Delete Conversation", role: .destructive) {
                     model.deleteConversation(peerID: item.peer.id)
@@ -1036,7 +1100,7 @@ struct MessagesRootView: View {
             .hidden()
             .accessibilityHidden(true)
         }
-        .navigationTitle("Messages")
+        .navigationTitle(showArchived ? "Archived" : "Messages")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
@@ -1091,6 +1155,17 @@ struct MessagesRootView: View {
                         Label("Nearby", systemImage: "antenna.radiowaves.left.and.right")
                     }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                    Button {
+                        showArchived.toggle()
+                    } label: {
+                        Label(showArchived ? "Messages" : "Archived",
+                              systemImage: "archivebox")
+                    }
+                    Button {
+                        showStarred = true
+                    } label: {
+                        Label("Starred Messages", systemImage: "star")
+                    }
                     Button {
                         showSettings = true
                     } label: {
@@ -1170,6 +1245,12 @@ struct MessagesRootView: View {
             .presentationDragIndicator(.visible)
             #endif
         }
+        .sheet(isPresented: $showStarred) {
+            StarredMessagesView()
+            #if os(iOS)
+                .presentationDragIndicator(.visible)
+            #endif
+        }
         .sheet(isPresented: $showNewMessage) {
             NewMessageView()
             #if os(iOS)
@@ -1187,7 +1268,10 @@ struct MessagesRootView: View {
             ConversationRow(peer: peer, last: last,
                             unread: model.unreadPeerIDs.contains(peer.id),
                             preview: previewText(last),
-                            locked: model.isChatLocked(peer.id))
+                            locked: model.isChatLocked(peer.id),
+                            pinned: model.pinnedPeerIDs.contains(peer.id),
+                            muted: model.mutedPeerIDs.contains(peer.id),
+                            blocked: model.isBlocked(peer.id))
         }
         .buttonStyle(.plain)
         .listRowBackground(selectedPeerID == peer.id
@@ -1198,7 +1282,10 @@ struct MessagesRootView: View {
         ConversationRow(peer: peer, last: last,
                         unread: model.unreadPeerIDs.contains(peer.id),
                         preview: previewText(last),
-                        locked: model.isChatLocked(peer.id))
+                        locked: model.isChatLocked(peer.id),
+                        pinned: model.pinnedPeerIDs.contains(peer.id),
+                        muted: model.mutedPeerIDs.contains(peer.id),
+                        blocked: model.isBlocked(peer.id))
             .background(
                 NavigationLink(value: peer.id) { EmptyView() }
                     .opacity(0))
@@ -1218,6 +1305,9 @@ struct ConversationRow: View {
     /// the name, preview blurred so it cannot be read (and the
     /// accessibility label never speaks it).
     var locked: Bool = false
+    var pinned: Bool = false
+    var muted: Bool = false
+    var blocked: Bool = false
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Circle()
@@ -1237,6 +1327,18 @@ struct ConversationRow: View {
                         Image(systemName: "lock.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Theme.blue)
+                    }
+                    if pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
+                    if muted {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if blocked {
+                        Image(systemName: "hand.raised.fill")
+                            .font(.caption2).foregroundStyle(.red)
                     }
                 }
                 Text(preview)
@@ -1277,6 +1379,7 @@ struct NewMessageView: View {
 
     private var people: [Peer] {
         model.peers
+            .filter { !model.isBlocked($0.id) }
             .sorted {
                 if $0.isConnected != $1.isConnected {
                     return $0.isConnected
@@ -1339,12 +1442,13 @@ struct NewMessageView: View {
                                             .font(.body.weight(.medium))
                                             .lineLimit(1)
                                             .truncationMode(.tail)
-                                        Text(peer.isPrivate
+                                        Text(peer.status
+                                             ?? (peer.isPrivate
                                              ? "Private · code needed"
                                              : MessagesPresentation
                                                  .presenceLabel(
                                                      isConnected: peer.isConnected,
-                                                     lastSeen: peer.lastSeen))
+                                                     lastSeen: peer.lastSeen)))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
@@ -1400,7 +1504,7 @@ struct NearbyView: View {
     @EnvironmentObject var model: AppModel
 
     private var sortedPeers: [Peer] {
-        model.peers.sorted {
+        model.peers.filter { !model.isBlocked($0.id) }.sorted {
             if $0.isConnected != $1.isConnected { return $0.isConnected }
             if ($0.rssi ?? -999) != ($1.rssi ?? -999) {
                 return ($0.rssi ?? -999) > ($1.rssi ?? -999)
@@ -1673,7 +1777,7 @@ struct RecentPeerRow: View {
     }
     private var preview: String {
         if let last = model.messages(for: peer.id).last {
-            return (last.outgoing ? "You: " : "") + last.text
+            return (last.outgoing ? "You: " : "") + last.displayText
         }
         return peer.isPrivate ? "Private · code needed" : peer.platform
     }
@@ -1684,6 +1788,10 @@ struct ChatView: View {
     @EnvironmentObject var model: AppModel
     var peer: Peer
     @State private var draft = ""
+    @State private var replyingTo: ChatMessage?
+    @State private var editing: ChatMessage?
+    @State private var forwarding: ChatMessage?
+    @State private var infoMessage: ChatMessage?
     @State private var pendingMedia: PendingMedia?
     @State private var handoffError: String?
     @State private var showPeerDetails = false
@@ -1699,6 +1807,8 @@ struct ChatView: View {
         thread.last(where: { $0.outgoing })?.id
     }
     private var statusLine: String {
+        if model.isBlocked(peer.id) { return "Blocked" }
+        if let status = peer.status, !status.isEmpty { return status }
         if peer.isPrivate {
             return model.canMessage(peer) ? "Private · code accepted"
                                           : "Private · code needed"
@@ -1805,7 +1915,28 @@ struct ChatView: View {
                                     previous: message, current: $0)
                             } ?? true,
                             onRetry: { model.retry(message: message,
-                                                   peer: peer) })
+                                                   peer: peer) },
+                            onReact: { emoji in
+                                model.react(to: message, peer: peer,
+                                            emoji: emoji) },
+                            onReply: { replyingTo = message },
+                            onForward: { forwarding = message },
+                            onStar: { model.toggleStar(
+                                messageID: message.id) },
+                            onEdit: message.outgoing
+                                && message.deleted != true ? {
+                                    editing = message
+                                    draft = message.text
+                                } : nil,
+                            onDelete: message.outgoing
+                                && message.deleted != true ? {
+                                    model.deleteForEveryone(
+                                        message: message, peer: peer)
+                                } : nil,
+                            onDeleteLocal: {
+                                model.deleteMessageLocally(
+                                    messageID: message.id) },
+                            onInfo: { infoMessage = message })
                             .id(message.id)
                             .padding(.top, previous.map {
                                 MessagesPresentation.sameGroup(
@@ -1855,7 +1986,17 @@ struct ChatView: View {
         }
         .background(Theme.background)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.canMessage(peer) {
+            if model.isBlocked(peer.id) {
+                VStack(spacing: 8) {
+                    Text("You blocked \(peer.name). They can't message you.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button("Unblock") { model.unblock(peerID: peer.id) }
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(.ultraThinMaterial)
+            } else if model.canMessage(peer) {
                 composer
             } else {
                 PrivateGateCard(peer: peer)
@@ -1921,6 +2062,19 @@ struct ChatView: View {
                       allowedContentTypes: [.image, .movie],
                       allowsMultipleSelection: false) { loadImported($0) }
         #endif
+        .sheet(item: $forwarding) { message in
+            ForwardPickerView(message: message)
+            #if os(iOS)
+                .presentationDragIndicator(.visible)
+            #endif
+        }
+        .sheet(item: $infoMessage) { message in
+            MessageInfoView(message: message, peer: peer)
+            #if os(iOS)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            #endif
+        }
         .sheet(item: $pendingMedia) { media in
             MediaHandoffSheet(media: media,
                               onShareSheet: { share(media) },
@@ -1941,6 +2095,34 @@ struct ChatView: View {
     /// trailing edge once there is text to send.
     private var composer: some View {
         VStack(spacing: 0) {
+            if let target = editing ?? replyingTo {
+                HStack(spacing: 8) {
+                    Image(systemName: editing != nil
+                          ? "pencil" : "arrowshape.turn.up.left")
+                        .foregroundStyle(Theme.blue)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(editing != nil ? "Editing message"
+                             : "Replying to \(target.outgoing ? "yourself" : peer.name)")
+                            .font(.caption.weight(.semibold))
+                        Text(target.displayText)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        if editing != nil { draft = "" }
+                        editing = nil; replyingTo = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel")
+                }
+                .padding(.horizontal, layout.chatHorizontalPadding + 4)
+                .padding(.vertical, 8)
+                .background(Theme.cardBackground)
+            }
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
                 Button(action: attachTapped) {
@@ -2001,7 +2183,13 @@ struct ChatView: View {
     }
 
     private func send() {
-        model.send(text: draft, to: peer)
+        if let editing {
+            model.edit(message: editing, peer: peer, newText: draft)
+            self.editing = nil
+        } else {
+            model.send(text: draft, to: peer, replyTo: replyingTo)
+            replyingTo = nil
+        }
         draft = ""
     }
 
@@ -2236,6 +2424,49 @@ struct PeerDetailsView: View {
                                        ? "Private · code needed"
                                        : "Open · no code needed")
                     LabeledContent("Device", value: peer.platform)
+                    if let status = peer.status {
+                        LabeledContent("Status", value: status)
+                    }
+                }
+                Section("Conversation") {
+                    Toggle(isOn: Binding(
+                        get: { model.mutedPeerIDs.contains(peer.id) },
+                        set: { _ in model.toggleMuted(peerID: peer.id) })) {
+                        Label("Mute notifications", systemImage: "bell.slash")
+                    }
+                    Button(model.pinnedPeerIDs.contains(peer.id)
+                           ? "Unpin Conversation" : "Pin Conversation") {
+                        model.togglePinned(peerID: peer.id)
+                    }
+                    Button(model.archivedPeerIDs.contains(peer.id)
+                           ? "Unarchive" : "Archive") {
+                        model.toggleArchived(peerID: peer.id)
+                        dismiss()
+                    }
+                    ShareLink(item: model.exportChat(peer: peer)) {
+                        Label("Export Chat", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        model.shareContact(to: peer)
+                        dismiss()
+                    } label: {
+                        Label("Share My Contact", systemImage: "person.crop.circle")
+                    }
+                    .disabled(model.isBlocked(peer.id))
+                    Button("Clear Chat", role: .destructive) {
+                        model.clearChat(peerID: peer.id)
+                        dismiss()
+                    }
+                    if model.isBlocked(peer.id) {
+                        Button("Unblock \(peer.name)") {
+                            model.unblock(peerID: peer.id)
+                        }
+                    } else {
+                        Button("Block \(peer.name)", role: .destructive) {
+                            model.block(peerID: peer.id)
+                            dismiss()
+                        }
+                    }
                 }
                 Section {
                     Button {
@@ -2366,31 +2597,83 @@ struct MessageBubble: View {
     var showState: Bool = true
     var isLastInGroup: Bool = true
     var onRetry: (() -> Void)?
+    var onReact: ((String) -> Void)?
+    var onReply: (() -> Void)?
+    var onForward: (() -> Void)?
+    var onStar: (() -> Void)?
+    var onEdit: (() -> Void)?
+    var onDelete: (() -> Void)?
+    var onDeleteLocal: (() -> Void)?
+    var onInfo: (() -> Void)?
     var body: some View {
         HStack {
             if message.outgoing { Spacer(minLength: layout.bubbleGutter) }
             VStack(alignment: message.outgoing ? .trailing : .leading,
                    spacing: 3) {
-                if let emojiCount = MessagesPresentation
+                if message.deleted != true,
+                   let emojiCount = MessagesPresentation
                     .emojiOnlyCount(message.text) {
                     Text(message.text)
                         .font(.system(size: emojiCount == 1 ? 64
                                       : emojiCount == 2 ? 54 : 46))
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(message.text)
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(
-                            message.outgoing
-                                ? AnyShapeStyle(Theme.blue)
-                                : AnyShapeStyle(Theme.incomingBubble),
-                            in: BubbleShape(outgoing: message.outgoing,
-                                            hasTail: isLastInGroup))
-                        .foregroundStyle(message.outgoing
-                                         ? .white : .primary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        if message.forwarded == true {
+                            Text("Forwarded")
+                                .font(.caption2.italic())
+                                .opacity(0.75)
+                        }
+                        if let quote = message.replyPreview {
+                            Text(quote)
+                                .font(.caption)
+                                .lineLimit(2)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(Color.black.opacity(
+                                    message.outgoing ? 0.18 : 0.07),
+                                    in: RoundedRectangle(cornerRadius: 9))
+                        }
+                        Text(message.displayText)
+                            .font(.body)
+                            .italic(message.deleted == true)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        if message.edited == true
+                            && message.deleted != true {
+                            Text("Edited").font(.caption2).opacity(0.75)
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(
+                        message.outgoing
+                            ? AnyShapeStyle(Theme.blue)
+                            : AnyShapeStyle(Theme.incomingBubble),
+                        in: BubbleShape(outgoing: message.outgoing,
+                                        hasTail: isLastInGroup))
+                    .foregroundStyle(message.outgoing
+                                     ? .white : .primary)
+                    .overlay(alignment: message.outgoing
+                             ? .topLeading : .topTrailing) {
+                        if let reactions = message.reactions,
+                           !reactions.isEmpty {
+                            Text(reactions.values.sorted().joined())
+                                .font(.caption)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.cardBackground,
+                                            in: Capsule())
+                                .overlay(Capsule().strokeBorder(
+                                    Theme.separator, lineWidth: 1))
+                                .offset(y: -10)
+                        }
+                    }
+                    .padding(.top, (message.reactions?.isEmpty
+                                    ?? true) ? 0 : 8)
+                    if message.starred == true {
+                        Label("Starred", systemImage: "star.fill")
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
                 }
                 if message.outgoing && showState
                     && !label(for: message.state).isEmpty {
@@ -2427,10 +2710,44 @@ struct MessageBubble: View {
                                    - layout.bubbleGutter),
                    alignment: message.outgoing ? .trailing : .leading)
             .contextMenu {
-                Button {
-                    copyText(message.text)
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                if message.deleted != true {
+                    Menu {
+                        ForEach(["❤️", "😂", "👍", "👎", "😮", "😢"],
+                                id: \.self) { emoji in
+                            Button(emoji) { onReact?(emoji) }
+                        }
+                    } label: {
+                        Label("React", systemImage: "face.smiling")
+                    }
+                    Button { onReply?() } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    }
+                    Button { copyText(message.displayText) } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                    Button { onForward?() } label: {
+                        Label("Forward", systemImage: "arrowshape.turn.up.right")
+                    }
+                    Button { onStar?() } label: {
+                        Label(message.starred == true
+                              ? "Unstar" : "Star", systemImage: "star")
+                    }
+                    if let onEdit {
+                        Button { onEdit() } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                    }
+                }
+                Button { onInfo?() } label: {
+                    Label("Message Info", systemImage: "info.circle")
+                }
+                if let onDelete {
+                    Button(role: .destructive) { onDelete() } label: {
+                        Label("Delete for Everyone", systemImage: "trash")
+                    }
+                }
+                Button(role: .destructive) { onDeleteLocal?() } label: {
+                    Label("Delete for Me", systemImage: "trash.slash")
                 }
                 Text(message.date.formatted(date: .abbreviated,
                                             time: .shortened))
@@ -2439,7 +2756,7 @@ struct MessageBubble: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "\(message.outgoing ? "You" : "Them"): \(message.text)"
+            "\(message.outgoing ? "You" : "Them"): \(message.displayText)"
             + (message.outgoing && showState
                ? ". \(label(for: message.state))" : ""))
     }
@@ -2452,6 +2769,7 @@ struct MessageBubble: View {
         case .sending: return "Sending…"
         case .sent: return "Sent — waiting for their device to confirm"
         case .delivered: return "Delivered"
+        case .read: return "Read"
         case .failed: return "Not Delivered"
         case .received: return ""
         case .handedOff: return "Handed off — PlaneChat can't confirm receipt"
@@ -2727,6 +3045,29 @@ struct SettingsView: View {
                     Text("PlaneChat notifies you locally when a message arrives over Bluetooth while the app is in the background or another chat is open. There is no server, so if the app is closed by iOS no message can arrive. Locked chats never show the message text. If you said no before, turn them on in iOS Settings > PlaneChat > Notifications.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Blocked") {
+                    if model.blockedPeerIDs.isEmpty {
+                        Text("No one blocked. Block someone from their chat or the conversation list — their messages are dropped and they disappear from Nearby.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(model.peers.filter {
+                            model.isBlocked($0.id)
+                        }) { peer in
+                            HStack {
+                                AvatarView(
+                                    name: peer.name,
+                                    colorIndex: peer.resolvedAvatarColorIndex,
+                                    size: 36, isPrivate: peer.isPrivate)
+                                Text(peer.name).lineLimit(1)
+                                Spacer()
+                                Button("Unblock") {
+                                    model.unblock(peerID: peer.id)
+                                }
+                            }
+                            .frame(minHeight: Theme.tap)
+                        }
+                    }
+                }
                 Section("Privacy") {
                     LabeledContent("Status",
                                    value: model.profile.privateMode
@@ -2811,3 +3152,139 @@ struct SettingsView: View {
     }
 }
 
+
+
+/// Forward a message to another nearby peer.
+struct ForwardPickerView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    var message: ChatMessage
+    var body: some View {
+        NavigationStack {
+            List(model.peers.filter { !model.isBlocked($0.id) }) { peer in
+                Button {
+                    model.forward(message: message, to: peer)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        AvatarView(name: peer.name,
+                                   colorIndex: peer.resolvedAvatarColorIndex,
+                                   size: 40, isPrivate: peer.isPrivate)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(peer.name).foregroundStyle(.primary)
+                            Text(peer.isConnected ? "Nearby now"
+                                 : "Not in range — will queue")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .navigationTitle("Forward to…")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// Message details: time, state, reactions, reply/forward/edit.
+struct MessageInfoView: View {
+    @Environment(\.dismiss) var dismiss
+    var message: ChatMessage
+    var peer: Peer
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(message.displayText)
+                        .textSelection(.enabled)
+                }
+                Section("Details") {
+                    LabeledContent("From",
+                                   value: message.outgoing
+                                       ? "You" : peer.name)
+                    LabeledContent("Sent", value: message.date.formatted(
+                        date: .abbreviated, time: .standard))
+                    LabeledContent("Status",
+                                   value: message.state.rawValue
+                                       .capitalized)
+                    if message.edited == true {
+                        LabeledContent("Edited", value: "Yes")
+                    }
+                    if message.forwarded == true {
+                        LabeledContent("Forwarded", value: "Yes")
+                    }
+                    if message.starred == true {
+                        LabeledContent("Starred", value: "Yes")
+                    }
+                    if let reactions = message.reactions,
+                       !reactions.isEmpty {
+                        LabeledContent("Reactions",
+                                       value: reactions.values
+                                           .sorted().joined(separator: " "))
+                    }
+                }
+            }
+            .navigationTitle("Message Info")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// All starred messages across conversations.
+struct StarredMessagesView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                if model.starredMessages().isEmpty {
+                    Text("No starred messages yet. Long-press a message and tap Star.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.starredMessages()) { message in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.peers.first {
+                            $0.id == message.peerID
+                        }?.name ?? "Unknown")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(message.displayText)
+                        Text(message.date.formatted(
+                            date: .abbreviated, time: .shortened))
+                            .font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    .swipeActions {
+                        Button("Unstar") {
+                            model.toggleStar(messageID: message.id)
+                        }.tint(.orange)
+                    }
+                }
+            }
+            .navigationTitle("Starred")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}

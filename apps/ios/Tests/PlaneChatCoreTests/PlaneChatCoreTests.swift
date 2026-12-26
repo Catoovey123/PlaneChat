@@ -398,4 +398,44 @@ final class PlaneChatCoreTests: XCTestCase {
         XCTAssertEqual(lockedRoundTripped.lockedPeerIDs,
                        ["ios-abc123", "mac-xyz789"])
     }
+
+    func testControlAndConversationSetsBackwardsCompatible() throws {
+        XCTAssertEqual(FrameType.control.rawValue, 12)
+        let control = ControlEnvelope(
+            action: "reaction", targetID: "m1", text: "❤️", ts: 1,
+            from: ChatFrom(peerId: "ios-abc123", name: "Sam"),
+            to: "ios-def456")
+        XCTAssertEqual(try JSONDecoder().decode(
+            ControlEnvelope.self,
+            from: JSONEncoder().encode(control)), control)
+        // Old chat envelope: no reply/forward fields.
+        let oldChat = Data(#"{"kind":"chat","v":1,"id":"m1","text":"hi","ts":1}"#.utf8)
+        let chat = try JSONDecoder().decode(ChatEnvelope.self, from: oldChat)
+        XCTAssertNil(chat.replyToID)
+        XCTAssertNil(chat.forwarded)
+        // Old store: no blocked/muted/pinned/archived keys.
+        var snapshot = StoreSnapshot()
+        XCTAssertNil(snapshot.blockedPeerIDs)
+        snapshot.blockedPeerIDs = ["ios-abc123"]
+        snapshot.mutedPeerIDs = ["ios-abc123"]
+        snapshot.pinnedPeerIDs = ["mac-xyz789"]
+        snapshot.archivedPeerIDs = ["mac-xyz789"]
+        let round = try JSONDecoder().decode(
+            StoreSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(round.blockedPeerIDs, ["ios-abc123"])
+        XCTAssertEqual(round.pinnedPeerIDs, ["mac-xyz789"])
+        // Deleted tombstone display + status trimming.
+        var msg = ChatMessage(peerID: "b", text: "", outgoing: false,
+                              state: .received, deleted: true)
+        XCTAssertEqual(msg.displayText, "This message was deleted")
+        msg.reactions = ["me": "👍"]
+        XCTAssertEqual(try JSONDecoder().decode(
+            ChatMessage.self, from: JSONEncoder().encode(msg)), msg)
+        XCTAssertEqual(UserProfile(name: "Sam", colorIndex: 0,
+                                   privateMode: false,
+                                   status: "  hi  ").status, "hi")
+        XCTAssertNil(UserProfile(name: "Sam", colorIndex: 0,
+                                 privateMode: false,
+                                 status: "   ").status)
+    }
 }

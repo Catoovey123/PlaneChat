@@ -21,10 +21,17 @@ public struct UserProfile: Codable, Equatable {
     /// Index into the app's avatar palette, always 0..<colorCount.
     public var colorIndex: Int
     public var privateMode: Bool
-    public init(name: String, colorIndex: Int, privateMode: Bool) {
+    /// Short status/availability line shown to nearby peers.
+    /// Optional: old stores/hellos decode nil.
+    public var status: String?
+    public init(name: String, colorIndex: Int, privateMode: Bool,
+                status: String? = nil) {
         self.name = Self.normalizedName(name)
         self.colorIndex = Self.clampedColorIndex(colorIndex)
         self.privateMode = privateMode
+        let clean = status?.trimmingCharacters(
+            in: .whitespacesAndNewlines) ?? ""
+        self.status = clean.isEmpty ? nil : String(clean.prefix(60))
     }
     public var initials: String { Self.initials(for: name) }
     public static func normalizedName(_ raw: String) -> String {
@@ -55,10 +62,11 @@ public struct DirectoryEntry: Codable, Equatable {
     public var `private`: PrivateInfo?
     /// Optional avatar palette index; absent from older senders.
     public var avatarColor: Int?
+    public var status: String?
     public init(peerId: String, name: String, `private`: PrivateInfo? = nil,
-                avatarColor: Int? = nil) {
+                avatarColor: Int? = nil, status: String? = nil) {
         self.peerId = peerId; self.name = name; self.`private` = `private`
-        self.avatarColor = avatarColor
+        self.avatarColor = avatarColor; self.status = status
     }
 }
 
@@ -76,13 +84,15 @@ public struct HelloEnvelope: Codable, Equatable {
     /// Optional avatar palette index (UserProfile.colorIndex); absent
     /// from older senders, ignored by older receivers.
     public var avatarColor: Int?
+    public var status: String?
     public init(kind: String, peerId: String, name: String, app: String,
                 maxFrame: Int, caps: [String], `private`: PrivateInfo? = nil,
-                directory: [DirectoryEntry]? = nil, avatarColor: Int? = nil) {
+                directory: [DirectoryEntry]? = nil, avatarColor: Int? = nil,
+                status: String? = nil) {
         self.kind = kind; self.peerId = peerId; self.name = name; self.app = app
         self.maxFrame = maxFrame; self.caps = caps
         self.`private` = `private`; self.directory = directory
-        self.avatarColor = avatarColor
+        self.avatarColor = avatarColor; self.status = status
     }
 }
 
@@ -105,10 +115,19 @@ public struct ChatEnvelope: Codable, Equatable {
     public var to: String?
     public var hops: Int?
     public var auth: String?
+    /// Reply/quote + forward markers. Optional: old peers ignore
+    /// unknown JSON fields, old envelopes decode nil here.
+    public var replyToID: String?
+    public var replyPreview: String?
+    public var forwarded: Bool?
     public init(id: String, text: String, ts: Int64, from: ChatFrom? = nil,
-                to: String? = nil, hops: Int? = nil, auth: String? = nil) {
+                to: String? = nil, hops: Int? = nil, auth: String? = nil,
+                replyToID: String? = nil, replyPreview: String? = nil,
+                forwarded: Bool? = nil) {
         self.id = id; self.text = text; self.ts = ts
         self.from = from; self.to = to; self.hops = hops; self.auth = auth
+        self.replyToID = replyToID; self.replyPreview = replyPreview
+        self.forwarded = forwarded
     }
 }
 
@@ -170,14 +189,15 @@ public struct Peer: Codable, Identifiable, Equatable, Hashable {
     /// Avatar palette index the peer advertised; nil in stores written
     /// before profiles existed and for peers that never sent one.
     public var avatarColorIndex: Int?
+    public var status: String?
     public init(id: String, name: String, platform: String, rssi: Int? = nil,
                 lastSeen: Date = Date(), isConnected: Bool = false,
                 privateInfo: PrivateInfo? = nil, maxFrame: Int = PlaneProtocol.defaultMaxFrame,
-                avatarColorIndex: Int? = nil) {
+                avatarColorIndex: Int? = nil, status: String? = nil) {
         self.id = id; self.name = name; self.platform = platform; self.rssi = rssi
         self.lastSeen = lastSeen; self.isConnected = isConnected
         self.privateInfo = privateInfo; self.maxFrame = maxFrame
-        self.avatarColorIndex = avatarColorIndex
+        self.avatarColorIndex = avatarColorIndex; self.status = status
     }
     public var initials: String { UserProfile.initials(for: name) }
     public var resolvedAvatarColorIndex: Int {
@@ -196,7 +216,7 @@ public struct Peer: Codable, Identifiable, Equatable, Hashable {
 }
 
 public enum MessageState: String, Codable {
-    case queued, sending, sent, delivered, failed, received
+    case queued, sending, sent, delivered, read, failed, received
     /// Local note for a photo/video handed to AirDrop/Shortcut/share
     /// sheet. Not sent over Bluetooth; receipt is never confirmed.
     case handedOff
@@ -212,12 +232,30 @@ public struct ChatMessage: Codable, Identifiable, Equatable {
     /// MediaHandoffMethod raw value for handedOff notes. Optional so
     /// stores written before media handoff still decode (nil).
     public var handoff: String?
+    public var replyToID: String?
+    public var replyPreview: String?
+    /// Tapback reactions keyed by reactor peerId ("me" = local user).
+    public var reactions: [String: String]?
+    public var edited: Bool?
+    public var deleted: Bool?
+    public var starred: Bool?
+    public var forwarded: Bool?
     public init(id: String = UUID().uuidString, peerID: String, text: String,
                 outgoing: Bool, date: Date = Date(), state: MessageState,
-                handoff: String? = nil) {
+                handoff: String? = nil, replyToID: String? = nil,
+                replyPreview: String? = nil,
+                reactions: [String: String]? = nil, edited: Bool? = nil,
+                deleted: Bool? = nil, starred: Bool? = nil,
+                forwarded: Bool? = nil) {
         self.id = id; self.peerID = peerID; self.text = text
         self.outgoing = outgoing; self.date = date; self.state = state
-        self.handoff = handoff
+        self.handoff = handoff; self.replyToID = replyToID
+        self.replyPreview = replyPreview; self.reactions = reactions
+        self.edited = edited; self.deleted = deleted
+        self.starred = starred; self.forwarded = forwarded
+    }
+    public var displayText: String {
+        deleted == true ? "This message was deleted" : text
     }
 }
 
@@ -272,5 +310,39 @@ public struct StoreSnapshot: Codable, Equatable {
     /// Only the peer IDs persist; which locked chats are unlocked
     /// for the current session is in-memory only (AppModel).
     public var lockedPeerIDs: [String]?
+    /// Conversation management sets. All optional: old stores
+    /// decode nil (= empty).
+    public var blockedPeerIDs: [String]?
+    public var mutedPeerIDs: [String]?
+    public var pinnedPeerIDs: [String]?
+    public var archivedPeerIDs: [String]?
     public init() {}
+}
+
+/// Post-send message actions (frame type 12): reaction / edit /
+/// delete / read-receipt. New frame type, so old peers drop it
+/// whole (badType) and simply never see the action — the original
+/// message still stands on their device. `auth` is the same
+/// private-key proof as chat, chatId = this envelope's id.
+public struct ControlEnvelope: Codable, Equatable {
+    public var kind: String = "control"
+    public var v: Int = 1
+    public var id: String
+    /// "reaction" | "edit" | "delete" | "read"
+    public var action: String
+    public var targetID: String
+    /// New text (edit) or emoji (reaction; empty removes it).
+    public var text: String?
+    public var ts: Int64
+    public var from: ChatFrom?
+    public var to: String?
+    public var auth: String?
+    public init(id: String = UUID().uuidString, action: String,
+                targetID: String, text: String? = nil, ts: Int64,
+                from: ChatFrom? = nil, to: String? = nil,
+                auth: String? = nil) {
+        self.id = id; self.action = action; self.targetID = targetID
+        self.text = text; self.ts = ts; self.from = from
+        self.to = to; self.auth = auth
+    }
 }
