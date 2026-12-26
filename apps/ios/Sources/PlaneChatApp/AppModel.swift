@@ -61,6 +61,12 @@ final class AppModel: ObservableObject {
     @Published var mutedPeerIDs: Set<String> = []
     @Published var pinnedPeerIDs: Set<String> = []
     @Published var archivedPeerIDs: Set<String> = []
+    /// Group chats (synthetic "grp-…" peer in `peers` carries
+    /// the conversation; this carries membership).
+    @Published var groups: [GroupChat] = []
+    /// Media send/receive progress 0...1 by message id.
+    @Published var mediaProgress: [String: Double] = [:]
+    private var mediaReassembler = MediaReassembler()
     /// Peers currently showing the three-dot typing bubble.
     /// In memory only; each entry expires after 6s without a refresh.
     @Published var typingPeerIDs: Set<String> = []
@@ -132,6 +138,7 @@ final class AppModel: ObservableObject {
             mutedPeerIDs = Set(snapshot.mutedPeerIDs ?? [])
             pinnedPeerIDs = Set(snapshot.pinnedPeerIDs ?? [])
             archivedPeerIDs = Set(snapshot.archivedPeerIDs ?? [])
+            groups = snapshot.groups ?? []
         }
         onboardingDone = savedOnboardingDone
         if let data = KeychainStore.load(account: "gate-record") {
@@ -195,6 +202,7 @@ final class AppModel: ObservableObject {
                 self.relayStatus = "Relay disconnected — searching…"
             }
         }
+        for group in groups { syncGroupPeer(group) }
         if !needsOnboarding {
             bluetoothStatus = "Starting Bluetooth…"
             bluetooth.start(displayName: displayName)
@@ -262,7 +270,8 @@ final class AppModel: ObservableObject {
         let wasOnboarding = needsOnboarding
         profile = UserProfile(name: cleanName, colorIndex: colorIndex,
                               privateMode: privateMode,
-                              status: status ?? profile.status)
+                              status: status ?? profile.status,
+                              photoData: profile.photoData)
         if wasOnboarding {
             // Step 1 done; step 2 (Bluetooth permission/connect) is
             // still ahead, so the sheet stays up and Bluetooth stays
@@ -293,6 +302,16 @@ final class AppModel: ObservableObject {
         }
         sendHello(kind: "hello") // name/colour/private info may differ
         return true
+    }
+
+    /// Set/clear the profile photo thumbnail (already
+    /// compressed by the caller to <=6 KB JPEG) and re-hello
+    /// so nearby peers pick it up.
+    func setProfilePhoto(_ data: Data?) {
+        profile.photoData = (data?.count ?? 0)
+            <= PlaneProtocol.maxAvatarPhotoBytes ? data : nil
+        persist()
+        sendHello(kind: "hello")
     }
 
     /// Onboarding step 2 / Settings > Bluetooth & pairing: create the
@@ -407,7 +426,12 @@ final class AppModel: ObservableObject {
     /// their code has been accepted, or we hold a session key of our
     /// own (the shared group key model: same key, proof attached).
     func canMessage(_ peer: Peer) -> Bool {
-        !blockedPeerIDs.contains(peer.id)
+        if peer.isGroup {
+            return !blockedPeerIDs.contains(peer.id)
+                && group(for: peer.id)?.memberIDs
+                    .contains(deviceID) == true
+        }
+        return !blockedPeerIDs.contains(peer.id)
             && (!peer.isPrivate || unlockedPeerIDs.contains(peer.id)
             || (sessionKey != nil && !rejectedPeerIDs.contains(peer.id)))
     }
@@ -507,7 +531,11 @@ final class AppModel: ObservableObject {
             forwarded: forwarded ? true : nil)
         archivedPeerIDs.remove(peer.id)
         messages.append(message)
-        enqueue(message: message, peer: peer)
+        if peer.isGroup {
+            enqueueGroup(message: message, groupPeer: peer)
+        } else {
+            enqueue(message: message, peer: peer)
+        }
         lastTypingSent[peer.id] = nil
         sendTyping(to: peer, isTyping: false)
         persist()
@@ -546,7 +574,11 @@ final class AppModel: ObservableObject {
         guard message.outgoing, message.state == .failed,
               canMessage(peer) else { return }
         updateState(message.id, .queued)
-        enqueue(message: message, peer: peer)
+        if peer.isGroup {
+            enqueueGroup(message: message, groupPeer: peer)
+        } else {
+            enqueue(message: message, peer: peer)
+        }
         persist()
         flushQueue()
     }
@@ -563,7 +595,9 @@ final class AppModel: ObservableObject {
         NotificationService.shared.clearDelivered(peerID: peerID)
         let wasUnread = unreadPeerIDs.remove(peerID) != nil
         NotificationService.shared.setBadgeCount(badgeCount)
-        if wasUnread { sendReadReceipt(peerID: peerID) }
+        if wasUnread && !GroupChat.isGroupID(peerID) {
+            sendReadReceipt(peerID: peerID)
+        }
         persist()
     }
 
@@ -675,7 +709,8 @@ final class AppModel: ObservableObject {
     func exportChat(peer: Peer) -> String {
         var lines = ["PlaneChat with \(peer.name)", ""]
         for m in messages(for: peer.id) {
-            let who = m.outgoing ? profile.name : peer.name
+            let who = m.outgoing ? profile.name
+                : (m.senderName ?? peer.name)
             let when = m.date.formatted(date: .abbreviated,
                                         time: .shortened)
             var line = "[\(when)] \(who): \(m.displayText)"
@@ -730,8 +765,8 @@ final class AppModel: ObservableObject {
         if removing { reactions["me"] = nil } else { reactions["me"] = emoji }
         messages[i].reactions = reactions.isEmpty ? nil : reactions
         persist()
-        sendControl(action: "reaction", targetID: message.id,
-                    text: removing ? "" : emoji, to: peer)
+        sendControlFanout(action: "reaction", targetID: message.id,
+                          text: removing ? "" : emoji, peer: peer)
     }
 
     func edit(message: ChatMessage, peer: Peer, newText: String) {
@@ -744,8 +779,8 @@ final class AppModel: ObservableObject {
         messages[i].text = trimmed
         messages[i].edited = true
         persist()
-        sendControl(action: "edit", targetID: message.id,
-                    text: trimmed, to: peer)
+        sendControlFanout(action: "edit", targetID: message.id,
+                          text: trimmed, peer: peer)
     }
 
     /// Delete for everyone: local tombstone + control. Old peers
@@ -758,8 +793,8 @@ final class AppModel: ObservableObject {
         messages[i].text = ""
         messages[i].reactions = nil
         persist()
-        sendControl(action: "delete", targetID: message.id,
-                    text: nil, to: peer)
+        sendControlFanout(action: "delete", targetID: message.id,
+                          text: nil, peer: peer)
     }
 
     func forward(message: ChatMessage, to peer: Peer) {
@@ -774,8 +809,25 @@ final class AppModel: ObservableObject {
         send(text: card, to: peer)
     }
 
+    /// Control for a 1:1 peer, or fanned out to every group
+    /// member (reactions/reply-thread edit/delete in groups).
+    private func sendControlFanout(action: String, targetID: String,
+                                   text: String?, peer: Peer) {
+        if peer.isGroup, let group = group(for: peer.id) {
+            for member in groupMembers(group) {
+                sendControl(action: action, targetID: targetID,
+                            text: text, to: member,
+                            groupID: group.id)
+            }
+        } else {
+            sendControl(action: action, targetID: targetID,
+                        text: text, to: peer)
+        }
+    }
+
     private func sendControl(action: String, targetID: String,
-                             text: String?, to peer: Peer) {
+                             text: String?, to peer: Peer,
+                             groupID: String? = nil) {
         guard bluetooth.hasAnyLink,
               !blockedPeerIDs.contains(peer.id) else { return }
         var envelope = ControlEnvelope(
@@ -783,7 +835,7 @@ final class AppModel: ObservableObject {
             ts: Int64(Date().timeIntervalSince1970 * 1000),
             from: ChatFrom(peerId: deviceID, name: displayName,
                            avatarColor: profile.colorIndex),
-            to: peer.id)
+            to: peer.id, groupID: groupID)
         if let info = peer.privateInfo, info.required,
            let key = peerKeys[peer.id] ?? sessionKey {
             envelope.auth = PrivateKey.proof(
@@ -802,6 +854,15 @@ final class AppModel: ObservableObject {
     /// Swipe-to-delete a conversation: its messages and any queued
     /// frames go; the peer themselves stays discoverable in Nearby.
     func deleteConversation(peerID: String) {
+        if GroupChat.isGroupID(peerID) {
+            // Deleting a group conversation leaves the group.
+            if let group = group(for: peerID) {
+                sendGroupEnvelope(action: "leave", group: group,
+                                  text: nil, messageID: nil)
+            }
+            groups.removeAll { $0.id == peerID }
+            peers.removeAll { $0.id == peerID }
+        }
         messages.removeAll { $0.peerID == peerID }
         queue.remove(peerID: peerID)
         unreadPeerIDs.remove(peerID)
@@ -828,20 +889,33 @@ final class AppModel: ObservableObject {
     /// a stale typing bubble is worse than none. Private peers get
     /// the same proof treatment as chat, windowed so it goes stale.
     func sendTyping(to peer: Peer, isTyping: Bool) {
+        if peer.isGroup, let group = group(for: peer.id) {
+            for member in groupMembers(group) {
+                sendTyping(to: member, isTyping: isTyping,
+                           groupID: group.id)
+            }
+            return
+        }
+        sendTyping(to: peer, isTyping: isTyping, groupID: nil)
+    }
+
+    private func sendTyping(to peer: Peer, isTyping: Bool,
+                            groupID: String?) {
         guard canMessage(peer), bluetooth.hasAnyLink else { return }
         if isTyping {
-            if let last = lastTypingSent[peer.id],
+            let throttleKey = (groupID ?? "") + peer.id
+            if let last = lastTypingSent[throttleKey],
                Date().timeIntervalSince(last) < 3 { return }
-            lastTypingSent[peer.id] = Date()
+            lastTypingSent[throttleKey] = Date()
         } else {
-            lastTypingSent[peer.id] = nil
+            lastTypingSent[(groupID ?? "") + peer.id] = nil
         }
         let ts = Int64(Date().timeIntervalSince1970 * 1000)
         var envelope = TypingEnvelope(
             ts: ts,
             from: ChatFrom(peerId: deviceID, name: displayName,
                            avatarColor: profile.colorIndex),
-            to: peer.id, typing: isTyping)
+            to: peer.id, typing: isTyping, groupID: groupID)
         if let info = peer.privateInfo, info.required,
            let key = peerKeys[peer.id] ?? sessionKey {
             envelope.auth = PrivateKey.proof(
@@ -888,17 +962,22 @@ final class AppModel: ObservableObject {
     }
 
     private func flushQueue() {
-        for id in queue.prune() { updateState(id, .failed) }
+        for id in queue.prune() {
+            updateState(Self.messageID(fromQueueID: id), .failed)
+        }
+        mediaReassembler.prune()
         guard bluetooth.hasAnyLink else { persist(); return }
         for peer in peers {
             // Stop-and-wait: one envelope in flight per peer.
             guard let item = queue.due(for: peer.id).first else { continue }
             let maxFrame = min(peer.maxFrame, PlaneProtocol.maxSendFrame)
-            if let frames = try? Wire.frames(type: .chat, messageId: item.wireMessageId,
+            let type = item.frameTypeRaw
+                .flatMap(FrameType.init(rawValue:)) ?? .chat
+            if let frames = try? Wire.frames(type: type, messageId: item.wireMessageId,
                                              envelope: item.envelope, maxFrame: maxFrame),
                bluetooth.send(frames: frames) {
                 queue.markAttempt(id: item.id)
-                updateState(item.id, .sent)
+                updateState(Self.messageID(fromQueueID: item.id), .sent)
             }
         }
         persist()
@@ -910,13 +989,19 @@ final class AppModel: ObservableObject {
             kind: kind, peerId: deviceID, name: displayName, app: appName,
             maxFrame: bluetooth.receiveMaxFrame, caps: PlaneProtocol.caps,
             private: gateRecord?.publicInfo, avatarColor: profile.colorIndex,
-            status: profile.status)
+            status: profile.status,
+            avatarPhoto: profile.photoData?.base64EncodedString())
         guard let data = try? JSONEncoder().encode(hello) else { return }
-        // Hello goes at 20-byte frames until sizes are negotiated; a
-        // welcome can use the peer's advertised size, but 20 always works.
+        // Hello at the negotiated link size (avatar photo
+        // thumbnail rides along; 20-byte frames would make it
+        // thousands of frames). Capped at 512, and every
+        // receiver accepts frames up to maxReceiveFrame.
+        let helloMaxFrame = max(PlaneProtocol.defaultMaxFrame,
+            min(bluetooth.receiveMaxFrame,
+                PlaneProtocol.maxSendFrame))
         if let frames = try? Wire.frames(type: kind == "hello" ? .hello : .welcome,
                                          messageId: freshWireId(), envelope: data,
-                                         maxFrame: PlaneProtocol.defaultMaxFrame) {
+                                         maxFrame: helloMaxFrame) {
             bluetooth.send(frames: frames)
         }
     }
@@ -945,12 +1030,15 @@ final class AppModel: ObservableObject {
             case .accepted, .storedAtRelay:
                 if let id = queue.acknowledge(wireMessageId: frame.messageId) {
                     // Stored-at-relay is not delivered; UI label says so via .sent.
-                    updateState(id, status == .accepted ? .delivered : .sent)
+                    // Group copies queue as "<id>|<member>".
+                    updateState(Self.messageID(fromQueueID: id),
+                                status == .accepted ? .delivered : .sent)
                 }
             case .malformed:
                 if let item = queue.item(wireMessageId: frame.messageId) {
                     _ = queue.acknowledge(wireMessageId: frame.messageId)
-                    updateState(item.id, .failed)
+                    updateState(Self.messageID(fromQueueID: item.id),
+                                .failed)
                 }
             case .privateRejected:
                 if let item = queue.item(wireMessageId: frame.messageId) {
@@ -971,7 +1059,8 @@ final class AppModel: ObservableObject {
             }
         case .pong, .bye:
             break
-        case .hello, .welcome, .chat, .auth, .authResult, .typing, .control:
+        case .hello, .welcome, .chat, .auth, .authResult, .typing, .control,
+             .group, .media:
             guard let assembled = reassembler.ingest(frame) else {
                 // Final chunk but gaps: NACK the missing seqs.
                 if frame.seq == frame.total - 1 {
@@ -1016,7 +1105,9 @@ final class AppModel: ObservableObject {
                                     lastSeen: Date(), isConnected: false,
                                     privateInfo: entry.`private`,
                                     avatarColorIndex: entry.avatarColor,
-                                    status: entry.status))
+                                    status: entry.status,
+                                    avatarPhotoData: Self.avatarPhoto(
+                                        fromBase64: entry.avatarPhoto)))
                 }
                 if type == .hello { sendHello(kind: "welcome") }
                 flushQueue()
@@ -1028,7 +1119,10 @@ final class AppModel: ObservableObject {
                             lastSeen: Date(), isConnected: true,
                             privateInfo: hello.`private`, maxFrame: max(20, hello.maxFrame),
                             avatarColorIndex: hello.avatarColor ?? existing?.avatarColorIndex,
-                            status: hello.status ?? existing?.status)
+                            status: hello.status ?? existing?.status,
+                            avatarPhotoData: Self.avatarPhoto(
+                                fromBase64: hello.avatarPhoto)
+                                ?? existing?.avatarPhotoData)
             upsertPeer(peer)
             for entry in hello.directory ?? []
             where entry.peerId != deviceID
@@ -1039,7 +1133,9 @@ final class AppModel: ObservableObject {
                                     lastSeen: Date(), isConnected: false,
                                     privateInfo: entry.`private`,
                                     avatarColorIndex: entry.avatarColor,
-                                    status: entry.status))
+                                    status: entry.status,
+                                    avatarPhotoData: Self.avatarPhoto(
+                                        fromBase64: entry.avatarPhoto)))
                 }
             }
             if !blockedPeerIDs.contains(peer.id) {
@@ -1195,7 +1291,15 @@ final class AppModel: ObservableObject {
                 } ?? false
                 guard ok else { return }
             }
-            noteTyping(peerID: from.peerId, isTyping: typing.typing)
+            // Group typing shows in the group thread; only if
+            // we are actually in that group with them.
+            if let groupID = typing.groupID {
+                guard group(for: groupID)?.memberIDs
+                    .contains(from.peerId) == true else { return }
+                noteTyping(peerID: groupID, isTyping: typing.typing)
+            } else {
+                noteTyping(peerID: from.peerId, isTyping: typing.typing)
+            }
         case .control:
             guard let control = try? JSONDecoder().decode(
                     ControlEnvelope.self, from: data),
@@ -1211,11 +1315,18 @@ final class AppModel: ObservableObject {
                 } ?? false
                 guard ok else { return }
             }
+            // Group control targets a message in the group
+            // thread; 1:1 targets the sender's thread.
+            let threadID = control.groupID ?? from.peerId
+            if let groupID = control.groupID {
+                guard group(for: groupID)?.memberIDs
+                    .contains(from.peerId) == true else { return }
+            }
             switch control.action {
             case "reaction":
                 guard let i = messages.firstIndex(where: {
                     $0.id == control.targetID
-                        && $0.peerID == from.peerId }) else { return }
+                        && $0.peerID == threadID }) else { return }
                 var reactions = messages[i].reactions ?? [:]
                 let emoji = String((control.text ?? "").prefix(8))
                 if emoji.isEmpty { reactions[from.peerId] = nil }
@@ -1226,7 +1337,9 @@ final class AppModel: ObservableObject {
                 // Only the original sender may edit their message.
                 guard let i = messages.firstIndex(where: {
                     $0.id == control.targetID
-                        && $0.peerID == from.peerId && !$0.outgoing }),
+                        && $0.peerID == threadID && !$0.outgoing
+                        && (control.groupID == nil
+                            || $0.senderID == from.peerId) }),
                       let text = control.text, !text.isEmpty
                 else { return }
                 messages[i].text = String(
@@ -1235,7 +1348,9 @@ final class AppModel: ObservableObject {
             case "delete":
                 guard let i = messages.firstIndex(where: {
                     $0.id == control.targetID
-                        && $0.peerID == from.peerId && !$0.outgoing })
+                        && $0.peerID == threadID && !$0.outgoing
+                        && (control.groupID == nil
+                            || $0.senderID == from.peerId) })
                 else { return }
                 messages[i].deleted = true
                 messages[i].text = ""
@@ -1255,6 +1370,10 @@ final class AppModel: ObservableObject {
                 return
             }
             persist()
+        case .group:
+            handleGroupEnvelope(data, wireMessageId: wireMessageId)
+        case .media:
+            handleMediaEnvelope(data, wireMessageId: wireMessageId)
         default:
             break
         }
@@ -1282,6 +1401,7 @@ final class AppModel: ObservableObject {
         lockedChatPeerIDs = []; sessionUnlockedChatPeerIDs = []
         blockedPeerIDs = []; mutedPeerIDs = []
         pinnedPeerIDs = []; archivedPeerIDs = []
+        groups = []; mediaProgress = [:]
         typingExpiry.values.forEach { $0.cancel() }; typingExpiry = [:]
         gateRecord = nil; hasPrivateKey = false
         authFeedback = [:]
@@ -1325,6 +1445,566 @@ final class AppModel: ObservableObject {
         snapshot.mutedPeerIDs = Array(mutedPeerIDs).sorted()
         snapshot.pinnedPeerIDs = Array(pinnedPeerIDs).sorted()
         snapshot.archivedPeerIDs = Array(archivedPeerIDs).sorted()
+        snapshot.groups = groups
         try? store.save(snapshot)
+    }
+}
+
+// MARK: Groups + chunked media
+
+extension AppModel {
+    static func messageID(fromQueueID id: String) -> String {
+        String(id.split(separator: "|").first ?? Substring(id))
+    }
+    static func avatarPhoto(fromBase64 raw: String?) -> Data? {
+        guard let raw,
+              let data = Data(base64Encoded: raw),
+              data.count <= PlaneProtocol.maxAvatarPhotoBytes
+        else { return nil }
+        return data
+    }
+
+    func group(for id: String) -> GroupChat? {
+        groups.first { $0.id == id }
+    }
+    /// Members we can actually address (known peers, not self,
+    /// not blocked). Unknown members are skipped until seen.
+    func groupMembers(_ group: GroupChat) -> [Peer] {
+        group.memberIDs.compactMap { id in
+            guard id != deviceID, !blockedPeerIDs.contains(id)
+            else { return nil }
+            return peers.first { $0.id == id && !$0.isGroup }
+        }
+    }
+    private func syncGroupPeer(_ group: GroupChat) {
+        let peer = Peer(id: group.id, name: group.name,
+                        platform: "group", lastSeen: Date(),
+                        isConnected: groupMembers(group)
+                            .contains { $0.isConnected },
+                        avatarColorIndex: group.colorIndex,
+                        status: "\(group.memberIDs.count) members")
+        if let i = peers.firstIndex(where: { $0.id == group.id }) {
+            peers[i] = peer
+        } else {
+            peers.append(peer)
+        }
+    }
+    private func groupSystemMessage(_ group: GroupChat,
+                                    text: String) {
+        messages.append(ChatMessage(
+            peerID: group.id, text: text, outgoing: false,
+            state: .received, senderID: "system",
+            senderName: group.name))
+    }
+
+    @discardableResult
+    func createGroup(name: String, colorIndex: Int,
+                     memberIDs: [String]) -> Peer? {
+        let known = Set(peers.filter { !$0.isGroup }.map(\.id))
+        let members = Array(Set(memberIDs + [deviceID]))
+            .filter { $0 == deviceID || known.contains($0) }
+        guard members.count >= 2,
+              members.count <= PlaneProtocol.maxGroupMembers,
+              !name.trimmingCharacters(
+                in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let suffix = String((0..<8).map { _ in
+            "abcdefghjkmnpqrstuvwxyz23456789".randomElement()! })
+        let group = GroupChat(id: "grp-\(suffix)", name: name,
+                              colorIndex: colorIndex,
+                              memberIDs: members,
+                              creatorID: deviceID)
+        groups.append(group)
+        syncGroupPeer(group)
+        groupSystemMessage(group, text: "You created this group")
+        sendGroupEnvelope(action: "create", group: group,
+                          text: nil, messageID: nil)
+        persist()
+        return peers.first { $0.id == group.id }
+    }
+
+    /// Rename / recolour / add members. Creator or any member
+    /// may add; only the creator removes others (see below).
+    func updateGroup(_ group: GroupChat, name: String? = nil,
+                     colorIndex: Int? = nil,
+                     addMemberIDs: [String] = []) {
+        guard let i = groups.firstIndex(where: { $0.id == group.id })
+        else { return }
+        if let name, !name.trimmingCharacters(
+            in: .whitespacesAndNewlines).isEmpty {
+            groups[i].name = String(name.prefix(48))
+        }
+        if let colorIndex {
+            groups[i].colorIndex =
+                UserProfile.clampedColorIndex(colorIndex)
+        }
+        let added = addMemberIDs.filter {
+            !groups[i].memberIDs.contains($0) }
+        groups[i].memberIDs = Array(Set(
+            groups[i].memberIDs + added)).sorted()
+        guard groups[i].memberIDs.count
+            <= PlaneProtocol.maxGroupMembers else { return }
+        syncGroupPeer(groups[i])
+        if !added.isEmpty {
+            let names = added.compactMap { id in
+                peers.first { $0.id == id }?.name
+            }.joined(separator: ", ")
+            groupSystemMessage(groups[i],
+                               text: "Added \(names)")
+        }
+        sendGroupEnvelope(action: "update", group: groups[i],
+                          text: nil, messageID: nil)
+        persist()
+    }
+
+    func removeGroupMember(_ group: GroupChat, memberID: String) {
+        guard group.creatorID == deviceID, memberID != deviceID,
+              let i = groups.firstIndex(where: { $0.id == group.id })
+        else { return }
+        // Tell everyone (including the removed member) first,
+        // with the old snapshot, then shrink locally.
+        sendGroupEnvelope(action: "leave", group: group,
+                          text: nil, messageID: nil,
+                          removedID: memberID)
+        groups[i].memberIDs.removeAll { $0 == memberID }
+        syncGroupPeer(groups[i])
+        let name = peers.first { $0.id == memberID }?.name
+            ?? "A member"
+        groupSystemMessage(groups[i], text: "\(name) was removed")
+        persist()
+    }
+
+    func leaveGroup(_ group: GroupChat) {
+        sendGroupEnvelope(action: "leave", group: group,
+                          text: nil, messageID: nil)
+        groups.removeAll { $0.id == group.id }
+        peers.removeAll { $0.id == group.id }
+        messages.removeAll { $0.peerID == group.id }
+        unreadPeerIDs.remove(group.id)
+        lockedChatPeerIDs.remove(group.id)
+        sessionUnlockedChatPeerIDs.remove(group.id)
+        mutedPeerIDs.remove(group.id)
+        pinnedPeerIDs.remove(group.id)
+        archivedPeerIDs.remove(group.id)
+        NotificationService.shared.setBadgeCount(badgeCount)
+        persist()
+    }
+
+    /// Fan a group envelope out pairwise: one addressed copy
+    /// per member, each with that member's private proof.
+    /// Messages go through the offline queue; create/update/
+    /// leave are fire-and-forget (next update re-syncs).
+    private func sendGroupEnvelope(action: String,
+                                   group: GroupChat,
+                                   text: String?,
+                                   messageID: String?,
+                                   removedID: String? = nil,
+                                   replyToID: String? = nil,
+                                   replyPreview: String? = nil) {
+        for member in groupMembers(group) {
+            var envelope = GroupEnvelope(
+                id: messageID ?? UUID().uuidString,
+                action: action, groupID: group.id,
+                groupName: group.name,
+                colorIndex: group.colorIndex,
+                memberIDs: group.memberIDs,
+                creatorID: group.creatorID,
+                removedID: removedID, text: text,
+                ts: Int64(Date().timeIntervalSince1970 * 1000),
+                from: ChatFrom(peerId: deviceID,
+                               name: displayName,
+                               avatarColor: profile.colorIndex),
+                to: member.id,
+                replyToID: replyToID,
+                replyPreview: replyPreview)
+            if let info = member.privateInfo, info.required,
+               let key = peerKeys[member.id] ?? sessionKey {
+                envelope.auth = PrivateKey.proof(
+                    key: key, target: info,
+                    targetPeerId: member.id,
+                    senderPeerId: deviceID,
+                    chatId: envelope.id)
+            }
+            guard let data = try? JSONEncoder().encode(envelope)
+            else { continue }
+            if action == "message" {
+                queue.enqueue(QueuedFrame(
+                    id: "\(envelope.id)|\(member.id)",
+                    peerID: member.id,
+                    wireMessageId: freshWireId(),
+                    envelope: data,
+                    frameTypeRaw: FrameType.group.rawValue))
+            } else if bluetooth.hasAnyLink,
+                      let frames = try? Wire.frames(
+                        type: .group,
+                        messageId: freshWireId(),
+                        envelope: data,
+                        maxFrame: min(member.maxFrame,
+                            PlaneProtocol.maxSendFrame)) {
+                bluetooth.send(frames: frames)
+            }
+        }
+        if action == "message" { flushQueue() }
+    }
+
+    private func enqueueGroup(message: ChatMessage,
+                              groupPeer: Peer) {
+        guard let group = group(for: groupPeer.id) else {
+            updateState(message.id, .failed); return
+        }
+        // Members we cannot message (private, no key) are
+        // skipped; the rest still get it.
+        let reachable = groupMembers(group)
+            .filter { canMessage($0) }
+        guard !reachable.isEmpty else {
+            updateState(message.id, .failed); return
+        }
+        var reachableGroup = group
+        reachableGroup.memberIDs = reachable.map(\.id)
+            + [deviceID]
+        sendGroupEnvelope(action: "message",
+                          group: reachableGroup,
+                          text: message.text,
+                          messageID: message.id,
+                          replyToID: message.replyToID,
+                          replyPreview: message.replyPreview)
+        persist()
+    }
+
+    private func verifyPrivateProof(auth: String?,
+                                    senderID: String,
+                                    chatID: String) -> Bool {
+        guard let record = gateRecord else { return true }
+        guard let auth else { return false }
+        return record.verify(proof: auth,
+                             targetPeerId: deviceID,
+                             senderPeerId: senderID,
+                             chatId: chatID)
+    }
+
+    private func handleGroupEnvelope(_ data: Data,
+                                     wireMessageId: UInt32) {
+        guard let env = try? JSONDecoder().decode(
+                GroupEnvelope.self, from: data),
+              let from = env.from, from.peerId != deviceID,
+              Peer.isValidPeerID(from.peerId),
+              GroupChat.isGroupID(env.groupID),
+              env.to == deviceID else { return }
+        if blockedPeerIDs.contains(from.peerId)
+            || blockedPeerIDs.contains(env.groupID) {
+            sendAck(wireMessageId: wireMessageId,
+                    status: .accepted)
+            return
+        }
+        guard verifyPrivateProof(auth: env.auth,
+                                 senderID: from.peerId,
+                                 chatID: env.id) else {
+            sendAck(wireMessageId: wireMessageId,
+                    status: .privateRejected)
+            return
+        }
+        let members = env.memberIDs ?? []
+        switch env.action {
+        case "create", "update":
+            guard members.contains(deviceID),
+                  members.contains(from.peerId),
+                  members.count >= 2,
+                  members.count
+                      <= PlaneProtocol.maxGroupMembers,
+                  let name = env.groupName, !name.isEmpty
+            else { return }
+            let incoming = GroupChat(
+                id: env.groupID, name: name,
+                colorIndex: env.colorIndex ?? 0,
+                memberIDs: members,
+                creatorID: env.creatorID ?? from.peerId)
+            if let i = groups.firstIndex(
+                where: { $0.id == env.groupID }) {
+                // Only members may update; creator stays.
+                guard groups[i].memberIDs
+                    .contains(from.peerId) else { return }
+                var merged = incoming
+                merged.creatorID = groups[i].creatorID
+                merged.createdAt = groups[i].createdAt
+                groups[i] = merged
+            } else {
+                groups.append(incoming)
+                groupSystemMessage(
+                    incoming,
+                    text: "\(from.name) added you to this group")
+                unreadPeerIDs.insert(env.groupID)
+            }
+            syncGroupPeer(group(for: env.groupID) ?? incoming)
+            sendAck(wireMessageId: wireMessageId,
+                    status: .accepted)
+            persist()
+        case "leave":
+            guard var existing = group(for: env.groupID)
+            else { return }
+            if let removed = env.removedID {
+                // Only the creator removes others.
+                guard existing.creatorID == from.peerId
+                else { return }
+                if removed == deviceID {
+                    groups.removeAll { $0.id == env.groupID }
+                    peers.removeAll { $0.id == env.groupID }
+                    messages.removeAll {
+                        $0.peerID == env.groupID }
+                    unreadPeerIDs.remove(env.groupID)
+                } else {
+                    existing.memberIDs.removeAll {
+                        $0 == removed }
+                    if let i = groups.firstIndex(
+                        where: { $0.id == env.groupID }) {
+                        groups[i] = existing
+                    }
+                    syncGroupPeer(existing)
+                    groupSystemMessage(
+                        existing,
+                        text: "A member was removed")
+                }
+            } else {
+                existing.memberIDs.removeAll {
+                    $0 == from.peerId }
+                if let i = groups.firstIndex(
+                    where: { $0.id == env.groupID }) {
+                    groups[i] = existing
+                }
+                syncGroupPeer(existing)
+                groupSystemMessage(existing,
+                                   text: "\(from.name) left")
+            }
+            sendAck(wireMessageId: wireMessageId,
+                    status: .accepted)
+            persist()
+        case "message":
+            guard let existing = group(for: env.groupID),
+                  existing.memberIDs.contains(from.peerId),
+                  existing.memberIDs.contains(deviceID),
+                  let text = env.text, !text.isEmpty
+            else { return }
+            if !queue.markSeen(env.id) {
+                sendAck(wireMessageId: wireMessageId,
+                        status: .accepted)
+                persist(); return
+            }
+            noteTyping(peerID: env.groupID, isTyping: false)
+            let viewing = appIsActive
+                && openPeerID == env.groupID
+                && !isChatLocked(env.groupID)
+            if !viewing { unreadPeerIDs.insert(env.groupID) }
+            archivedPeerIDs.remove(env.groupID)
+            let clean = String(
+                text.prefix(PlaneProtocol.maxChatChars))
+            messages.append(ChatMessage(
+                id: env.id, peerID: env.groupID, text: clean,
+                outgoing: false,
+                date: Date(timeIntervalSince1970:
+                    TimeInterval(env.ts) / 1000),
+                state: .received,
+                replyToID: env.replyToID,
+                replyPreview: env.replyPreview.map {
+                    String($0.prefix(120)) },
+                senderID: from.peerId,
+                senderName: String(from.name.prefix(64))))
+            NotificationService.shared.setBadgeCount(badgeCount)
+            if !viewing
+                && !mutedPeerIDs.contains(env.groupID) {
+                NotificationService.shared.notifyMessage(
+                    peerID: env.groupID,
+                    senderName: existing.name,
+                    preview: "\(from.name): \(clean)",
+                    isLocked: isChatLocked(env.groupID),
+                    badgeCount: badgeCount)
+            }
+            sendAck(wireMessageId: wireMessageId,
+                    status: .accepted)
+            persist()
+        default:
+            return
+        }
+    }
+
+    // MARK: Chunked media send/receive
+
+    /// Send a compressed photo or short voice note, 1:1 or
+    /// group (fan-out). Chunks go sequentially with progress;
+    /// state .sent means handed to Bluetooth, not confirmed
+    /// (no per-chunk receipt tracking — honest label).
+    func sendMedia(data: Data, kind: String,
+                   duration: Double? = nil, to peer: Peer) {
+        let cap = kind == "voice"
+            ? PlaneProtocol.maxVoiceBytes
+            : PlaneProtocol.maxPhotoBytes
+        guard canMessage(peer), !data.isEmpty,
+              data.count <= cap else { return }
+        let label = kind == "voice"
+            ? "🎙 Voice message" : "📷 Photo"
+        let message = ChatMessage(
+            peerID: peer.id, text: label, outgoing: true,
+            state: .sending, mediaKind: kind, mediaData: data,
+            mediaDuration: duration)
+        archivedPeerIDs.remove(peer.id)
+        messages.append(message)
+        mediaProgress[message.id] = 0
+        persist()
+        let recipients: [Peer]
+        var groupSnapshot: GroupChat?
+        if peer.isGroup, let group = group(for: peer.id) {
+            recipients = groupMembers(group)
+                .filter { canMessage($0) }
+            groupSnapshot = group
+        } else {
+            recipients = [peer]
+        }
+        guard bluetooth.hasAnyLink, !recipients.isEmpty else {
+            updateState(message.id, .failed)
+            mediaProgress[message.id] = nil
+            persist(); return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var sentAny = false
+            let totalChunks = max(1, (data.count
+                + PlaneProtocol.mediaChunkBytes - 1)
+                / PlaneProtocol.mediaChunkBytes)
+            var done = 0
+            for recipient in recipients {
+                var auth: String?
+                if let info = recipient.privateInfo,
+                   info.required,
+                   let key = self.peerKeys[recipient.id]
+                       ?? self.sessionKey {
+                    auth = PrivateKey.proof(
+                        key: key, target: info,
+                        targetPeerId: recipient.id,
+                        senderPeerId: self.deviceID,
+                        chatId: message.id)
+                }
+                let chunks = MediaEnvelope.chunks(
+                    id: message.id, mediaKind: kind,
+                    data: data, duration: duration,
+                    groupID: groupSnapshot?.id,
+                    groupName: groupSnapshot?.name,
+                    memberIDs: groupSnapshot?.memberIDs,
+                    ts: Int64(message.date
+                        .timeIntervalSince1970 * 1000),
+                    from: ChatFrom(
+                        peerId: self.deviceID,
+                        name: self.displayName,
+                        avatarColor: self.profile.colorIndex),
+                    to: recipient.id, auth: auth)
+                for chunk in chunks {
+                    if let payload = try? JSONEncoder()
+                        .encode(chunk),
+                       let frames = try? Wire.frames(
+                        type: .media,
+                        messageId: self.freshWireId(),
+                        envelope: payload,
+                        maxFrame: min(recipient.maxFrame,
+                            PlaneProtocol.maxSendFrame)),
+                       self.bluetooth.send(frames: frames) {
+                        sentAny = true
+                    }
+                    done += 1
+                    self.mediaProgress[message.id] =
+                        Double(done)
+                        / Double(totalChunks
+                            * recipients.count)
+                    // Pace chunks so the BLE write queue and
+                    // the receiver's reassembler keep up.
+                    try? await Task.sleep(
+                        nanoseconds: 30_000_000)
+                }
+            }
+            self.updateState(message.id,
+                             sentAny ? .sent : .failed)
+            self.mediaProgress[message.id] = nil
+            self.persist()
+        }
+    }
+
+    private func handleMediaEnvelope(_ data: Data,
+                                     wireMessageId: UInt32) {
+        guard let env = try? JSONDecoder().decode(
+                MediaEnvelope.self, from: data),
+              let from = env.from, from.peerId != deviceID,
+              Peer.isValidPeerID(from.peerId),
+              env.to == deviceID,
+              env.mediaKind == "photo"
+                  || env.mediaKind == "voice" else { return }
+        if blockedPeerIDs.contains(from.peerId) {
+            sendAck(wireMessageId: wireMessageId,
+                    status: .accepted)
+            return
+        }
+        guard verifyPrivateProof(auth: env.auth,
+                                 senderID: from.peerId,
+                                 chatID: env.id) else {
+            sendAck(wireMessageId: wireMessageId,
+                    status: .privateRejected)
+            return
+        }
+        // Group media: must be a known group we're both in.
+        // (Unknown group: drop — create/update must come first,
+        // so media can't invent a group.)
+        var threadID = from.peerId
+        var groupName: String?
+        if let groupID = env.groupID {
+            if blockedPeerIDs.contains(groupID) {
+                sendAck(wireMessageId: wireMessageId,
+                        status: .accepted)
+                return
+            }
+            guard let existing = group(for: groupID),
+                  existing.memberIDs.contains(from.peerId),
+                  existing.memberIDs.contains(deviceID)
+            else { return }
+            threadID = groupID
+            groupName = existing.name
+        }
+        sendAck(wireMessageId: wireMessageId, status: .accepted)
+        if messages.contains(where: { $0.id == env.id }) {
+            return // already have the whole item
+        }
+        guard let assembled = mediaReassembler.ingest(env)
+        else {
+            if let progress = mediaReassembler
+                .progress(id: env.id) {
+                mediaProgress[env.id] = progress
+            }
+            return
+        }
+        mediaProgress[env.id] = nil
+        _ = queue.markSeen(env.id)
+        let viewing = appIsActive && openPeerID == threadID
+            && !isChatLocked(threadID)
+        if !viewing { unreadPeerIDs.insert(threadID) }
+        archivedPeerIDs.remove(threadID)
+        let label = env.mediaKind == "voice"
+            ? "🎙 Voice message" : "📷 Photo"
+        messages.append(ChatMessage(
+            id: env.id, peerID: threadID,
+            text: env.caption ?? label, outgoing: false,
+            date: Date(timeIntervalSince1970:
+                TimeInterval(env.ts) / 1000),
+            state: .received,
+            senderID: env.groupID == nil ? nil : from.peerId,
+            senderName: env.groupID == nil ? nil
+                : String(from.name.prefix(64)),
+            mediaKind: env.mediaKind, mediaData: assembled,
+            mediaDuration: env.duration))
+        NotificationService.shared.setBadgeCount(badgeCount)
+        if !viewing && !mutedPeerIDs.contains(threadID) {
+            NotificationService.shared.notifyMessage(
+                peerID: threadID,
+                senderName: groupName
+                    ?? String(from.name.prefix(64)),
+                preview: env.groupID == nil ? label
+                    : "\(from.name): \(label)",
+                isLocked: isChatLocked(threadID),
+                badgeCount: badgeCount)
+        }
+        persist()
     }
 }

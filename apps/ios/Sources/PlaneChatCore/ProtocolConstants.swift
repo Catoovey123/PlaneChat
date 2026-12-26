@@ -19,7 +19,21 @@ public enum PlaneProtocol {
     public static let maxRetries = 3
     public static let queueTTL: TimeInterval = 60 * 60
     public static let caps = ["chat", "ack", "nack", "crc32", "private", "typing",
-                         "control", "reactions", "reply", "status"]
+                         "control", "reactions", "reply", "status",
+                         "groups", "media", "photo", "voice",
+                         "avatar-photo"]
+    /// Chunked media (frame type 14): each chunk is its own
+    /// envelope under maxEnvelopeBytes. Raw bytes per chunk;
+    /// base64 inflates by 4/3, so 16 KB raw -> ~22 KB envelope.
+    public static let mediaChunkBytes = 16 * 1024
+    public static let maxPhotoBytes = 300 * 1024
+    public static let maxVoiceBytes = 600 * 1024
+    public static let maxVoiceSeconds = 120
+    /// Profile photo thumbnail cap (JPEG, travels in hello —
+/// kept tiny because hello is sent before frame-size
+/// negotiation is fully trusted).
+    public static let maxAvatarPhotoBytes = 6 * 1024
+    public static let maxGroupMembers = 32
     /// Hardware relays (ESP32 / Raspberry Pi, docs/PROTOCOL.md):
     /// advertised local name + hello app ids. Infrastructure, not a
     /// person: never listed in Nearby/conversations.

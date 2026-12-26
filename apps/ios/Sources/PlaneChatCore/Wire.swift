@@ -9,6 +9,12 @@ public enum FrameType: UInt8 {
     /// Reaction/edit/delete/read control. Older peers drop the
     /// unknown type whole, so this is safe to send to any peer.
     case control = 12
+    /// Group create/update/leave/message. Older peers drop the
+    /// unknown type whole (badType), so groups never leak into
+    /// an old peer's 1:1 thread.
+    case group = 13
+    /// One chunk of a photo/voice message. Older peers drop it.
+    case media = 14
 }
 
 public enum AckStatus: UInt8 {

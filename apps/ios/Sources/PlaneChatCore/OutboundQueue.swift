@@ -6,14 +6,21 @@ public struct QueuedFrame: Codable, Equatable, Identifiable {
     public var id: String            // end-to-end chat id
     public var peerID: String
     public var wireMessageId: UInt32
-    public var envelope: Data        // JSON chat envelope bytes
+    public var envelope: Data        // JSON envelope bytes
+    /// Frame type raw value; nil = chat (stores written before
+    /// groups). Group fan-out queues one copy per member with
+    /// id "<messageID>|<memberID>" so copies don't replace
+    /// each other; the model strips the suffix on ACK/prune.
+    public var frameTypeRaw: UInt8?
     public var enqueuedAt: Date
     public var attempts: Int
     public var nextAttemptAt: Date
     public init(id: String, peerID: String, wireMessageId: UInt32,
-                envelope: Data, enqueuedAt: Date = Date()) {
+                envelope: Data, enqueuedAt: Date = Date(),
+                frameTypeRaw: UInt8? = nil) {
         self.id = id; self.peerID = peerID; self.wireMessageId = wireMessageId
         self.envelope = envelope; self.enqueuedAt = enqueuedAt
+        self.frameTypeRaw = frameTypeRaw
         self.attempts = 0; self.nextAttemptAt = enqueuedAt
     }
 }

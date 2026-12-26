@@ -438,4 +438,82 @@ final class PlaneChatCoreTests: XCTestCase {
                                  privateMode: false,
                                  status: "   ").status)
     }
+
+    func testGroupAndMediaBackwardsCompatible() throws {
+        XCTAssertEqual(FrameType.group.rawValue, 13)
+        XCTAssertEqual(FrameType.media.rawValue, 14)
+        // Unknown-to-old-peers types are still valid frames here.
+        let frame = Frame(type: .group, messageId: 5,
+                          payload: Data("x".utf8))
+        XCTAssertEqual(try Wire.decode(Wire.encode(frame)), frame)
+        let group = GroupChat(id: "grp-abc12345", name: "Crew",
+                              colorIndex: 2,
+                              memberIDs: ["ios-b", "ios-a", "ios-a"],
+                              creatorID: "ios-a")
+        XCTAssertEqual(group.memberIDs, ["ios-a", "ios-b"])
+        XCTAssertTrue(GroupChat.isGroupID(group.id))
+        XCTAssertFalse(GroupChat.isGroupID("ios-abc123"))
+        let env = GroupEnvelope(
+            action: "message", groupID: group.id,
+            groupName: "Crew", colorIndex: 2,
+            memberIDs: group.memberIDs, creatorID: "ios-a",
+            text: "hi all", ts: 1,
+            from: ChatFrom(peerId: "ios-a", name: "Sam"),
+            to: "ios-b")
+        XCTAssertEqual(try JSONDecoder().decode(
+            GroupEnvelope.self,
+            from: JSONEncoder().encode(env)), env)
+        // Old store: no groups key.
+        let oldStore = Data(
+            #"{"peers":[],"messages":[],"queue":[],"seenMessageIDs":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(
+            StoreSnapshot.self, from: oldStore).groups)
+        var snapshot = StoreSnapshot()
+        snapshot.groups = [group]
+        XCTAssertEqual(try JSONDecoder().decode(
+            StoreSnapshot.self,
+            from: JSONEncoder().encode(snapshot)).groups,
+            [group])
+        // Old hello: no avatarPhoto. Old profile: no photoData.
+        let oldHello = Data(#"{"kind":"hello","v":1,"peerId":"ios-a","name":"Sam","app":"planechat-ios","maxFrame":182,"caps":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(
+            HelloEnvelope.self, from: oldHello).avatarPhoto)
+        XCTAssertNil(UserProfile(
+            name: "Sam", colorIndex: 0, privateMode: false,
+            photoData: Data(repeating: 1,
+                            count: PlaneProtocol
+                                .maxAvatarPhotoBytes + 1))
+            .photoData)
+    }
+
+    func testMediaChunkingAndReassembly() {
+        let data = Data((0..<50_000).map { UInt8($0 % 251) })
+        let chunks = MediaEnvelope.chunks(
+            id: "m1", mediaKind: "photo", data: data, ts: 1,
+            from: ChatFrom(peerId: "ios-a", name: "Sam"),
+            to: "ios-b", auth: nil)
+        XCTAssertEqual(chunks.count, 4) // 16 KB chunks
+        // Every chunk envelope fits the 64 KB envelope cap.
+        for chunk in chunks {
+            let encoded = try! JSONEncoder().encode(chunk)
+            XCTAssertLessThanOrEqual(
+                encoded.count, PlaneProtocol.maxEnvelopeBytes)
+        }
+        let reassembler = MediaReassembler()
+        var result: Data?
+        for chunk in chunks.reversed() {
+            if let done = reassembler.ingest(chunk) {
+                result = done
+            }
+        }
+        XCTAssertEqual(result, data)
+        // Over-cap and inconsistent chunks are dropped.
+        var bad = chunks[0]
+        bad.totalBytes = PlaneProtocol.maxPhotoBytes + 1
+        XCTAssertNil(MediaReassembler().ingest(bad))
+        let partial = MediaReassembler()
+        _ = partial.ingest(chunks[0])
+        XCTAssertEqual(partial.progress(id: "m1") ?? 0,
+                       0.25, accuracy: 0.001)
+    }
 }

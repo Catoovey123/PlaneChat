@@ -129,15 +129,26 @@ struct AvatarView: View {
     var colorIndex: Int
     var size: CGFloat = 44
     var isPrivate: Bool = false
+    /// Profile photo thumbnail; initials/colour when nil.
+    var photoData: Data? = nil
     var body: some View {
         Circle()
             .fill(AvatarPalette.gradient(for: colorIndex))
             .frame(width: size, height: size)
-            .overlay(
-                Text(UserProfile.initials(for: name))
-                    .font(.system(size: size * 0.38, weight: .semibold))
-                    .foregroundStyle(.white)
-            )
+            .overlay {
+                if let photoData,
+                   let image = MediaCompressor
+                       .swiftUIImage(from: photoData) {
+                    image.resizable().scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(Circle())
+                } else {
+                    Text(UserProfile.initials(for: name))
+                        .font(.system(size: size * 0.38,
+                                      weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if isPrivate {
                     Image(systemName: "lock.fill")
@@ -512,6 +523,11 @@ struct ProfileEditorView: View {
     @State private var key = ""
     @State private var error: String?
     @State private var appeared = false
+    @State private var photoData: Data?
+    #if os(iOS)
+    @State private var showPhotoPicker = false
+    @State private var pickedPhoto: PhotosPickerItem?
+    #endif
     @FocusState private var nameFocused: Bool
 
     init(initial: UserProfile, isOnboarding: Bool, hasPrivateKey: Bool,
@@ -523,6 +539,7 @@ struct ProfileEditorView: View {
         _status = State(initialValue: initial.status ?? "")
         _colorIndex = State(initialValue: initial.colorIndex)
         _privateMode = State(initialValue: initial.privateMode)
+        _photoData = State(initialValue: initial.photoData)
     }
 
     private var canSave: Bool {
@@ -564,7 +581,8 @@ struct ProfileEditorView: View {
                     .frame(height: Theme.tap)
 
                     AvatarView(name: name, colorIndex: colorIndex, size: layout.heroAvatarSize,
-                               isPrivate: privateMode)
+                               isPrivate: privateMode,
+                               photoData: photoData)
                         .shadow(color: Color.black.opacity(0.18), radius: 16, y: 8)
                         .animation(.spring(response: 0.45, dampingFraction: 0.65),
                                    value: colorIndex)
@@ -572,6 +590,22 @@ struct ProfileEditorView: View {
                                    value: privateMode)
                         .glassEntrance(delay: 0.04, appeared: appeared)
 
+                    #if os(iOS)
+                    HStack(spacing: 16) {
+                        Button(photoData == nil
+                               ? "Add Photo" : "Change Photo") {
+                            showPhotoPicker = true
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        if photoData != nil {
+                            Button("Remove Photo",
+                                   role: .destructive) {
+                                photoData = nil
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                    #endif
                     if isOnboarding {
                         OnboardingStepHeader(step: 1)
                             .glassEntrance(delay: 0, appeared: appeared)
@@ -748,6 +782,27 @@ struct ProfileEditorView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .clipped()
+        #if os(iOS)
+        .photosPicker(isPresented: $showPhotoPicker,
+                      selection: $pickedPhoto,
+                      matching: .images)
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            Task { @MainActor in
+                defer { pickedPhoto = nil }
+                if let data = try? await item
+                    .loadTransferable(type: Data.self),
+                   let thumb = MediaCompressor.jpeg(
+                    from: data, maxDimension: 96,
+                    maxBytes:
+                        PlaneProtocol.maxAvatarPhotoBytes) {
+                    photoData = thumb
+                } else {
+                    error = "Couldn't use that photo."
+                }
+            }
+        }
+        #endif
         .interactiveDismissDisabled(isOnboarding)
         #if os(iOS)
         .presentationDetents([.large])
@@ -772,6 +827,7 @@ struct ProfileEditorView: View {
                                    privateMode: privateMode,
                                    newKey: key.isEmpty ? nil : key,
                                    status: status)
+        if ok { model.setProfilePhoto(photoData) }
         if ok {
             if isOnboarding, let onSaved {
                 onSaved()
@@ -1176,6 +1232,7 @@ struct MessagesRootView: View {
                     AvatarView(name: model.profile.name,
                                colorIndex: model.profile.colorIndex,
                                size: 36,
+                               photoData: model.profile.photoData,
                                isPrivate: model.profile.privateMode)
                         .frame(width: 36, height: 36)
                         .fixedSize()
@@ -1316,7 +1373,8 @@ struct ConversationRow: View {
                 .padding(.top, 19)
             AvatarView(name: peer.name,
                        colorIndex: peer.resolvedAvatarColorIndex,
-                       size: layout.avatarSize, isPrivate: peer.isPrivate)
+                       size: layout.avatarSize, isPrivate: peer.isPrivate,
+                       photoData: peer.avatarPhotoData)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
@@ -1334,6 +1392,10 @@ struct ConversationRow: View {
                     }
                     if muted {
                         Image(systemName: "bell.slash.fill")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if peer.isGroup {
+                        Image(systemName: "person.3.fill")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     if blocked {
@@ -1377,9 +1439,10 @@ struct NewMessageView: View {
     @Environment(\.dismiss) var dismiss
     @State private var query = ""
 
+    @State private var showCreateGroup = false
     private var people: [Peer] {
         model.peers
-            .filter { !model.isBlocked($0.id) }
+            .filter { !$0.isGroup && !model.isBlocked($0.id) }
             .sorted {
                 if $0.isConnected != $1.isConnected {
                     return $0.isConnected
@@ -1435,7 +1498,9 @@ struct NewMessageView: View {
                                         colorIndex: peer
                                             .resolvedAvatarColorIndex,
                                         size: 40,
-                                        isPrivate: peer.isPrivate)
+                                        isPrivate: peer.isPrivate,
+                                        photoData:
+                                            peer.avatarPhotoData)
                                     VStack(alignment: .leading,
                                            spacing: 1) {
                                         Text(peer.name)
@@ -1486,6 +1551,17 @@ struct NewMessageView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showCreateGroup = true
+                    } label: {
+                        Label("New Group",
+                              systemImage: "person.3")
+                    }
+                }
+            }
+            .sheet(isPresented: $showCreateGroup) {
+                CreateGroupView()
             }
         }
         #if os(macOS)
@@ -1504,7 +1580,9 @@ struct NearbyView: View {
     @EnvironmentObject var model: AppModel
 
     private var sortedPeers: [Peer] {
-        model.peers.filter { !model.isBlocked($0.id) }.sorted {
+        model.peers.filter {
+            !$0.isGroup && !model.isBlocked($0.id)
+        }.sorted {
             if $0.isConnected != $1.isConnected { return $0.isConnected }
             if ($0.rssi ?? -999) != ($1.rssi ?? -999) {
                 return ($0.rssi ?? -999) > ($1.rssi ?? -999)
@@ -1634,6 +1712,7 @@ struct RadarCard: View {
                     .scaleEffect(pulsing ? 2.1 : 0.85)
                 AvatarView(name: model.profile.name,
                            colorIndex: model.profile.colorIndex, size: 64,
+                           photoData: model.profile.photoData,
                            isPrivate: model.profile.privateMode)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.7),
                                                    lineWidth: 2))
@@ -1681,7 +1760,8 @@ struct NearbyPeerCell: View {
         VStack(spacing: 7) {
             AvatarView(name: peer.name,
                        colorIndex: peer.resolvedAvatarColorIndex, size: 68,
-                       isPrivate: peer.isPrivate)
+                       isPrivate: peer.isPrivate,
+                       photoData: peer.avatarPhotoData)
                 .shadow(color: Color.black.opacity(0.14), radius: 10, y: 4)
             Text(peer.name)
                 .font(.subheadline.weight(.medium))
@@ -1753,7 +1833,8 @@ struct RecentPeerRow: View {
         HStack(spacing: 12) {
             AvatarView(name: peer.name,
                        colorIndex: peer.resolvedAvatarColorIndex, size: 48,
-                       isPrivate: peer.isPrivate)
+                       isPrivate: peer.isPrivate,
+                       photoData: peer.avatarPhotoData)
             VStack(alignment: .leading, spacing: 2) {
                 Text(peer.name).font(.body.weight(.semibold))
                     .lineLimit(1).truncationMode(.tail)
@@ -1795,6 +1876,9 @@ struct ChatView: View {
     @State private var pendingMedia: PendingMedia?
     @State private var handoffError: String?
     @State private var showPeerDetails = false
+    @State private var showVoiceRecorder = false
+    @State private var showAttachMenu = false
+    @State private var attachViaAirDrop = false
     #if os(iOS)
     @State private var showPhotoPicker = false
     @State private var pickedItem: PhotosPickerItem?
@@ -1807,6 +1891,11 @@ struct ChatView: View {
         thread.last(where: { $0.outgoing })?.id
     }
     private var statusLine: String {
+        if peer.isGroup {
+            let count = model.group(for: peer.id)?
+                .memberIDs.count ?? 0
+            return "\(count) members"
+        }
         if model.isBlocked(peer.id) { return "Blocked" }
         if let status = peer.status, !status.isEmpty { return status }
         if peer.isPrivate {
@@ -1879,7 +1968,9 @@ struct ChatView: View {
                                        colorIndex: peer.resolvedAvatarColorIndex,
                                        size: layout.heroAvatarSize - 12, isPrivate: peer.isPrivate)
                             Text(peer.name).font(.title3.weight(.semibold))
-                            Text(peer.isPrivate
+                            Text(peer.isGroup
+                                 ? "Group messages go to every member over Bluetooth."
+                                 : peer.isPrivate
                                  ? "Private mode is on. Enter their code below to start chatting."
                                  : "Say hello — messages travel straight over Bluetooth.")
                                 .font(.subheadline).foregroundStyle(.secondary)
@@ -2013,7 +2104,8 @@ struct ChatView: View {
                         AvatarView(name: peer.name,
                                    colorIndex: peer
                                        .resolvedAvatarColorIndex,
-                                   size: 40, isPrivate: peer.isPrivate)
+                                   size: 40, isPrivate: peer.isPrivate,
+                                   photoData: peer.avatarPhotoData)
                         HStack(spacing: 2) {
                             Text(peer.name)
                                 .font(.caption.weight(.semibold))
@@ -2032,10 +2124,17 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showPeerDetails) {
-            PeerDetailsView(peer: peer, statusLine: statusLine)
+            Group {
+                if peer.isGroup {
+                    GroupDetailsView(peer: peer)
+                } else {
+                    PeerDetailsView(peer: peer,
+                                    statusLine: statusLine)
+                }
+            }
             #if os(iOS)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
             #endif
         }
         .onAppear {
@@ -2072,6 +2171,15 @@ struct ChatView: View {
             MessageInfoView(message: message, peer: peer)
             #if os(iOS)
                 .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            #endif
+        }
+        .sheet(isPresented: $showVoiceRecorder) {
+            VoiceRecorderView { data, duration in
+                model.sendMedia(data: data, kind: "voice",
+                                duration: duration, to: peer)
+            }
+            #if os(iOS)
                 .presentationDragIndicator(.visible)
             #endif
         }
@@ -2125,7 +2233,7 @@ struct ChatView: View {
             }
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
-                Button(action: attachTapped) {
+                Button { showAttachMenu = true } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -2136,7 +2244,22 @@ struct ChatView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Attach photo or video for AirDrop")
+                .accessibilityLabel("Attach photo, voice message or AirDrop")
+                .confirmationDialog("Attach",
+                                    isPresented: $showAttachMenu) {
+                    Button("Photo (Bluetooth)") {
+                        attachViaAirDrop = false
+                        attachTapped()
+                    }
+                    Button("Voice Message") {
+                        showVoiceRecorder = true
+                    }
+                    Button("Photo/Video via AirDrop") {
+                        attachViaAirDrop = true
+                        attachTapped()
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
                 HStack(alignment: .bottom, spacing: 4) {
                     TextField("Text Message", text: $draft,
                               axis: .vertical)
@@ -2216,6 +2339,19 @@ struct ChatView: View {
             let kind = (type?.conforms(to: .movie) ?? false) ? "video" : "photo"
             guard let data = try? await item.loadTransferable(type: Data.self) else {
                 handoffError = "Couldn't load that photo or video."
+                return
+            }
+            if kind == "photo" && !attachViaAirDrop {
+                // Chunked Bluetooth photo (compressed to the
+                // 300 KB cap); videos still use AirDrop.
+                if let compressed = MediaCompressor.jpeg(
+                    from: data, maxDimension: 1280,
+                    maxBytes: PlaneProtocol.maxPhotoBytes) {
+                    model.sendMedia(data: compressed,
+                                    kind: "photo", to: peer)
+                } else {
+                    handoffError = "Couldn't compress that photo small enough for Bluetooth."
+                }
                 return
             }
             do {
@@ -2619,6 +2755,17 @@ struct MessageBubble: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     VStack(alignment: .leading, spacing: 3) {
+                        if !message.outgoing,
+                           let sender = message.senderName,
+                           message.senderID != "system" {
+                            Text(sender)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.blue)
+                        }
+                        if message.deleted != true,
+                           message.mediaKind != nil {
+                            MediaBubbleContent(message: message)
+                        }
                         if message.forwarded == true {
                             Text("Forwarded")
                                 .font(.caption2.italic())
@@ -2634,11 +2781,14 @@ struct MessageBubble: View {
                                     message.outgoing ? 0.18 : 0.07),
                                     in: RoundedRectangle(cornerRadius: 9))
                         }
+                        if message.mediaKind == nil
+                            || message.deleted == true {
                         Text(message.displayText)
                             .font(.body)
                             .italic(message.deleted == true)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
+                        }
                         if message.edited == true
                             && message.deleted != true {
                             Text("Edited").font(.caption2).opacity(0.75)
@@ -3169,7 +3319,8 @@ struct ForwardPickerView: View {
                     HStack(spacing: 12) {
                         AvatarView(name: peer.name,
                                    colorIndex: peer.resolvedAvatarColorIndex,
-                                   size: 40, isPrivate: peer.isPrivate)
+                                   size: 40, isPrivate: peer.isPrivate,
+                                   photoData: peer.avatarPhotoData)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(peer.name).foregroundStyle(.primary)
                             Text(peer.isConnected ? "Nearby now"

@@ -11,6 +11,8 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>NSFaceIDUsageDescription</key>
     <string>PlaneChat uses Face ID to unlock chats you have locked.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>PlaneChat uses the microphone to record voice messages you send over Bluetooth.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>PlaneChat uses Bluetooth to find and message people nearby, offline. Nothing is sent to a server.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>

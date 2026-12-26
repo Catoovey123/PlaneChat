@@ -26,6 +26,7 @@ targets:
       path: Resources/Info.plist
       properties:
         CFBundleDisplayName: PlaneChat
+        NSMicrophoneUsageDescription: PlaneChat uses the microphone to record voice messages you send over Bluetooth.
         NSFaceIDUsageDescription: PlaneChat uses Face ID to unlock chats you have locked.
         NSBluetoothAlwaysUsageDescription: PlaneChat uses Bluetooth to find and message people nearby, offline. Nothing is sent to a server.
         NSBluetoothPeripheralUsageDescription: PlaneChat advertises over Bluetooth so nearby PlaneChat devices can find you.
