@@ -920,15 +920,12 @@ struct MessagesRootView: View {
         row(for: item.peer, last: item.last)
             .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
             .listRowSeparatorTint(Theme.separator)
-            #if os(iOS)
-            .listRowSeparatorInsets(.init(top: 0, leading: 102, bottom: 0, trailing: 0))
-            #endif
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .swipeActions(edge: HorizontalEdge.trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
                     model.deleteConversation(peerID: item.peer.id)
                 } label: { Label("Delete", systemImage: "trash") }
             }
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            .swipeActions(edge: HorizontalEdge.leading, allowsFullSwipe: true) {
                 Button { model.toggleUnread(peerID: item.peer.id) } label: {
                     Label(isUnread ? "Read" : "Unread",
                           systemImage: isUnread ? "envelope.open" : "envelope.badge")
@@ -954,7 +951,6 @@ struct MessagesRootView: View {
         .background(Theme.background)
         .scrollContentBackground(.hidden)
         .searchable(text: $searchText, prompt: "Search")
-        .searchFocused($searchFocused)
         // Cmd+N / Cmd+F on hidden background buttons so they work
         // even when the toolbar menu is closed.
         .background {
