@@ -1,4 +1,11 @@
 import SwiftUI
+#if os(iOS)
+private let leadingPlacement: ToolbarItemPlacement = .topBarLeading
+private let trailingPlacement: ToolbarItemPlacement = .topBarTrailing
+#else
+private let leadingPlacement: ToolbarItemPlacement = .navigation
+private let trailingPlacement: ToolbarItemPlacement = .primaryAction
+#endif
 import UniformTypeIdentifiers
 import PlaneChatCore
 #if os(iOS)
@@ -1058,11 +1065,7 @@ struct MessagesRootView: View {
         .toolbar {
             // Avatar menu: the only door to account, pairing,
             // Nearby and privacy. Nothing else on the main screen.
-            #if os(iOS)
-            ToolbarItem(placement: .topBarLeading) {
-            #else
-            ToolbarItem(placement: .navigation) {
-            #endif
+            ToolbarItem(placement: leadingPlacement) {
                 Menu {
                     Button {
                         showNearby = true
@@ -1103,11 +1106,7 @@ struct MessagesRootView: View {
                     + (model.unreadPeerIDs.isEmpty ? ""
                        : ". \(model.unreadPeerIDs.count) unread conversation(s)"))
             }
-            #if os(iOS)
-            ToolbarItem(placement: .topBarTrailing) {
-            #else
-            ToolbarItem(placement: .primaryAction) {
-            #endif
+            ToolbarItem(placement: trailingPlacement) {
                 Button { showNewMessage = true } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.body.weight(.medium))
