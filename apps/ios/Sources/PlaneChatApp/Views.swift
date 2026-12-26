@@ -199,6 +199,7 @@ extension View {
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
+      DeviceLayoutReader {
         Group {
             if model.profile.privateMode && model.hasPrivateKey && !model.isUnlocked {
                 UnlockView()
@@ -221,6 +222,7 @@ struct RootView: View {
                                     set: { _ in })) {
             OnboardingView(initialStep: model.onboardingStep)
         }
+      }
     }
 }
 
@@ -237,8 +239,7 @@ struct OnboardingView: View {
         Group {
             if step == .bluetooth {
                 BluetoothOnboardingView()
-                    .transition(.move(edge: .trailing)
-                        .combined(with: .opacity))
+                    .transition(.opacity)
             } else {
                 ProfileEditorView(initial: model.profile,
                                   isOnboarding: true,
@@ -248,10 +249,13 @@ struct OnboardingView: View {
                         step = .bluetooth
                     }
                 }
-                .transition(.move(edge: .leading)
-                    .combined(with: .opacity))
+                .transition(.opacity)
             }
         }
+        .id(step == .bluetooth ? 2 : 1)
+        .animation(.easeInOut(duration: 0.25), value: step == .bluetooth)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
     }
 }
 
@@ -283,6 +287,7 @@ struct OnboardingStepHeader: View {
 /// permission is allowed. The private key (if chosen in
 /// step 1) is a separate message gate, not pairing.
 struct BluetoothOnboardingView: View {
+    @Environment(\.layoutMetrics) private var layout
     @EnvironmentObject var model: AppModel
     @State private var attempted = false
     @State private var appeared = false
@@ -294,11 +299,11 @@ struct BluetoothOnboardingView: View {
             Theme.groupedBackground.ignoresSafeArea()
             Circle().fill(Theme.blue.opacity(0.30))
                 .frame(width: 280, height: 280).blur(radius: 70)
-                .offset(x: 120, y: -260)
+                .offset(x: 90, y: -240)
             Circle().fill(Color(red: 0.20, green: 0.78, blue: 0.35)
                             .opacity(0.24))
                 .frame(width: 260, height: 260).blur(radius: 70)
-                .offset(x: -130, y: 280)
+                .offset(x: -90, y: 240)
             ScrollView {
                 VStack(spacing: 22) {
                     OnboardingStepHeader(step: 2)
@@ -350,7 +355,7 @@ struct BluetoothOnboardingView: View {
                             detail: "Messages travel device-to-device over Bluetooth. There is no server to sign in to.")
                     }
                     .padding(18)
-                    .frame(maxWidth: 420, alignment: .leading)
+                    .frame(maxWidth: layout.contentWidth, alignment: .leading)
                     .background(GlassBackground(cornerRadius: 22))
                     .glassEntrance(delay: 0.18, appeared: appeared)
                     HStack(spacing: 7) {
@@ -377,7 +382,7 @@ struct BluetoothOnboardingView: View {
                                  ? "Try connecting again"
                                  : "Allow Bluetooth & connect")
                                 .font(.headline).foregroundStyle(.white)
-                                .frame(maxWidth: 420, minHeight: 52)
+                                .frame(maxWidth: layout.contentWidth, minHeight: 52)
                                 .background(Theme.blue, in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -397,7 +402,7 @@ struct BluetoothOnboardingView: View {
                                 .font(.headline)
                                 .foregroundStyle(attempted
                                                  ? Theme.blue : .secondary)
-                                .frame(maxWidth: 420, minHeight: 48)
+                                .frame(maxWidth: layout.contentWidth, minHeight: 48)
                         }
                         .buttonStyle(.plain)
                         if !attempted {
@@ -408,18 +413,19 @@ struct BluetoothOnboardingView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, layout.horizontalPadding)
                 .padding(.vertical, 20)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .clipped()
         .onAppear { appeared = true }
         .interactiveDismissDisabled(true)
         #if os(iOS)
         .presentationDetents([.large])
-        .presentationCornerRadius(32)
-        .presentationDragIndicator(.hidden)
-        .presentationBackground(.ultraThinMaterial)
+        .presentationCornerRadius(24)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.groupedBackground)
         #else
         .frame(minWidth: 460, idealWidth: 540,
                minHeight: 600, idealHeight: 680)
@@ -461,6 +467,7 @@ struct BluetoothOnboardingView: View {
 /// step 1 and from Settings: name, avatar initials + colour, private
 /// mode with an optional 10-character key.
 struct ProfileEditorView: View {
+    @Environment(\.layoutMetrics) private var layout
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
     var isOnboarding: Bool
@@ -499,10 +506,10 @@ struct ProfileEditorView: View {
             Theme.groupedBackground.ignoresSafeArea()
             Circle().fill(Theme.blue.opacity(0.30))
                 .frame(width: 280, height: 280).blur(radius: 70)
-                .offset(x: -120, y: -260)
+                .offset(x: -90, y: -240)
             Circle().fill(Color(red: 0.69, green: 0.32, blue: 0.87).opacity(0.26))
                 .frame(width: 260, height: 260).blur(radius: 70)
-                .offset(x: 130, y: 280)
+                .offset(x: 90, y: 240)
 
             ScrollView {
                 VStack(spacing: 22) {
@@ -524,7 +531,7 @@ struct ProfileEditorView: View {
                     }
                     .frame(height: Theme.tap)
 
-                    AvatarView(name: name, colorIndex: colorIndex, size: 92,
+                    AvatarView(name: name, colorIndex: colorIndex, size: layout.heroAvatarSize,
                                isPrivate: privateMode)
                         .shadow(color: Color.black.opacity(0.18), radius: 16, y: 8)
                         .animation(.spring(response: 0.45, dampingFraction: 0.65),
@@ -574,10 +581,12 @@ struct ProfileEditorView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            // 8 swatches fit one row at 390pt (8 x 40).
+                            // 8 swatches, sized from the actual
+                            // content width so the row never
+                            // overflows a small phone.
                             LazyVGrid(columns: Array(
-                                repeating: GridItem(.flexible(minimum: 36, maximum: 44),
-                                                    spacing: 4),
+                                repeating: GridItem(.fixed(layout.swatchCell),
+                                                    spacing: 0),
                                 count: UserProfile.colorCount), spacing: 4) {
                                 ForEach(0..<UserProfile.colorCount, id: \.self) { index in
                                     Button {
@@ -588,7 +597,7 @@ struct ProfileEditorView: View {
                                     } label: {
                                         Circle()
                                             .fill(AvatarPalette.gradient(for: index))
-                                            .frame(width: 34, height: 34)
+                                            .frame(width: layout.swatchSize, height: layout.swatchSize)
                                             .overlay {
                                                 if index == colorIndex {
                                                     Image(systemName: "checkmark")
@@ -601,10 +610,10 @@ struct ProfileEditorView: View {
                                                     Circle().strokeBorder(
                                                         Color.primary.opacity(0.35),
                                                         lineWidth: 2)
-                                                        .frame(width: 40, height: 40)
+                                                        .frame(width: layout.swatchSize + 6, height: layout.swatchSize + 6)
                                                 }
                                             }
-                                            .frame(minWidth: 40, minHeight: Theme.tap)
+                                            .frame(minWidth: layout.swatchCell, minHeight: Theme.tap)
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -666,7 +675,7 @@ struct ProfileEditorView: View {
                         .padding(16)
                         .background(GlassBackground(cornerRadius: 20))
                     }
-                    .frame(maxWidth: 420)
+                    .frame(maxWidth: layout.contentWidth)
                     .glassEntrance(delay: 0.16, appeared: appeared)
 
                     if let error {
@@ -678,7 +687,7 @@ struct ProfileEditorView: View {
                         Text(isOnboarding ? "Continue" : "Save")
                             .font(.headline)
                             .foregroundStyle(.white)
-                            .frame(maxWidth: 420, minHeight: 52)
+                            .frame(maxWidth: layout.contentWidth, minHeight: 52)
                             .background(Theme.blue, in: Capsule())
                             .opacity(canSave ? 1 : 0.4)
                     }
@@ -687,17 +696,18 @@ struct ProfileEditorView: View {
                     .glassEntrance(delay: 0.22, appeared: appeared)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, layout.horizontalPadding)
                 .padding(.bottom, 28)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .clipped()
         .interactiveDismissDisabled(isOnboarding)
         #if os(iOS)
         .presentationDetents([.large])
-        .presentationCornerRadius(32)
-        .presentationDragIndicator(isOnboarding ? .hidden : .visible)
-        .presentationBackground(.ultraThinMaterial)
+        .presentationCornerRadius(24)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.groupedBackground)
         #else
         .frame(minWidth: 460, idealWidth: 540, minHeight: 600, idealHeight: 680)
         #endif
@@ -848,6 +858,7 @@ struct UnlockView: View {
 /// where Messages puts its own extras. No radar, no tabs, no
 /// settings controls on the main screen.
 struct MessagesRootView: View {
+    @Environment(\.layoutMetrics) private var layout
     @EnvironmentObject var model: AppModel
     @State private var searchText = ""
     @State private var showSettings = false
@@ -918,7 +929,7 @@ struct MessagesRootView: View {
     private func conversationRow(item: (peer: Peer, last: ChatMessage)) -> some View {
         let isUnread: Bool = model.unreadPeerIDs.contains(item.peer.id)
         row(for: item.peer, last: item.last)
-            .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 2, leading: layout.horizontalPadding - 4, bottom: 2, trailing: layout.horizontalPadding - 4))
             .listRowSeparatorTint(Theme.separator)
             .swipeActions(edge: HorizontalEdge.trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
@@ -1010,7 +1021,11 @@ struct MessagesRootView: View {
         .toolbar {
             // Avatar menu: the only door to account, pairing,
             // Nearby and privacy. Nothing else on the main screen.
+            #if os(iOS)
+            ToolbarItem(placement: .topBarLeading) {
+            #else
             ToolbarItem(placement: .navigation) {
+            #endif
                 Menu {
                     Button {
                         showNearby = true
@@ -1051,7 +1066,11 @@ struct MessagesRootView: View {
                     + (model.unreadPeerIDs.isEmpty ? ""
                        : ". \(model.unreadPeerIDs.count) unread conversation(s)"))
             }
+            #if os(iOS)
+            ToolbarItem(placement: .topBarTrailing) {
+            #else
             ToolbarItem(placement: .primaryAction) {
+            #endif
                 Button { showNewMessage = true } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.body.weight(.medium))
@@ -1118,6 +1137,7 @@ struct MessagesRootView: View {
 /// One conversation row, Messages metrics: unread dot, 50pt avatar,
 /// semibold name, two-line preview, time + chevron on the right.
 struct ConversationRow: View {
+    @Environment(\.layoutMetrics) private var layout
     var peer: Peer
     var last: ChatMessage
     var unread: Bool
@@ -1130,7 +1150,7 @@ struct ConversationRow: View {
                 .padding(.top, 19)
             AvatarView(name: peer.name,
                        colorIndex: peer.resolvedAvatarColorIndex,
-                       size: 50, isPrivate: peer.isPrivate)
+                       size: layout.avatarSize, isPrivate: peer.isPrivate)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(peer.name)
@@ -1154,7 +1174,7 @@ struct ConversationRow: View {
             .fixedSize()
             .padding(.top, 2)
         }
-        .frame(minHeight: 68)
+        .frame(minHeight: layout.rowMinHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
@@ -1576,6 +1596,7 @@ struct RecentPeerRow: View {
 }
 
 struct ChatView: View {
+    @Environment(\.layoutMetrics) private var layout
     @EnvironmentObject var model: AppModel
     var peer: Peer
     @State private var draft = ""
@@ -1610,7 +1631,7 @@ struct ChatView: View {
                         VStack(spacing: 10) {
                             AvatarView(name: peer.name,
                                        colorIndex: peer.resolvedAvatarColorIndex,
-                                       size: 72, isPrivate: peer.isPrivate)
+                                       size: layout.heroAvatarSize - 12, isPrivate: peer.isPrivate)
                             Text(peer.name).font(.title3.weight(.semibold))
                             Text(peer.isPrivate
                                  ? "Private mode is on. Enter their code below to start chatting."
@@ -1619,7 +1640,7 @@ struct ChatView: View {
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: 320)
+                        .frame(maxWidth: min(320, layout.contentWidth))
                         .padding(.vertical, 36)
                     }
                     ForEach(Array(thread.enumerated()), id: \.element.id) {
@@ -1670,9 +1691,9 @@ struct ChatView: View {
                                 .combined(with: .opacity))
                     }
                 }
-                .frame(maxWidth: Theme.column)
+                .frame(maxWidth: layout.columnWidth)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.horizontal, layout.horizontalPadding).padding(.vertical, 12)
                 .animation(.spring(response: 0.4, dampingFraction: 0.8),
                            value: thread.count)
                 .animation(.spring(response: 0.4, dampingFraction: 0.8),
@@ -1835,9 +1856,9 @@ struct ChatView: View {
                 .overlay(Capsule().strokeBorder(
                     Color.secondary.opacity(0.35), lineWidth: 1))
             }
-            .frame(maxWidth: Theme.column)
+            .frame(maxWidth: layout.columnWidth)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, max(10, layout.horizontalPadding - 6))
             .padding(.top, 6).padding(.bottom, 6)
         }
         .background(.ultraThinMaterial)
@@ -2039,6 +2060,7 @@ struct PrivateGateCard: View {
 /// contact info there): status, signal, privacy, last seen.
 /// None of this sits on the main thread screen.
 struct PeerDetailsView: View {
+    @Environment(\.layoutMetrics) private var layout
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
     var peer: Peer
@@ -2051,7 +2073,7 @@ struct PeerDetailsView: View {
                         AvatarView(name: peer.name,
                                    colorIndex: peer
                                        .resolvedAvatarColorIndex,
-                                   size: 72, isPrivate: peer.isPrivate)
+                                   size: layout.heroAvatarSize - 12, isPrivate: peer.isPrivate)
                         Text(peer.name).font(.title3.weight(.semibold))
                         Text(statusLine).font(.caption)
                             .foregroundStyle(.secondary)
@@ -2180,13 +2202,14 @@ struct TypingBubble: View {
 /// "Delivered" under your newest message, "Not Delivered" tap
 /// to retry. Long-press to copy.
 struct MessageBubble: View {
+    @Environment(\.layoutMetrics) private var layout
     var message: ChatMessage
     var showState: Bool = true
     var isLastInGroup: Bool = true
     var onRetry: (() -> Void)?
     var body: some View {
         HStack {
-            if message.outgoing { Spacer(minLength: 70) }
+            if message.outgoing { Spacer(minLength: layout.bubbleGutter) }
             VStack(alignment: message.outgoing ? .trailing : .leading,
                    spacing: 3) {
                 if let emojiCount = MessagesPresentation
@@ -2250,7 +2273,7 @@ struct MessageBubble: View {
                 Text(message.date.formatted(date: .abbreviated,
                                             time: .shortened))
             }
-            if !message.outgoing { Spacer(minLength: 70) }
+            if !message.outgoing { Spacer(minLength: layout.bubbleGutter) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(

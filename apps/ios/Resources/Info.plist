@@ -15,6 +15,30 @@
     <string>PlaneChat advertises over Bluetooth so nearby PlaneChat devices can find you.</string>
     <key>UIBackgroundModes</key>
     <array><string>bluetooth-central</string><string>bluetooth-peripheral</string></array>
-    <key>UILaunchStoryboardName</key><string></string>
+    <!-- A launch screen is what tells iOS this app supports the
+         device's native resolution. Without one iOS runs the app
+         in a scaled compatibility mode: wrong point size,
+         letterboxing and clipped/overlapping layout on modern
+         iPhones. Keep this. -->
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key><string></string>
+        <key>UIImageName</key><string></string>
+        <key>UIImageRespectsSafeAreaInsets</key><true/>
+    </dict>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UIRequiresFullScreen</key><false/>
 </dict>
 </plist>

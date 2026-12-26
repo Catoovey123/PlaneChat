@@ -28,6 +28,22 @@ targets:
         NSBluetoothAlwaysUsageDescription: PlaneChat uses Bluetooth to find and message people nearby, offline. Nothing is sent to a server.
         NSBluetoothPeripheralUsageDescription: PlaneChat advertises over Bluetooth so nearby PlaneChat devices can find you.
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral]
+        # Launch screen = native-resolution opt-in. Without it iOS
+        # scales the app (compatibility mode) and layout clips.
+        UILaunchScreen:
+          UIColorName: ""
+          UIImageName: ""
+          UIImageRespectsSafeAreaInsets: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.caspar.planechat.ios
