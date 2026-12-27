@@ -74,8 +74,27 @@ final class AppModel: ObservableObject {
     /// do not mark themselves unread or notify.
     var openPeerID: String?
     /// Scene is active (set by RootView). A chat left open while
-    /// the app is backgrounded must still notify.
-    var appIsActive = true
+    /// the app is backgrounded must still notify. Coming back to
+    /// the foreground also refreshes discovery straight away and
+    /// restarts the periodic refresh; leaving the foreground
+    /// stops the periodic refresh so it never runs (or drains
+    /// battery re-scanning) in the background.
+    var appIsActive = true {
+        didSet {
+            guard oldValue != appIsActive else { return }
+            if appIsActive {
+                refreshNearby()
+                startPeriodicRefresh()
+            } else {
+                stopPeriodicRefresh()
+            }
+        }
+    }
+    /// True while a manual/pull-to-refresh is in flight, so the
+    /// refresh button can show a spinner instead of its icon.
+    @Published var isRefreshing = false
+    /// When discovery was last refreshed (any trigger).
+    @Published var lastRefreshedAt: Date?
     /// Set when a notification is tapped; MessagesRootView
     /// observes it, opens that chat and clears it.
     @Published var pendingOpenPeerID: String?
@@ -94,6 +113,11 @@ final class AppModel: ObservableObject {
     private var bluetoothStarted = false
     private var nextWireId: UInt32 = UInt32.random(in: 1...1_000_000)
     private var flushTimer: Timer?
+    /// Re-runs discovery every 30s while the app is active, so
+    /// Nearby/conversations stay current without the user doing
+    /// anything. Stopped whenever the scene leaves .active.
+    private var discoveryTimer: Timer?
+    private var lastDiscoveryRefresh: Date?
     private var typingExpiry: [String: Task<Void, Never>] = [:]
     private var lastTypingSent: [String: Date] = [:]
 
@@ -212,6 +236,9 @@ final class AppModel: ObservableObject {
         flushTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.flushQueue() }
         }
+        // appIsActive defaults to true at launch; RootView's
+        // scenePhase updates stop/restart this from then on.
+        startPeriodicRefresh()
         NotificationService.shared.onOpenChat = { [weak self] peerID in
             self?.pendingOpenPeerID = peerID
         }
@@ -983,12 +1010,57 @@ final class AppModel: ObservableObject {
         persist()
     }
 
-    /// Called every time the Nearby/menu opens: restart discovery,
-    /// re-hello connected peers, drop stale connected flags.
-    func refreshNearby() {
+    /// Restart discovery, re-hello connected peers and flush the
+    /// outbound queue. Called when the Nearby/menu opens, every
+    /// 30s while active, and on returning to the foreground.
+    /// Automatic triggers are debounced so e.g. a Face ID prompt
+    /// (inactive -> active) right after a periodic refresh does
+    /// not restart the scan again; manual refresh passes
+    /// `force: true` and always runs.
+    func refreshNearby(force: Bool = false) {
+        guard bluetoothStarted, !needsOnboarding else { return }
+        if !force, let last = lastDiscoveryRefresh,
+           Date().timeIntervalSince(last) < 5 { return }
+        lastDiscoveryRefresh = Date()
+        lastRefreshedAt = lastDiscoveryRefresh
         bluetooth.refreshDiscovery()
         sendHello(kind: "hello")
+        flushQueue()
         objectWillChange.send()
+    }
+
+    /// Manual refresh (toolbar button / pull-to-refresh): always
+    /// runs, and stays "refreshing" briefly so the spinner is
+    /// visible and newly-discovered peers have a moment to land
+    /// before it clears. Overlapping calls are ignored.
+    func refresh() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        refreshNearby(force: true)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        isRefreshing = false
+    }
+
+    /// Periodic discovery refresh every 30s while the scene is
+    /// active. Idempotent; stopped on leaving the foreground.
+    private func startPeriodicRefresh() {
+        guard discoveryTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 30,
+                                         repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.appIsActive else { return }
+                self.refreshNearby()
+            }
+        }
+        // Discovery does not need second-precision; let iOS
+        // coalesce the wakeup with others to save battery.
+        timer.tolerance = 5
+        discoveryTimer = timer
+    }
+
+    private func stopPeriodicRefresh() {
+        discoveryTimer?.invalidate()
+        discoveryTimer = nil
     }
 
     private func sendHello(kind: String) {

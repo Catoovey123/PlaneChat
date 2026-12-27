@@ -257,6 +257,10 @@ struct RootView: View {
         // needsOnboarding, which is what actually closes it, landing
         // on the pure Messages conversation list.
         .onChange(of: scenePhase) { _, phase in
+            // Setting this also drives auto-refresh in AppModel:
+            // returning to .active refreshes discovery at once
+            // and restarts the 30s periodic refresh; leaving
+            // .active stops the periodic refresh.
             model.appIsActive = phase == .active
             // Locked chats re-lock in the background. Not on
             // .inactive: the Face ID prompt itself goes inactive.
@@ -1158,6 +1162,11 @@ struct MessagesRootView: View {
         .listStyle(.plain)
         .background(Theme.background)
         .scrollContentBackground(.hidden)
+        // Pull-to-refresh: restart Bluetooth discovery and
+        // re-hello nearby peers. Bounce even when the list is
+        // empty/short so the pull always works.
+        .scrollBounceBehavior(.always)
+        .refreshable { await model.refresh() }
         .searchable(text: $searchText, prompt: "Search")
         // Cmd+N / Cmd+F on hidden background buttons so they work
         // even when the toolbar menu is closed.
@@ -1261,6 +1270,29 @@ struct MessagesRootView: View {
                     "Account menu: Nearby, pairing, profile, private key and settings"
                     + (model.unreadPeerIDs.isEmpty ? ""
                        : ". \(model.unreadPeerIDs.count) unread conversation(s)"))
+            }
+            // Manual refresh: restart discovery now instead of
+            // waiting for the 30s auto-refresh. Shows a spinner
+            // while refreshing (also during pull-to-refresh).
+            ToolbarItem(placement: trailingPlacement) {
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    Group {
+                        if model.isRefreshing {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(Theme.blue)
+                        }
+                    }
+                    .frame(width: Theme.tap, height: Theme.tap)
+                    .contentShape(Rectangle())
+                }
+                .disabled(model.isRefreshing)
+                .keyboardShortcut("r", modifiers: .command)
+                .accessibilityLabel("Refresh nearby people")
             }
             ToolbarItem(placement: trailingPlacement) {
                 Button { showNewMessage = true } label: {
